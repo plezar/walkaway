@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import subprocess
+import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -209,19 +210,18 @@ def check_jobs(home, tracked, queue, *, force):
                 if state:
                     lifecycle.observe(job, state)
                 else:
+                    lifecycle.note_queue_disappearance(job)
                     result, reason = sge.read_marker(job)
                     if result:
                         job["scheduler_state"] = None
                         lifecycle.confirm(job, result.outcome, result.evidence)
-                    elif reason != sge.MarkerIssue.CONFLICTING and (
+                    elif reason is not sge.MarkerIssue.CONFLICTING and (
                         cancellation := sge.deletion_evidence(tracked_job)
                     ):
                         job["scheduler_state"] = None
                         lifecycle.confirm(job, "cancelled", cancellation)
                     else:
-                        lifecycle.await_evidence(
-                            job, reason or "missing completion marker"
-                        )
+                        lifecycle.await_evidence(job, reason or sge.MarkerIssue.MISSING)
         except OBSERVATION_ERRORS as error:
             record_observation_error(job, error)
         else:
@@ -238,7 +238,8 @@ def check_array(job, states, cancellation, *, force):
         if state:
             lifecycle.observe(task, state)
         elif force or time.time() >= task.get("next_evidence_at", 0):
-            if task["state"] != "unresolved":
+            lifecycle.note_queue_disappearance(task)
+            if task["state"] == "accepted":
                 lifecycle.observe(task, None)
             absent.append(task_id)
 
@@ -248,12 +249,16 @@ def check_array(job, states, cancellation, *, force):
             task = job["tasks"][task_id]
             if marker:
                 lifecycle.clear_evidence_wait(task)
-                task.update(state=marker.outcome, evidence=marker.evidence)
-            elif task_id in deletions and reason != sge.MarkerIssue.CONFLICTING:
+                task.update(
+                    state=marker.outcome, evidence=marker.evidence, scheduler_state=None
+                )
+            elif task_id in deletions and reason is not sge.MarkerIssue.CONFLICTING:
                 lifecycle.clear_evidence_wait(task)
-                task.update(state="cancelled", evidence=deletions[task_id])
+                task.update(
+                    state="cancelled", evidence=deletions[task_id], scheduler_state=None
+                )
             else:
-                lifecycle.await_evidence(task, reason or "missing completion marker")
+                lifecycle.await_evidence(task, reason or sge.MarkerIssue.MISSING)
     finally:
         lifecycle.reconcile_array(job)
 
@@ -298,7 +303,12 @@ def monitor(home, once):
     with (home / "monitor.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         while True:
-            check(home, force=once)
+            try:
+                check(home, force=once)
+            except (OSError, ValueError) as error:
+                if once:
+                    raise
+                print(error, file=sys.stderr, flush=True)
             if once:
                 return
             time.sleep(CHECK_INTERVAL)

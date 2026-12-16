@@ -91,6 +91,10 @@ def clear_evidence_wait(job: dict):
         job.pop(key, None)
 
 
+def note_queue_disappearance(job: dict):
+    job.setdefault("missing_since", time.time())
+
+
 def await_evidence(job: dict, reason: str):
     observe(job, None)
     now = time.time()

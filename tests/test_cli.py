@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -245,8 +246,18 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
             Path(job["stdout"].replace("$TASK_ID", task)).write_bytes(run.stdout)
     else:
         submitted = cli("submit", "job.sh")
-        [running] = cli("monitor", "--once")
-        assert running["state"] == "running"
+        with subprocess.Popen(["walkaway", "monitor"]) as monitor:
+            try:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    [running] = cli("status")
+                    if running["state"] == "running":
+                        break
+                    time.sleep(0.05)
+                else:
+                    pytest.fail("Monitor did not observe the running job")
+            finally:
+                monitor.terminate()
         finish_job(exit_code=exit_code)
     with unix_serve(respond, "server.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -627,8 +638,15 @@ def test_confirmed_completion_wins_cancellation_race(cli):
 
 def test_array_retains_completed_batches_after_ssh_failure(cli):
     Path("reply").write_text("413.1-65:1\n")
-    Path("queue").write_text("<job_info/>")
     job = cli("submit", "job.sh", "--", "-t", "1-65")
+    Path("queue").write_text(
+        "<job_info><job_list><JB_job_number>413</JB_job_number>"
+        f"<JB_name>wa{job['id']}</JB_name><state>r</state><tasks>65</tasks>"
+        "</job_list></job_info>"
+    )
+    [running] = cli("monitor", "--once")
+    assert running["tasks"]["65"]["state"] == "running"
+    Path("queue").write_text("<job_info/>")
     first_log = Path(job["stdout"].replace("$TASK_ID", "1"))
     first_log.write_text(f"WALKAWAY {job['id']} 413 1 0\n")
     Path("fail-last-batch").touch()
@@ -636,13 +654,16 @@ def test_array_retains_completed_batches_after_ssh_failure(cli):
     [partial] = cli("monitor", "--once")
     assert partial["observation_error"]
     assert partial["tasks"]["1"]["state"] == "succeeded"
-    assert partial["tasks"]["65"]["state"] == "awaiting evidence"
+    assert partial["crc_reachable"] is False
+    assert partial["tasks"]["65"]["state"] == "running"
+    assert partial["tasks"]["65"]["scheduler_state"] == "r"
     assert partial["wake_up"] is None
 
     first_log.unlink()
     Path("fail-last-batch").unlink()
     [resumed] = cli("monitor", "--once")
     assert resumed["tasks"]["1"] == partial["tasks"]["1"]
+    assert resumed["tasks"]["65"]["state"] == "awaiting evidence"
     assert "observation_error" not in resumed
 
 
