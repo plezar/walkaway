@@ -42,7 +42,13 @@ def submit(job: dict) -> str:
             *job["options"],
         ]
     )
-    wrapper = "#!/bin/bash\n/bin/bash -c " + shlex.quote(job["script"]) + "\n"
+    delimiter = "WALKAWAY_SCRIPT"
+    while delimiter in job["script"].splitlines():
+        delimiter += "_"
+    script = job["script"]
+    if not script.endswith("\n"):
+        script += "\n"
+    wrapper = f"#!/bin/bash\n/bin/bash -s <<'{delimiter}'\n{script}{delimiter}\n"
     wrapper += f"""rc=$?
 printf '\\nWALKAWAY {job["id"]} %s %s\\n' "$JOB_ID" "$rc"
 exit "$rc"
