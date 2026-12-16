@@ -20,7 +20,7 @@ codex app-server --listen "unix://$HOME/.walkaway/server.sock"
 
 In another terminal run `.venv/bin/walkaway monitor` and leave it running.
 In a third run `codex --remote "unix://$HOME/.walkaway/server.sock"` and ask
-`$walkaway submit examples/demo.sh with -pe smp 1`. Keep that thread loaded.
+`$walkaway submit examples/demo.sh with -pe smp 1`.
 The agent should report the scheduler ID and end the turn. Use
 `.venv/bin/walkaway status` for JSON status at any time.
 
@@ -75,7 +75,11 @@ policy. To intentionally submit another identical job after recovery, use
 `walkaway submit --new SCRIPT ...`. If neither source identifies the job,
 acceptance stays uncertain and resubmission is blocked.
 
-For uncertain delivery, check the original thread history manually.
+Pending Wake-ups survive monitor and Codex restarts. Walkaway reopens the
+original thread if needed and waits for it to go idle. A rejected turn start
+is retried with the same Wake-up ID. If the reply is lost, Walkaway looks for
+the Wake-up in the original thread's history. Until it finds a match, status
+shows `uncertain` and the monitor leaves the send on hold.
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.

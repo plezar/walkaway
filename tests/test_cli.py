@@ -243,6 +243,144 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
     assert done["wake_up"]["turn_id"] == "new-turn"
 
 
+def test_wake_up_recovers_after_app_server_restart(cli):
+    from threading import Thread
+
+    from websockets.sync.server import unix_serve
+
+    cli("submit", "job.sh")
+    finish_job()
+    [offline] = cli("monitor", "--once")
+    assert offline["wake_up"]["state"] == "pending"
+    assert cli("status") == [offline]
+
+    turns = []
+    statuses = {"original": "notLoaded", "unrelated": "active"}
+
+    def respond(socket):
+        for raw in socket:
+            request = json.loads(raw)
+            method = request["method"]
+            if method == "initialized":
+                continue
+            if method == "initialize":
+                result = {"userAgent": "codex"}
+            else:
+                thread_id = request["params"]["threadId"]
+                if method == "turn/start":
+                    assert statuses[thread_id] == "idle"
+                    turns.append(request["params"])
+                    result = {"turn": {"id": "recovered-turn"}}
+                else:
+                    assert method in {"thread/read", "thread/resume"}
+                    if method == "thread/resume":
+                        statuses[thread_id] = "idle"
+                    result = {
+                        "thread": {
+                            "id": thread_id,
+                            "status": {"type": statuses[thread_id]},
+                        }
+                    }
+            socket.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "server.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [recovered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == [recovered]
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    wake_id = offline["wake_up"]["id"]
+    assert wake_id in turn["input"][0]["text"]
+    assert recovered["wake_up"] == {
+        "id": wake_id,
+        "state": "delivered",
+        "turn_id": "recovered-turn",
+    }
+
+
+@pytest.mark.parametrize("reply", ["rejected", "in-history", "ambiguous"])
+def test_wake_up_reconciles_after_monitor_restart(cli, reply):
+    from threading import Thread
+
+    from websockets.sync.server import unix_serve
+
+    cli("submit", "job.sh")
+    finish_job()
+    [offline] = cli("monitor", "--once")
+    wake_id = offline["wake_up"]["id"]
+    attempts = []
+    history = []
+
+    def respond(socket):
+        for raw in socket:
+            request = json.loads(raw)
+            method = request["method"]
+            if method == "initialized":
+                continue
+            response = {"id": request["id"]}
+            if method == "initialize":
+                result = {"userAgent": "codex"}
+            elif method == "thread/read":
+                assert request["params"]["threadId"] == "original"
+                result = {
+                    "thread": {
+                        "id": "original",
+                        "status": {"type": "idle"},
+                        "turns": history
+                        if request["params"].get("includeTurns")
+                        else [],
+                    }
+                }
+            else:
+                assert method == "turn/start"
+                assert request["params"]["threadId"] == "original"
+                content = request["params"]["input"]
+                attempts.append(content)
+                if len(attempts) == 1:
+                    if reply == "rejected":
+                        response["error"] = {
+                            "code": -32600,
+                            "message": "Thread not found",
+                        }
+                        socket.send(json.dumps(response))
+                        continue
+                    if reply == "in-history":
+                        history.append(
+                            {
+                                "id": "accepted-turn",
+                                "items": [{"type": "userMessage", "content": content}],
+                            }
+                        )
+                    return
+                result = {"turn": {"id": "retry-turn"}}
+            socket.send(json.dumps({**response, "result": result}))
+
+    with unix_serve(respond, "server.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [first] = cli("monitor", "--once")
+        assert first["wake_up"]["state"] == (
+            "pending" if reply == "rejected" else "uncertain"
+        )
+        assert first["wake_up"]["id"] == wake_id
+        [recovered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == cli("status") == [recovered]
+
+    assert recovered["wake_up"]["id"] == wake_id
+    if reply == "ambiguous":
+        assert recovered["wake_up"]["state"] == "uncertain"
+        assert len(attempts) == 1
+    else:
+        assert recovered["wake_up"]["state"] == "delivered"
+        assert "error" not in recovered["wake_up"]
+        if reply == "rejected":
+            assert recovered["wake_up"]["turn_id"] == "retry-turn"
+            assert len(attempts) == 2
+            assert attempts[0] == attempts[1]
+        else:
+            assert recovered["wake_up"]["turn_id"] == "accepted-turn"
+            assert len(attempts) == 1
+
+
 def test_stdout_tail_can_start_mid_character(cli):
     cli("submit", "job.sh")
     finish_job(prefix=b"\x80")

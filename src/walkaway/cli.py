@@ -180,7 +180,7 @@ def check(home):
                 lifecycle.save(home, job)
 
     for job in lifecycle.jobs(home):
-        if job["wake_up"] and job["wake_up"]["state"] == "pending":
+        if job["wake_up"] and job["wake_up"]["state"] != "delivered":
             notify(home, job)
 
 
@@ -221,11 +221,23 @@ def notify(home, job):
             job["state"],
             wake["id"],
             before_send,
+            reconcile=wake["state"] == "uncertain",
         )
         if turn_id:
             lifecycle.acknowledge(wake, turn_id)
-        wake.pop("error", None)
-    except (OSError, WebSocketException, ValueError, KeyError) as error:
+            wake.pop("error", None)
+        elif wake["state"] == "pending":
+            wake.pop("error", None)
+    except codex.TurnRejected as error:
+        wake.update(state="pending", error=str(error))
+    except (
+        OSError,
+        WebSocketException,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as error:
         wake["error"] = str(error)
     lifecycle.save(home, job)
 
