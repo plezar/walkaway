@@ -7,6 +7,8 @@ from uuid import uuid4
 
 ARRAY_OUTCOME_PRECEDENCE = ("failed", "cancelled", "succeeded")
 TERMINAL_OUTCOMES = frozenset(ARRAY_OUTCOME_PRECEDENCE)
+EVIDENCE_GRACE = 120
+UNRESOLVED_INTERVAL = 300
 
 
 class WakeUp(TypedDict):
@@ -80,7 +82,26 @@ def with_cancellation(home: Path, job: dict) -> dict:
     return {**job, "cancellation": request}
 
 
+def clear_evidence_wait(job: dict):
+    for key in ("missing_since", "unresolved_reason", "next_evidence_at"):
+        job.pop(key, None)
+
+
+def await_evidence(job: dict, reason: str):
+    observe(job, None)
+    now = time.time()
+    since = job.setdefault("missing_since", now)
+    if now - since >= EVIDENCE_GRACE:
+        job.update(
+            state="unresolved",
+            unresolved_reason=reason,
+            next_evidence_at=now + UNRESOLVED_INTERVAL,
+        )
+
+
 def observe(job: dict, state: str | None):
+    if state:
+        clear_evidence_wait(job)
     job["scheduler_state"] = state
     job["state"] = {"r": "running", "qw": "queued", None: "awaiting evidence"}.get(
         state, "active"
@@ -88,6 +109,7 @@ def observe(job: dict, state: str | None):
 
 
 def confirm(job: dict, outcome: str, evidence: str | None = None):
+    clear_evidence_wait(job)
     job["state"] = outcome
     if evidence is not None:
         job["evidence"] = evidence
@@ -102,4 +124,25 @@ def reconcile_array(job: dict):
             if outcome in states:
                 confirm(job, outcome)
                 return
-    job["state"] = "awaiting evidence" if "awaiting evidence" in states else "active"
+    unresolved = {
+        task_id: task
+        for task_id, task in job["tasks"].items()
+        if task["state"] == "unresolved"
+    }
+    if unresolved:
+        job["unresolved_reason"] = "; ".join(
+            f"task {task_id}: {task['unresolved_reason']}"
+            for task_id, task in unresolved.items()
+        )
+    else:
+        job.pop("unresolved_reason", None)
+    if unresolved and states <= TERMINAL_OUTCOMES | {"unresolved"}:
+        job["state"] = "unresolved"
+        job["next_evidence_at"] = min(
+            task["next_evidence_at"] for task in unresolved.values()
+        )
+    else:
+        job.pop("next_evidence_at", None)
+        job["state"] = (
+            "awaiting evidence" if "awaiting evidence" in states else "active"
+        )

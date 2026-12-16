@@ -170,10 +170,12 @@ def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
     if array_range := job.get("array_range"):
         tasks = [str(task) for task in task_ids(array_range)]
         marker_ids = {
-            result.scheduler_id for _, result in read_array_markers(job, tasks)
+            result.marker.scheduler_id
+            for _, result in read_array_markers(job, tasks)
+            if result.marker
         }
         return next(iter(marker_ids)) if len(marker_ids) == 1 else None
-    if result := read_marker(job):
+    if result := read_marker(job).marker:
         return result.scheduler_id
     return None
 
@@ -184,28 +186,20 @@ class CompletionMarker(NamedTuple):
     evidence: str
 
 
-def read_marker(job: dict) -> CompletionMarker | None:
+class MarkerObservation(NamedTuple):
+    marker: CompletionMarker | None
+    reason: str | None = None
+
+
+def read_marker(job: dict) -> MarkerObservation:
     path = shlex.quote(job["stdout"])
     log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
-    return match_marker(job, log)
-
-
-def marker(job: dict) -> tuple[str, str] | None:
-    result = read_marker(job)
-    if result and result.scheduler_id == job["scheduler_id"]:
-        return result.outcome, result.evidence
-    return None
-
-
-def array_markers(job: dict, tasks: list[str]) -> Iterator[tuple[str, tuple[str, str]]]:
-    for task, marker in read_array_markers(job, tasks):
-        if marker.scheduler_id == job["scheduler_id"]:
-            yield task, (marker.outcome, marker.evidence)
+    return inspect_markers(job, log)
 
 
 def read_array_markers(
     job: dict, tasks: list[str]
-) -> Iterator[tuple[str, CompletionMarker]]:
+) -> Iterator[tuple[str, MarkerObservation]]:
     # Limit the work per SSH request. Encode each tail so binary log output
     # cannot interfere with the per-task delimiters.
     unreadable = []
@@ -233,25 +227,51 @@ def read_array_markers(
                 unreadable.append(task)
                 continue
             log = base64.b64decode(encoded, validate=True)
-            if result := match_marker(job, log, task):
-                yield task, result
+            yield task, inspect_markers(job, log, task)
     if unreadable:
         raise ValueError(
             "Could not read stdout for array tasks: " + ", ".join(unreadable)
         )
 
 
-def match_marker(
+def inspect_markers(
     job: dict, log: bytes, task: str | None = None
-) -> CompletionMarker | None:
-    if not log.endswith(b"\n"):
-        return None
-    line = log.splitlines()[-1].decode("ascii", errors="replace")
-    pattern = rf"WALKAWAY {re.escape(job['id'])} ([0-9]+) "
-    if task is not None:
-        pattern += re.escape(task) + " "
-    if match := re.fullmatch(pattern + r"([0-9]{1,3})", line):
-        return CompletionMarker(
-            match[1], "succeeded" if match[2] == "0" else "failed", line
+) -> MarkerObservation:
+    lines = log.split(b"\n")
+    final_line = lines[-2] if len(lines) > 1 and not lines[-1] else None
+    expected_id = job["scheduler_id"]
+    matches = {}
+    mismatched = False
+    for raw in lines[:-1]:
+        line = raw.decode("ascii", errors="replace").rstrip("\r")
+        match = re.fullmatch(
+            r"WALKAWAY (\S+) ([0-9]+) (?:([0-9]+) )?([0-9]{1,3})", line
         )
-    return None
+        if not match:
+            continue
+        key, scheduler_id, marker_task, code = match.groups()
+        if (
+            key != job["id"]
+            or marker_task != task
+            or (expected_id is not None and scheduler_id != expected_id)
+        ):
+            mismatched = True
+            continue
+        matches[scheduler_id, int(code)] = raw
+
+    if len(matches) > 1:
+        return MarkerObservation(None, "conflicting completion markers")
+    if matches and final_line is not None:
+        (scheduler_id, code), evidence = next(iter(matches.items()))
+        if evidence == final_line:
+            return MarkerObservation(
+                CompletionMarker(
+                    scheduler_id,
+                    "succeeded" if code == 0 else "failed",
+                    evidence.decode("ascii").rstrip("\r"),
+                )
+            )
+    reason = (
+        "mismatched completion marker" if mismatched else "missing completion marker"
+    )
+    return MarkerObservation(None, reason)

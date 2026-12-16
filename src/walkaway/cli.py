@@ -12,6 +12,9 @@ from websockets.exceptions import WebSocketException
 
 from . import codex, lifecycle, sge
 
+CHECK_INTERVAL = 30
+OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
+
 WAKE_POLICIES = {
     "success-or-failure": ("succeeded", "failed"),
     "success-only": ("succeeded",),
@@ -46,7 +49,8 @@ def submit(home, args):
                     raise SystemExit(
                         f"Could not reconcile submission {job['id']}: {error}"
                     ) from error
-                observe_submission(home, job, scheduler_id)
+                observe_submission(job, scheduler_id)
+                lifecycle.save(home, job)
                 if not job["scheduler_id"]:
                     raise SystemExit(
                         f"Submission {job['id']} is still uncertain. See walkaway status."
@@ -96,15 +100,12 @@ def accept_submission(job, scheduler_id, *, recovered=False):
         }
 
 
-def observe_submission(home, job, scheduler_id):
-    previous_error = job.pop("observation_error", None)
+def observe_submission(job, scheduler_id):
+    clear_observation_error(job)
     if scheduler_id:
         accept_submission(job, scheduler_id, recovered=True)
     elif job["state"] == "submitting":
         lifecycle.uncertain(job, "No scheduler reply was saved")
-    elif previous_error is None:
-        return
-    lifecycle.save(home, job)
 
 
 def cancel(home, job_id):
@@ -133,77 +134,126 @@ def cancel(home, job_id):
         return lifecycle.with_cancellation(home, job)
 
 
-def check(home):
+def check(home, *, force=False):
     with (home / "submit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         tracked = [
             job
             for job in lifecycle.jobs(home)
             if job["state"] not in lifecycle.TERMINAL_OUTCOMES
+            and (
+                force
+                or time.time()
+                >= max(job.get("next_check_at", 0), job.get("next_evidence_at", 0))
+            )
         ]
-        queue = sge.queue() if tracked else []
-        for job in tracked:
-            if not job["scheduler_id"]:
-                try:
-                    scheduler_id = sge.submission_id(job, queue)
-                except (OSError, ValueError, subprocess.SubprocessError) as error:
-                    if not job.get("array_range"):
-                        raise
-                    job["observation_error"] = str(error)
+        if tracked:
+            try:
+                queue = sge.queue()
+            except OBSERVATION_ERRORS as error:
+                for job in tracked:
+                    record_observation_error(job, error)
                     lifecycle.save(home, job)
-                else:
-                    observe_submission(home, job, scheduler_id)
-
-    array_states = {
-        (row.scheduler_id, row.name, task): row.state
-        for row in queue
-        for task in row.tasks
-        if task is not None
-    }
-    states = {
-        (row.scheduler_id, task): row.state for row in queue for task in row.tasks
-    }
-    for job in tracked:
-        if job["scheduler_id"]:
-            if "tasks" in job:
-                check_array(home, job, array_states)
             else:
-                lifecycle.observe(job, states.get((job["scheduler_id"], None)))
-                if not job["scheduler_state"]:
-                    result = sge.marker(job)
-                    if result:
-                        lifecycle.confirm(job, *result)
-                    elif evidence := sge.deletion_evidence(
-                        lifecycle.with_cancellation(home, job)
-                    ):
-                        lifecycle.confirm(job, "cancelled", evidence)
-                lifecycle.save(home, job)
+                check_jobs(home, tracked, queue, force=force)
 
     for job in lifecycle.jobs(home):
         if job["wake_up"] and job["wake_up"]["state"] != "delivered":
             notify(home, job)
 
 
-def check_array(home, job, states):
+def record_observation_error(job, error):
+    unreachable = isinstance(error, (OSError, subprocess.TimeoutExpired)) or (
+        isinstance(error, subprocess.CalledProcessError) and error.returncode == 255
+    )
+    if unreachable:
+        job["crc_reachable"] = False
+    else:
+        job.pop("crc_reachable", None)
+    delay = min(300, 2 * job.get("retry_delay", CHECK_INTERVAL))
+    job.update(
+        observation_error=str(error),
+        retry_delay=delay,
+        next_check_at=time.time() + delay,
+    )
+
+
+def clear_observation_error(job):
+    if "observation_error" in job:
+        for key in (
+            "observation_error",
+            "crc_reachable",
+            "retry_delay",
+            "next_check_at",
+        ):
+            job.pop(key, None)
+
+
+def check_jobs(home, tracked, queue, *, force):
+    states = {
+        (row.scheduler_id, row.name, task): row.state
+        for row in queue
+        for task in row.tasks
+    }
+    for job in tracked:
+        tracked_job = lifecycle.with_cancellation(home, job)
+        try:
+            if not job["scheduler_id"]:
+                scheduler_id = sge.submission_id(job, queue)
+                observe_submission(job, scheduler_id)
+            if "tasks" in job:
+                check_array(job, states, force=force)
+            elif job["scheduler_id"]:
+                state = states.get(
+                    (job["scheduler_id"], sge.job_name(job), None),
+                    states.get((job["scheduler_id"], "", None)),
+                )
+                if state:
+                    lifecycle.observe(job, state)
+                else:
+                    result, reason = sge.read_marker(job)
+                    if result:
+                        job["scheduler_state"] = None
+                        lifecycle.confirm(job, result.outcome, result.evidence)
+                    elif reason != "conflicting completion markers" and (
+                        cancellation := sge.deletion_evidence(tracked_job)
+                    ):
+                        job["scheduler_state"] = None
+                        lifecycle.confirm(job, "cancelled", cancellation)
+                    else:
+                        lifecycle.await_evidence(
+                            job, reason or "missing completion marker"
+                        )
+        except OBSERVATION_ERRORS as error:
+            record_observation_error(job, error)
+        else:
+            clear_observation_error(job)
+        lifecycle.save(home, job)
+
+
+def check_array(job, states, *, force):
     absent = []
     for task_id, task in job["tasks"].items():
         if task["state"] in lifecycle.TERMINAL_OUTCOMES:
             continue
         state = states.get((job["scheduler_id"], sge.job_name(job), task_id))
-        lifecycle.observe(task, state)
-        if not state:
+        if state:
+            lifecycle.observe(task, state)
+        elif force or time.time() >= task.get("next_evidence_at", 0):
+            if task["state"] != "unresolved":
+                lifecycle.observe(task, None)
             absent.append(task_id)
 
     try:
-        for task_id, (outcome, evidence) in sge.array_markers(job, absent):
-            job["tasks"][task_id].update(state=outcome, evidence=evidence)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        job["observation_error"] = str(error)
-    else:
-        job.pop("observation_error", None)
+        for task_id, (marker, reason) in sge.read_array_markers(job, absent):
+            task = job["tasks"][task_id]
+            if marker:
+                lifecycle.clear_evidence_wait(task)
+                task.update(state=marker.outcome, evidence=marker.evidence)
+            else:
+                lifecycle.await_evidence(task, reason or "missing completion marker")
     finally:
         lifecycle.reconcile_array(job)
-        lifecycle.save(home, job)
 
 
 def notify(home, job):
@@ -246,20 +296,10 @@ def monitor(home, once):
     with (home / "monitor.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         while True:
-            try:
-                check(home)
-            except (
-                OSError,
-                ValueError,
-                ParseError,
-                subprocess.SubprocessError,
-            ) as error:
-                if once:
-                    raise
-                print(error, flush=True)
+            check(home, force=once)
             if once:
                 return
-            time.sleep(30)
+            time.sleep(CHECK_INTERVAL)
 
 
 def main():

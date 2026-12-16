@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,10 @@ case "${!#}" in
   *qdel*)
     walkaway status > before-delete
     cat deletion ;;
-  *qstat*) cat queue ;;
+  *qstat*)
+    echo check >> queue-checks
+    if [ -f offline ]; then exit 255; fi
+    cat queue ;;
   *tail*) if [ -f output ]; then cat output; fi ;;
   *bash*)
     script=$(cat)
@@ -40,8 +44,26 @@ esac
         "<job_info><queue_info><job_list><JB_job_number>413</JB_job_number><state>r</state></job_list></queue_info></job_info>"
     )
 
-    def run(*args):
-        return json.loads(subprocess.check_output(["walkaway", *args]))
+    def run(*args, now=None, continuous=False):
+        if now is None:
+            return json.loads(subprocess.check_output(["walkaway", *args]))
+        # Enter through the CLI with a fixed clock. For continuous mode, stop
+        # at the first sleep so a test can drive individual scheduled passes.
+        driver = """
+import sys
+import time
+from walkaway.cli import main
+_, now, continuous, *args = sys.argv
+sys.argv = ["walkaway", *args]
+time.time = lambda: float(now)
+if continuous == "True":
+    time.sleep = lambda _: sys.exit(0)
+main()
+"""
+        output = subprocess.check_output(
+            [sys.executable, "-c", driver, str(now), str(continuous), *args]
+        )
+        return json.loads(output) if output else None
 
     return run
 
@@ -221,7 +243,9 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
             assert run.returncode == exit_code
             Path(job["stdout"].replace("$TASK_ID", task)).write_bytes(run.stdout)
     else:
-        cli("submit", "job.sh")
+        submitted = cli("submit", "job.sh")
+        [running] = cli("monitor", "--once")
+        assert running["state"] == "running"
         finish_job(exit_code=exit_code)
     with unix_serve(respond, "server.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -236,6 +260,8 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
         jobs = cli("monitor", "--once")
         done = next(job for job in jobs if job["scheduler_id"] == "413")
     [turn] = turns
+    if mode != "array":
+        assert done["id"] == submitted["id"]
     assert turn["threadId"] == "original"
     message = turn["input"][0]["text"]
     assert busy["wake_up"]["id"] in message
@@ -590,3 +616,77 @@ def test_unreadable_array_log_does_not_hide_sibling_marker(cli):
     assert partial["tasks"]["1"]["state"] == "awaiting evidence"
     assert partial["tasks"]["2"]["state"] == "succeeded"
     assert partial["wake_up"] is None
+
+
+def test_ssh_outage_preserves_observation_and_recovers_same_job(cli):
+    submitted = cli("submit", "job.sh")
+    [running] = cli("monitor", "--once")
+    Path("offline").touch()
+    cli("monitor", now=1000, continuous=True)
+    [offline] = cli("status")
+    assert offline["crc_reachable"] is False
+    assert offline["state"] == running["state"] == "running"
+    assert offline["scheduler_state"] == running["scheduler_state"] == "r"
+    assert offline["wake_up"] is None
+
+    checks = Path("queue-checks").read_text()
+    cli("monitor", now=1030, continuous=True)
+    assert Path("queue-checks").read_text() == checks
+    cli("monitor", now=1060, continuous=True)
+    assert (
+        len(Path("queue-checks").read_text().splitlines())
+        == len(checks.splitlines()) + 1
+    )
+
+    finish_job()
+    Path("offline").unlink()
+    checks = Path("queue-checks").read_text()
+    cli("monitor", now=1120, continuous=True)
+    assert Path("queue-checks").read_text() == checks
+    cli("monitor", now=1180, continuous=True)
+    [recovered] = cli("status")
+    assert recovered["id"] == submitted["id"]
+    assert recovered["scheduler_id"] == submitted["scheduler_id"]
+    assert recovered["thread"] == submitted["thread"]
+    assert "crc_reachable" not in recovered
+    assert recovered["state"] == "succeeded"
+    assert recovered["wake_up"]["state"] == "pending"
+    assert len(Path("submissions").read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    ("log", "reason"),
+    [
+        ("", "missing completion marker"),
+        ("WALKAWAY {id} 414 0\n", "mismatched completion marker"),
+        (
+            "WALKAWAY {id} 413 0\nWALKAWAY {id} 413 7\n",
+            "conflicting completion markers",
+        ),
+    ],
+)
+def test_reconcile_late_matching_evidence_after_grace_period(cli, log, reason):
+    job = cli("submit", "--wake-on", "failure-only", "job.sh")
+    Path("queue").write_text("<job_info/>")
+    Path("output").write_text(log.format(id=job["id"]))
+    [awaiting] = cli("monitor", "--once", now=1000)
+    assert awaiting["state"] == "awaiting evidence"
+    assert awaiting["wake_up"] is None
+
+    cli("monitor", now=1120, continuous=True)
+    [unresolved] = cli("status")
+    assert unresolved["state"] == "unresolved"
+    assert unresolved["unresolved_reason"] == reason
+    assert unresolved["wake_up"] is None
+
+    Path("output").write_text(f"WALKAWAY {job['id']} 413 7\n")
+    checks = Path("queue-checks").read_text()
+    cli("monitor", now=1150, continuous=True)
+    assert Path("queue-checks").read_text() == checks
+    assert cli("status") == [unresolved]
+
+    cli("monitor", now=1420, continuous=True)
+    [done] = cli("status")
+    assert done["state"] == "failed"
+    assert "unresolved_reason" not in done
+    assert done["wake_up"]["state"] == "pending"
