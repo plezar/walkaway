@@ -24,30 +24,87 @@ def submit(home, args):
         raise SystemExit("Submit inside the dedicated Codex CLI thread")
     script = args.script.read_text()
     sge.validate(script, args.options)
-    job = lifecycle.intent(
-        thread, script, args.options, list(WAKE_POLICIES[args.wake_on])
-    )
-    lifecycle.save(home, job)
-    try:
-        job.update(scheduler_id=sge.submit(job), state="accepted")
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
-        job.update(state="uncertain", error=str(error))
-        raise
-    finally:
+    with (home / "submit.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        matching = [
+            job
+            for job in lifecycle.jobs(home)
+            if (job["thread"], job["script"], job["options"])
+            == (thread, script, args.options)
+        ]
+        for job in matching:
+            if not job["scheduler_id"]:
+                try:
+                    reconcile_submission(home, job, sge.queue())
+                except (
+                    OSError,
+                    subprocess.SubprocessError,
+                    ValueError,
+                    ParseError,
+                ) as error:
+                    raise SystemExit(
+                        f"Could not reconcile submission {job['id']}: {error}"
+                    ) from error
+                if not job["scheduler_id"]:
+                    raise SystemExit(
+                        f"Submission {job['id']} is still uncertain. See walkaway status."
+                    )
+                return job
+
+        if not args.new:
+            recovered = [job for job in matching if job.get("submission_recovered")]
+            if recovered:
+                return max(recovered, key=lambda job: job["submission_recovered"])
+
+        job = lifecycle.intent(
+            thread, script, args.options, list(WAKE_POLICIES[args.wake_on])
+        )
         lifecycle.save(home, job)
-    return job
+        try:
+            job.update(scheduler_id=sge.submit(job), state="accepted")
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            job.update(state="uncertain", error=str(error))
+            raise SystemExit(
+                f"Submission {job['id']} is uncertain. See walkaway status."
+            ) from error
+        finally:
+            lifecycle.save(home, job)
+        return job
+
+
+def reconcile_submission(home, job, queue):
+    scheduler_id = sge.submission_id(job, queue)
+    if scheduler_id:
+        job.update(
+            scheduler_id=scheduler_id,
+            state="accepted",
+            submission_recovered=time.time_ns(),
+        )
+        job.pop("error", None)
+    elif job["state"] == "submitting":
+        job.update(state="uncertain", error="No scheduler reply was saved")
+    else:
+        return
+    lifecycle.save(home, job)
 
 
 def check(home):
-    tracked = [
-        job
-        for job in lifecycle.jobs(home)
-        if job["scheduler_id"] and job["state"] not in {"succeeded", "failed"}
-    ]
-    if tracked:
-        queue = sge.queue()
+    with (home / "submit.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        tracked = [
+            job
+            for job in lifecycle.jobs(home)
+            if job["state"] not in {"succeeded", "failed"}
+        ]
+        queue = sge.queue() if tracked else []
         for job in tracked:
-            lifecycle.observe(job, queue.get(job["scheduler_id"]))
+            if not job["scheduler_id"]:
+                reconcile_submission(home, job, queue)
+
+    states = {row.scheduler_id: row.state for row in queue}
+    for job in tracked:
+        if job["scheduler_id"]:
+            lifecycle.observe(job, states.get(job["scheduler_id"]))
             if not job["scheduler_state"] and (result := sge.marker(job)):
                 lifecycle.confirm(job, *result)
             lifecycle.save(home, job)
@@ -110,6 +167,11 @@ def main():
         choices=WAKE_POLICIES,
         default="success-or-failure",
         help="Rendezvous policy (default: %(default)s). Place before SCRIPT.",
+    )
+    batch.add_argument(
+        "--new",
+        action="store_true",
+        help="Start a new job after a recovered submission.",
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)

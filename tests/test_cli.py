@@ -20,13 +20,14 @@ case "${!#}" in
     walkaway status > before
     echo "${!#}" >> submissions
     cat > wrapper
-    echo 413 ;;
+    cat reply ;;
   *qstat*) cat queue ;;
   *tail*) cat output ;;
   *) exit 1 ;;
 esac
 """)
     Path("ssh").chmod(0o700)
+    Path("reply").write_text("413\n")
     Path("job.sh").write_text("printf result > artifact\nexit 0\n")
     Path("queue").write_text(
         "<job_info><queue_info><job_list><JB_job_number>413</JB_job_number><state>r</state></job_list></queue_info></job_info>"
@@ -62,6 +63,36 @@ def finish_job(number="413", prefix=b"", exit_code=0):
     )
     assert run.returncode == exit_code
     Path("output").write_bytes(prefix + run.stdout)
+
+
+@pytest.mark.parametrize("recover_with_monitor", [False, True])
+def test_lost_submission_reply_is_reconciled(cli, recover_with_monitor):
+    Path("reply").write_text("")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh")
+    [intent] = cli("status")
+    assert intent["state"] == "uncertain"
+    assert intent["scheduler_id"] is None
+
+    Path("reply").write_text("414\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh")
+    assert len(Path("submissions").read_text().splitlines()) == 1
+
+    Path("queue").write_text(
+        "<job_info><queue_info><job_list>"
+        "<JB_job_number>413</JB_job_number>"
+        f"<JB_name>wa{intent['id']}</JB_name>"
+        "<state>r</state></job_list></queue_info></job_info>"
+    )
+    if recover_with_monitor:
+        [observed] = cli("monitor", "--once")
+        assert observed["scheduler_id"] == "413"
+    recovered = cli("submit", "job.sh")
+    assert recovered["id"] == intent["id"]
+    assert recovered["scheduler_id"] == "413"
+    assert len(Path("submissions").read_text().splitlines()) == 1
+    assert len(cli("status")) == 1
 
 
 @pytest.mark.parametrize(

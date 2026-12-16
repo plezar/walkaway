@@ -52,9 +52,15 @@ Use `walkaway monitor --once` for one pass while the monitor is stopped.
 Keep the state directory private. It stores scripts and thread IDs. Set
 `WALKAWAY_HOME` consistently across processes to change it and place the
 server socket there. Restart the monitor with the same directory to resume.
-If submission or delivery is uncertain, check the scheduler or thread history
-manually before retrying. This first slice does not automate reconciliation
-of lost replies, reload unloaded threads, cancel jobs or support arrays.
+After a lost scheduler reply, status shows uncertain acceptance. The monitor
+and a repeated submit from the same thread with the same script contents
+and scheduler options look for the recorded job name in the user's SGE
+queue. A retry returns the original job once identified and keeps its
+original Rendezvous policy. To intentionally submit another identical job
+after recovery, use `walkaway submit --new SCRIPT ...`. If no unique queue
+match is available, acceptance stays uncertain and resubmission is blocked.
+
+For uncertain delivery, check the original thread history manually.
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.

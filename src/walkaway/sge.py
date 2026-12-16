@@ -1,6 +1,7 @@
 import re
 import shlex
 import subprocess
+from typing import NamedTuple
 from xml.etree import ElementTree
 
 
@@ -27,6 +28,10 @@ def validate(script: str, options: list[str]):
                 raise ValueError(f"Missing value for {flag}")
 
 
+def job_name(job: dict) -> str:
+    return "wa" + job["id"]
+
+
 def submit(job: dict) -> str:
     command = shlex.join(
         [
@@ -36,7 +41,7 @@ def submit(job: dict) -> str:
             "-S",
             "/bin/bash",
             "-N",
-            "wa" + job["id"],
+            job_name(job),
             "-o",
             job["stdout"],
             *job["options"],
@@ -59,14 +64,33 @@ exit "$rc"
     return reply
 
 
-def queue() -> dict[str, str]:
+class QueueJob(NamedTuple):
+    scheduler_id: str
+    name: str
+    state: str
+
+
+def queue() -> list[QueueJob]:
     root = ElementTree.fromstring(ssh('qstat -xml -g d -u "$USER"'))
     if root.tag != "job_info":
         raise ValueError("Unexpected qstat response")
-    return {
-        row.findtext("JB_job_number", ""): row.findtext("state", "")
+    return [
+        QueueJob(
+            row.findtext("JB_job_number", ""),
+            row.findtext("JB_name", ""),
+            row.findtext("state", ""),
+        )
         for row in root.iter("job_list")
-    }
+    ]
+
+
+def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
+    matches = {row.scheduler_id for row in queue if row.name == job_name(job)}
+    if len(matches) == 1:
+        scheduler_id = matches.pop()
+        if re.fullmatch("[0-9]+", scheduler_id):
+            return scheduler_id
+    return None
 
 
 def marker(job: dict) -> tuple[str, str] | None:
