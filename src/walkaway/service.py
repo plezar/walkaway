@@ -67,15 +67,28 @@ def _install(home):
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     data = plistlib.dumps(agent)
-    if not path.exists() or path.read_bytes() != data:
-        if loaded:
-            subprocess.run([launchctl, "bootout", target], check=True, timeout=15)
-            loaded = False
+    previous = path.read_bytes() if path.exists() else None
+    bootstrap = [launchctl, "bootstrap", domain, str(path)]
+    if previous != data:
         temporary = path.with_suffix(".tmp")
         temporary.write_bytes(data)
-        temporary.replace(path)
-    if not loaded:
-        subprocess.run(
-            [launchctl, "bootstrap", domain, str(path)], check=True, timeout=15
-        )
+        try:
+            if loaded:
+                subprocess.run([launchctl, "bootout", target], check=True, timeout=15)
+            try:
+                temporary.replace(path)
+                subprocess.run(bootstrap, check=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                if previous is not None:
+                    temporary.write_bytes(previous)
+                    temporary.replace(path)
+                else:
+                    path.unlink(missing_ok=True)
+                if loaded:
+                    subprocess.run(bootstrap, check=True, timeout=15)
+                raise
+        finally:
+            temporary.unlink(missing_ok=True)
+    elif not loaded:
+        subprocess.run(bootstrap, check=True, timeout=15)
     return {"monitor": label, "log": agent["StandardErrorPath"]}

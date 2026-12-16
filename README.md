@@ -21,19 +21,16 @@ Setup starts or reuses Codex's local daemon and registers the Walkaway
 monitor with macOS launchd. You can rerun setup after moving the checkout or
 changing the monitor's environment. Keep the checkout and virtual environment
 at their configured paths between runs.
-Start Codex with plain `codex` and ask
-`$walkaway submit examples/demo.sh with -pe smp 1`.
-The agent reports the scheduler ID and ends the turn. Use
-`.venv/bin/walkaway status` for JSON status and check
-`~/.walkaway/monitor.log` for monitor diagnostics. Setup prints the service
-label and log path. To inspect the service, substitute the printed label:
+Start Codex with plain `codex` to use its shared local daemon. Use
+`.venv/bin/walkaway status` for JSON job status. Setup prints the service
+label and diagnostic log path, which defaults to `~/.walkaway/monitor.log`. To inspect the service, substitute the printed label:
 
 ```sh
 launchctl print "gui/$(id -u)/<monitor-label>"
 ```
 
 Existing jobs submitted through the dedicated Walkaway server still
-deliver via `~/.walkaway/server.sock`. Keep that server available if any
+deliver via `server.sock` in the Walkaway state directory. Keep that server available if any
 of those jobs still have Wake-ups pending. Stop any manually started
 monitor with Ctrl-C in its terminal before running setup. Use the same
 `WALKAWAY_HOME` so the background monitor continues watching existing jobs.
