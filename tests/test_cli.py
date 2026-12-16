@@ -158,6 +158,21 @@ def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diag
     assert cli("status") == []
 
 
+def test_failed_preflight_does_not_query_sge_for_uncertain_submission(cli, capfd):
+    Path("reply").write_text("")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh")
+    [uncertain] = cli("status")
+    assert uncertain["state"] == "uncertain"
+
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh", thread="notLoaded")
+    assert "`codex resume original`" in capfd.readouterr().err
+    assert not Path("queue-checks").exists()
+    assert len(Path("submissions").read_text().splitlines()) == 1
+    assert cli("status") == [uncertain]
+
+
 def test_submit_and_observe(cli):
     job = cli("submit", "job.sh", "--", "-pe", "smp", "1", "-l", "h_rt=60")
     [intent] = json.loads(Path("before").read_text())

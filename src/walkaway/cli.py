@@ -41,6 +41,19 @@ def submit(home, args):
     array_range = sge.validate(script, args.options)
     with (home / "submit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            service.require_monitor(home)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SystemExit(str(error)) from error
+        try:
+            codex.verify_thread(codex.daemon_socket(start=True), thread)
+        except CODEX_ERRORS as error:
+            resume = shlex.join(["codex", "resume", thread])
+            raise SystemExit(
+                f"Walkaway could not verify Wake-up delivery: {error}\n"
+                f"If this session is using a private server, exit it and run `{resume}`."
+            ) from error
+
         matching = [
             job
             for job in lifecycle.jobs(home)
@@ -78,19 +91,6 @@ def submit(home, args):
             )
             if latest and latest.get("submission_recovered"):
                 return latest
-
-        try:
-            service.require_monitor(home)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            raise SystemExit(str(error)) from error
-        try:
-            codex.verify_thread(codex.daemon_socket(start=True), thread)
-        except CODEX_ERRORS as error:
-            resume = shlex.join(["codex", "resume", thread])
-            raise SystemExit(
-                f"Walkaway could not verify Wake-up delivery: {error}\n"
-                f"If this session is using a private server, exit it and run `{resume}`."
-            ) from error
 
         policy = list(WAKE_POLICIES[args.wake_on])
         if args.wake_on_cancel:
