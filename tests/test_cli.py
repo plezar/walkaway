@@ -486,6 +486,65 @@ def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
     assert cli("monitor", "--once") == [done]
 
 
+@pytest.mark.parametrize(
+    ("last_exit", "wake_on_cancel", "outcome", "wakes"),
+    [
+        (0, False, "cancelled", False),
+        (0, True, "cancelled", True),
+        (7, False, "failed", True),
+    ],
+)
+def test_cancel_whole_array_after_a_task_finishes(
+    cli, last_exit, wake_on_cancel, outcome, wakes
+):
+    Path("reply").write_text("413.1-5:1\n")
+    Path("queue").write_text("<job_info/>")
+    selection = ["--wake-on-cancel"] if wake_on_cancel else []
+    job = cli("submit", *selection, "job.sh", "--", "-t", "1-5")
+    first_log = Path(job["stdout"].replace("$TASK_ID", "1"))
+    first_log.write_text(f"WALKAWAY {job['id']} 413 1 0\n")
+    [partial] = cli("monitor", "--once")
+    first_log.unlink()
+
+    deletion = Path("deletion")
+    deletion.write_text(
+        "owner has deleted job-array task 413.1\n"
+        "owner has deleted job-array tasks 2-3 of job 413\n"
+        "owner has deleted job-array task 413.4\n"
+        "owner has deleted job 413\n"
+        "owner has deleted job-array task 414.5\n"
+        "owner has registered the job-array task 413.5 for deletion\n"
+    )
+    requested = cli("cancel", job["id"])
+    [before] = json.loads(Path("before-delete").read_text())
+    assert before["cancellation"]["status"] == "uncertain"
+    assert requested["cancellation"]["status"] == "accepted"
+    assert requested["tasks"] == partial["tasks"]
+    deletion.unlink()
+    assert cli("cancel", job["id"]) == requested
+
+    [waiting] = cli("monitor", "--once")
+    assert waiting["tasks"]["1"] == partial["tasks"]["1"]
+    assert [task["state"] for task in waiting["tasks"].values()] == [
+        "succeeded",
+        "cancelled",
+        "cancelled",
+        "cancelled",
+        "awaiting evidence",
+    ]
+    assert waiting["state"] == "awaiting evidence"
+    assert waiting["wake_up"] is None
+
+    Path(job["stdout"].replace("$TASK_ID", "5")).write_text(
+        f"WALKAWAY {job['id']} 413 5 {last_exit}\n"
+    )
+    [done] = cli("monitor", "--once")
+    assert done["state"] == outcome
+    assert done["cancellation"] == requested["cancellation"]
+    assert bool(done["wake_up"]) is wakes
+    assert cli("monitor", "--once") == [done]
+
+
 @pytest.mark.parametrize("wake_on_cancel", [False, True])
 def test_matching_terminal_deletion_confirms_cancellation(cli, wake_on_cancel):
     selection = ["--wake-on-cancel"] if wake_on_cancel else []

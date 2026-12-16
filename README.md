@@ -48,11 +48,13 @@ one outcome, set the Rendezvous policy before the script path, for example
 Use `--wake-on success-only` for success. Status records the policy and the
 confirmed result even when the outcome is excluded from Wake-ups.
 
-Use `walkaway cancel WALKAWAY_ID` to request deletion of a tracked single job.
+Use `walkaway cancel WALKAWAY_ID` to request deletion of a tracked single job
+or a whole tracked array.
 Use the job's `id` from `walkaway status`. Status records the request and
 scheduler reply separately from the job outcome. A running job can remain
 `awaiting evidence` after CRC registers it for deletion and it leaves the
-queue. To receive a Wake-up for confirmed cancellation, add
+queue. Array tasks retain confirmed outcomes and need matching task evidence
+before the array can resolve. To receive a Wake-up for confirmed cancellation, add
 `--wake-on-cancel` before the script when submitting.
 
 The monitor takes a nonblocking exclusive lock and checks every 30 seconds.

@@ -116,16 +116,49 @@ def cancel(job: dict) -> dict[str, str]:
 
 
 def deletion_evidence(job: dict) -> str | None:
-    request = job.get("cancellation")
-    if not request or request["status"] != "accepted":
-        return None
-    if request["scheduler_id"] != job["scheduler_id"]:
+    lines = accepted_deletion_reply(job, job.get("cancellation"))
+    if not lines:
         return None
     scheduler_id = re.escape(job["scheduler_id"])
-    for line in request["response"].splitlines():
+    for line in lines:
         if re.fullmatch(rf"\S+ has deleted job {scheduler_id}", line):
             return line
     return None
+
+
+def accepted_deletion_reply(job: dict, request: dict | None) -> list[str]:
+    if (
+        request
+        and request["status"] == "accepted"
+        and request["scheduler_id"] == job["scheduler_id"]
+    ):
+        return request["response"].splitlines()
+    return []
+
+
+def array_deletions(
+    job: dict, request: dict | None, tasks: list[str]
+) -> Iterator[tuple[str, str]]:
+    if not tasks:
+        return
+    scheduler_id = re.escape(job["scheduler_id"])
+    remaining = {int(task): task for task in tasks}
+    for line in accepted_deletion_reply(job, request):
+        if match := re.fullmatch(
+            rf"\S+ has deleted job-array task {scheduler_id}\.([0-9]+)", line
+        ):
+            if task := remaining.pop(int(match[1]), None):
+                yield task, line
+        elif match := re.fullmatch(
+            rf"\S+ has deleted job-array tasks ([0-9,:-]+) of job {scheduler_id}", line
+        ):
+            try:
+                spans = [task_ids(span) for span in match[1].split(",")]
+            except ValueError:
+                continue
+            for task in list(remaining):
+                if any(task in span for span in spans):
+                    yield remaining.pop(task), line
 
 
 class QueueJob(NamedTuple):

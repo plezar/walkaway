@@ -116,8 +116,6 @@ def cancel(home, job_id):
         job = next((job for job in lifecycle.jobs(home) if job["id"] == job_id), None)
         if job is None or not job["scheduler_id"]:
             raise SystemExit("Specify the Walkaway ID of an accepted job")
-        if job.get("array_range"):
-            raise SystemExit("Only single jobs support cancellation")
         existing = lifecycle.with_cancellation(home, job)
         if "cancellation" in existing or job["state"] in lifecycle.TERMINAL_OUTCOMES:
             return existing
@@ -202,7 +200,7 @@ def check_jobs(home, tracked, queue, *, force):
                 scheduler_id = sge.submission_id(job, queue)
                 observe_submission(job, scheduler_id)
             if "tasks" in job:
-                check_array(job, states, force=force)
+                check_array(job, states, tracked_job.get("cancellation"), force=force)
             elif job["scheduler_id"]:
                 state = states.get(
                     (job["scheduler_id"], sge.job_name(job), None),
@@ -231,7 +229,7 @@ def check_jobs(home, tracked, queue, *, force):
         lifecycle.save(home, job)
 
 
-def check_array(job, states, *, force):
+def check_array(job, states, cancellation, *, force):
     absent = []
     for task_id, task in job["tasks"].items():
         if task["state"] in lifecycle.TERMINAL_OUTCOMES:
@@ -244,12 +242,16 @@ def check_array(job, states, *, force):
                 lifecycle.observe(task, None)
             absent.append(task_id)
 
+    deletions = dict(sge.array_deletions(job, cancellation, absent))
     try:
         for task_id, (marker, reason) in sge.read_array_markers(job, absent):
             task = job["tasks"][task_id]
             if marker:
                 lifecycle.clear_evidence_wait(task)
                 task.update(state=marker.outcome, evidence=marker.evidence)
+            elif task_id in deletions and reason != "conflicting completion markers":
+                lifecycle.clear_evidence_wait(task)
+                task.update(state="cancelled", evidence=deletions[task_id])
             else:
                 lifecycle.await_evidence(task, reason or "missing completion marker")
     finally:
