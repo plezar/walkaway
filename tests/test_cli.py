@@ -321,6 +321,7 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
 
 
 def test_local_command_continues_after_submitting_session_hangs_up(cli):
+    Path("walkaway.py").write_text("raise RuntimeError('project module')\n")
     submitted = cli(
         "run",
         "--",

@@ -21,6 +21,7 @@ def launch(home: Path, thread: str, argv: list[str], policy: list[str]) -> dict:
             subprocess.Popen(
                 [
                     sys.executable,
+                    "-P",
                     "-m",
                     "walkaway.local",
                     str(home / f"{job['id']}.json"),
