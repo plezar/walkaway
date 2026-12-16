@@ -58,10 +58,14 @@ queue. To receive a Wake-up for confirmed cancellation, add
 The monitor takes a nonblocking exclusive lock and checks every 30 seconds.
 It runs one user-filtered queue query per cycle and reads the last 4 KiB
 of stdout for absent jobs and array tasks. Each SSH invocation times out after 25 seconds.
-A missing or mismatched marker leaves the job awaiting evidence. A confirmed
-outcome selected by the Rendezvous policy creates one durable Wake-up.
-Delivery waits for an idle thread.
-Use `walkaway monitor --once` for one pass while the monitor is stopped.
+When SSH fails, status reports `crc_reachable: false` and keeps the last
+confirmed observation. Retries back off from one minute to five minutes.
+After a job leaves the queue, Walkaway allows two minutes for its completion
+marker to appear. Missing, mismatched, or conflicting evidence then produces
+an `unresolved` status with a reason. The monitor rechecks unresolved evidence
+every five minutes. A confirmed outcome selected by the Rendezvous policy
+creates one durable Wake-up. Delivery waits for an idle thread.
+Use `walkaway monitor --once` to check immediately while the monitor is stopped.
 
 Keep the state directory private. It stores scripts and thread IDs. Set
 `WALKAWAY_HOME` consistently across processes to change it and place the
