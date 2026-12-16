@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
 
+TERMINAL_OUTCOMES = ("failed", "cancelled", "succeeded")
+
 
 class WakeUp(TypedDict):
     id: str
@@ -58,7 +60,19 @@ def observe(job: dict, state: str | None):
     )
 
 
-def confirm(job: dict, outcome: str, evidence: str):
-    job.update(state=outcome, evidence=evidence)
+def confirm(job: dict, outcome: str, evidence: str | None = None):
+    job["state"] = outcome
+    if evidence is not None:
+        job["evidence"] = evidence
     if outcome in job["policy"]:
         job["wake_up"] = WakeUp(id=uuid4().hex, state="pending")
+
+
+def reconcile_array(job: dict):
+    states = {task["state"] for task in job["tasks"].values()}
+    if states and states.issubset(TERMINAL_OUTCOMES):
+        for outcome in TERMINAL_OUTCOMES:
+            if outcome in states:
+                confirm(job, outcome)
+                return
+    job["state"] = "awaiting evidence" if "awaiting evidence" in states else "active"

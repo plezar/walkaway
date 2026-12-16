@@ -1,6 +1,6 @@
 # Walkaway
 
-Delegate one Bash job from Codex CLI to Notre Dame CRC. A local monitor checks
+Delegate a Bash job or job array from Codex CLI to Notre Dame CRC. A local monitor checks
 SGE and starts a new turn in the submitting thread on confirmed completion.
 
 ## Run locally
@@ -28,12 +28,19 @@ The agent should report the scheduler ID and end the turn. Use
 
 Inside the originating Codex thread, the command is
 `walkaway submit SCRIPT -- -pe smp 1 -l h_rt=300`. Supported flags are
-`-pe`, `-l`, `-q`, `-P` and `-A`. Supply a local Bash script without embedded
+`-pe`, `-l`, `-q`, `-P`, `-A` and `-t`. Supply a local Bash script without embedded
 SGE directives. It runs via Bash in the remote SSH working directory.
 Use absolute CRC paths for dependencies. Wait for required outputs and
 return zero only when they are ready. The wrapper prints a final line with
 the submission ID, scheduler ID and exit code to the recorded stdout file.
 The demo leaves a small result file and scheduler logs there.
+
+For an array, pass a task range such as `walkaway submit SCRIPT -- -t 2-10:2`.
+Use `SGE_TASK_ID` in the script to select task inputs and keep outputs distinct.
+Status reports each task by ID in `tasks`. Each task writes a separate stdout
+log and its completion marker includes the task ID. The Rendezvous policy is
+evaluated after every expected task has a confirmed outcome. A failure takes
+precedence over cancellation, and cancellation takes precedence over success.
 
 By default, confirmed success and failure both trigger a Wake-up. To select
 one outcome, set the Rendezvous policy before the script path, for example
@@ -43,7 +50,7 @@ confirmed result even when the outcome is excluded from Wake-ups.
 
 The monitor takes a nonblocking exclusive lock and checks every 30 seconds.
 It runs one user-filtered queue query per cycle and reads the last 4 KiB
-of stdout for absent jobs. Each SSH invocation times out after 25 seconds.
+of stdout for absent jobs and array tasks. Each SSH invocation times out after 25 seconds.
 A missing or mismatched marker leaves the job awaiting evidence. A confirmed
 outcome selected by the Rendezvous policy creates one durable Wake-up.
 Delivery waits for an idle thread.

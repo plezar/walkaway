@@ -23,7 +23,7 @@ def submit(home, args):
     if not thread:
         raise SystemExit("Submit inside the dedicated Codex CLI thread")
     script = args.script.read_text()
-    sge.validate(script, args.options)
+    array_range = sge.validate(script, args.options)
     with (home / "submit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         matching = [
@@ -59,9 +59,14 @@ def submit(home, args):
         job = lifecycle.intent(
             thread, script, args.options, list(WAKE_POLICIES[args.wake_on])
         )
+        if array_range:
+            job.update(
+                array_range=array_range,
+                stdout=job["stdout"] + ".$TASK_ID",
+            )
         lifecycle.save(home, job)
         try:
-            job.update(scheduler_id=sge.submit(job), state="accepted")
+            accept_submission(job, sge.submit(job))
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             job.update(state="uncertain", error=str(error))
             raise SystemExit(
@@ -72,14 +77,19 @@ def submit(home, args):
         return job
 
 
+def accept_submission(job, scheduler_id):
+    job.update(scheduler_id=scheduler_id, state="accepted")
+    if array_range := job.get("array_range"):
+        job["tasks"] = {
+            str(task): {"state": "accepted"} for task in sge.task_ids(array_range)
+        }
+
+
 def reconcile_submission(home, job, queue):
     scheduler_id = sge.submission_id(job, queue)
     if scheduler_id:
-        job.update(
-            scheduler_id=scheduler_id,
-            state="accepted",
-            submission_recovered=time.time_ns(),
-        )
+        accept_submission(job, scheduler_id)
+        job["submission_recovered"] = time.time_ns()
         job.pop("error", None)
     elif job["state"] == "submitting":
         job.update(state="uncertain", error="No scheduler reply was saved")
@@ -94,24 +104,44 @@ def check(home):
         tracked = [
             job
             for job in lifecycle.jobs(home)
-            if job["state"] not in {"succeeded", "failed"}
+            if job["state"] not in lifecycle.TERMINAL_OUTCOMES
         ]
         queue = sge.queue() if tracked else []
         for job in tracked:
             if not job["scheduler_id"]:
                 reconcile_submission(home, job, queue)
 
-    states = {row.scheduler_id: row.state for row in queue}
+    states = {
+        (row.scheduler_id, task): row.state for row in queue for task in row.tasks
+    }
     for job in tracked:
         if job["scheduler_id"]:
-            lifecycle.observe(job, states.get(job["scheduler_id"]))
-            if not job["scheduler_state"] and (result := sge.marker(job)):
-                lifecycle.confirm(job, *result)
+            if "tasks" in job:
+                check_array(job, states)
+            else:
+                lifecycle.observe(job, states.get((job["scheduler_id"], None)))
+                if not job["scheduler_state"] and (result := sge.marker(job)):
+                    lifecycle.confirm(job, *result)
             lifecycle.save(home, job)
 
     for job in lifecycle.jobs(home):
         if job["wake_up"] and job["wake_up"]["state"] == "pending":
             notify(home, job)
+
+
+def check_array(job, queue):
+    absent = []
+    for task_id, task in job["tasks"].items():
+        if task["state"] in lifecycle.TERMINAL_OUTCOMES:
+            continue
+        state = queue.get((job["scheduler_id"], task_id))
+        lifecycle.observe(task, state)
+        if not state:
+            absent.append(task_id)
+
+    for task_id, (outcome, evidence) in sge.array_markers(job, absent).items():
+        job["tasks"][task_id].update(state=outcome, evidence=evidence)
+    lifecycle.reconcile_array(job)
 
 
 def notify(home, job):

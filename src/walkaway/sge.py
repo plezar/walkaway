@@ -1,3 +1,4 @@
+import base64
 import re
 import shlex
 import subprocess
@@ -15,17 +16,35 @@ def ssh(command: str, stdin: str = "") -> bytes:
     ).stdout
 
 
-def validate(script: str, options: list[str]):
+def task_ids(spec: str) -> range:
+    match = re.fullmatch(r"([0-9]+)(?:-([0-9]+)(?::([0-9]+))?)?", spec)
+    if not match:
+        raise ValueError(f"Invalid SGE array range: {spec}")
+    first, last, step = match.groups()
+    start, end, stride = int(first), int(last or first), int(step or "1")
+    if start < 1 or end < start or stride < 1 or end > 2**31 - 1:
+        raise ValueError(f"Invalid SGE array range: {spec}")
+    return range(start, end + 1, stride)
+
+
+def validate(script: str, options: list[str]) -> str | None:
     if re.search(r"(?m)^\s*#\$", script):
         raise ValueError("Pass resource options on the command line")
     remaining = iter(options)
+    array_range = None
     for flag in remaining:
-        if flag not in {"-pe", "-l", "-q", "-P", "-A"}:
+        if flag not in {"-pe", "-l", "-q", "-P", "-A", "-t"}:
             raise ValueError(f"Unsupported qsub option: {flag}")
         for _ in range(2 if flag == "-pe" else 1):
             value = next(remaining, "")
             if not value or value.startswith("-"):
                 raise ValueError(f"Missing value for {flag}")
+        if flag == "-t":
+            if array_range is not None:
+                raise ValueError("Specify -t only once")
+            task_ids(value)
+            array_range = value
+    return array_range
 
 
 def job_name(job: dict) -> str:
@@ -54,20 +73,26 @@ def submit(job: dict) -> str:
     if not script.endswith("\n"):
         script += "\n"
     wrapper = f"#!/bin/bash\n/bin/bash -s <<'{delimiter}'\n{script}{delimiter}\n"
+    task_format = " %s" if job.get("array_range") else ""
+    task_arg = ' "$SGE_TASK_ID"' if task_format else ""
     wrapper += f"""rc=$?
-printf '\\nWALKAWAY {job["id"]} %s %s\\n' "$JOB_ID" "$rc"
+printf '\\nWALKAWAY {job["id"]} %s{task_format} %s\\n' "$JOB_ID"{task_arg} "$rc"
 exit "$rc"
 """
     reply = ssh(command, wrapper).decode().strip()
-    if not re.fullmatch("[0-9]+", reply):
+    match = re.fullmatch(r"([0-9]+)(?:\.([0-9:-]+))?", reply)
+    if not match or (match[2] and not job.get("array_range")):
         raise ValueError(f"Unrecognized qsub response: {reply}")
-    return reply
+    if match[2] and task_ids(match[2]) != task_ids(job["array_range"]):
+        raise ValueError(f"qsub accepted an unexpected array range: {reply}")
+    return match[1]
 
 
 class QueueJob(NamedTuple):
     scheduler_id: str
     name: str
     state: str
+    tasks: tuple[str | None, ...]
 
 
 def queue() -> list[QueueJob]:
@@ -79,6 +104,11 @@ def queue() -> list[QueueJob]:
             row.findtext("JB_job_number", ""),
             row.findtext("JB_name", ""),
             row.findtext("state", ""),
+            tuple(
+                str(task) for span in spec.split(",") for task in task_ids(span.strip())
+            )
+            if (spec := row.findtext("tasks") or row.findtext("JAT_task_number"))
+            else (None,),
         )
         for row in root.iter("job_list")
     ]
@@ -96,10 +126,38 @@ def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
 def marker(job: dict) -> tuple[str, str] | None:
     path = shlex.quote(job["stdout"])
     log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
+    return match_marker(job, log)
+
+
+def array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str]]:
+    if not tasks:
+        return {}
+    # Read all absent tasks for this job in one bounded SSH call. Encode each
+    # tail so binary output cannot interfere with the per-task delimiters.
+    paths = [shlex.quote(job["stdout"].replace("$TASK_ID", task)) for task in tasks]
+    script = (
+        "set -e -o pipefail\n"
+        "for path in " + " ".join(paths) + "; do\n"
+        '  if test -f "$path"; then tail -c 4096 "$path" | base64 | tr -d "\\n"; fi\n'
+        "  printf '\\n'\n"
+        "done\n"
+    )
+    logs = ssh("/bin/bash -s", script)
+    results = {}
+    for task, encoded in zip(tasks, logs.splitlines(), strict=True):
+        if result := match_marker(job, base64.b64decode(encoded, validate=True), task):
+            results[task] = result
+    return results
+
+
+def match_marker(
+    job: dict, log: bytes, task: str | None = None
+) -> tuple[str, str] | None:
     prefix = f"WALKAWAY {job['id']} {job['scheduler_id']} "
+    if task is not None:
+        prefix += f"{task} "
     if not log.endswith(b"\n"):
         return None
     line = log.splitlines()[-1].decode("ascii", errors="replace")
     if re.fullmatch(prefix + "[0-9]{1,3}", line):
         return ("succeeded" if line == prefix + "0" else "failed", line)
-    return None

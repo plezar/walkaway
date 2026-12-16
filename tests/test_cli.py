@@ -23,6 +23,7 @@ case "${!#}" in
     cat reply ;;
   *qstat*) cat queue ;;
   *tail*) cat output ;;
+  *bash*) /bin/bash ;;
   *) exit 1 ;;
 esac
 """)
@@ -192,3 +193,74 @@ def test_stdout_tail_can_start_mid_character(cli):
     finish_job(prefix=b"\x80")
     [job] = cli("monitor", "--once")
     assert job["state"] == "succeeded"
+
+
+@pytest.mark.parametrize(
+    ("policy", "exit_code", "outcome", "wakes"),
+    [
+        ("success-only", 0, "succeeded", True),
+        ("failure-only", 7, "failed", True),
+        ("success-only", 7, "failed", False),
+    ],
+)
+def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
+    Path("reply").write_text("413.2-6:2\n")
+    Path("job.sh").write_text(f'if [ "$SGE_TASK_ID" = 6 ]; then exit {exit_code}; fi\n')
+    job = cli("submit", "--wake-on", policy, "job.sh", "--", "-t", "2-6:2")
+    [intent] = json.loads(Path("before").read_text())
+    assert intent["array_range"] == "2-6:2"
+    assert list(job["tasks"]) == ["2", "4", "6"]
+    assert job["scheduler_id"] == "413"
+    assert "-t 2-6:2" in Path("submissions").read_text()
+    assert job["stdout"].endswith(".$TASK_ID")
+
+    def queue(*rows):
+        Path("queue").write_text(
+            "<job_info>"
+            + "".join(
+                "<job_list><JB_job_number>413</JB_job_number>"
+                f"<state>{state}</state><tasks>{tasks}</tasks></job_list>"
+                for tasks, state in rows
+            )
+            + "</job_info>"
+        )
+
+    def finish(task, log_task):
+        run = subprocess.run(
+            ["bash", "wrapper"],
+            env={**os.environ, "JOB_ID": "413", "SGE_TASK_ID": str(task)},
+            capture_output=True,
+            check=False,
+        )
+        assert run.returncode == (exit_code if task == 6 else 0)
+        Path(job["stdout"].replace("$TASK_ID", str(log_task))).write_bytes(run.stdout)
+
+    queue(("2", "r"), ("4-6:2", "qw"))
+    [active] = cli("monitor", "--once")
+    assert [task["state"] for task in active["tasks"].values()] == [
+        "running",
+        "queued",
+        "queued",
+    ]
+
+    queue(("4", "r"))
+    finish(2, 2)
+    finish(4, 6)
+    [partial] = cli("monitor", "--once")
+    assert partial["tasks"]["2"]["state"] == "succeeded"
+    assert partial["tasks"]["6"]["state"] == "awaiting evidence"
+    assert partial["wake_up"] is None
+
+    Path(job["stdout"].replace("$TASK_ID", "2")).unlink()
+    queue()
+    finish(4, 4)
+    finish(6, 6)
+    [done] = cli("monitor", "--once")
+    assert [task["state"] for task in done["tasks"].values()] == [
+        "succeeded",
+        "succeeded",
+        outcome,
+    ]
+    assert done["state"] == outcome
+    assert (done["wake_up"] is not None) == wakes
+    assert cli("monitor", "--once") == [done]
