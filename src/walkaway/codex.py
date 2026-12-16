@@ -1,5 +1,7 @@
 import json
+import subprocess
 from itertools import count
+from pathlib import Path
 from time import monotonic
 
 from websockets.sync.client import unix_connect
@@ -11,6 +13,21 @@ class RPCError(ValueError):
 
 class TurnRejected(RPCError):
     pass
+
+
+def daemon_socket(*, start=False):
+    command = ["codex", "app-server", "daemon"]
+    if start:
+        subprocess.run(
+            [*command, "start"], check=True, timeout=30, stdout=subprocess.DEVNULL
+        )
+    info = json.loads(subprocess.check_output([*command, "version"], timeout=10))
+    if info.get("status") != "running" or not info.get("socketPath"):
+        raise ValueError("Codex's local daemon is unavailable")
+    path = Path(info["socketPath"])
+    if not path.is_absolute():
+        raise ValueError("Codex returned an invalid daemon socket path")
+    return path
 
 
 def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, reconcile):

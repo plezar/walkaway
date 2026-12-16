@@ -1,0 +1,81 @@
+import fcntl
+import hashlib
+import os
+import plistlib
+import subprocess
+import sys
+from pathlib import Path
+
+from . import codex
+
+
+def codex_home():
+    return str(Path(os.getenv("CODEX_HOME", "~/.codex")).expanduser().resolve())
+
+
+def launch_agent(home):
+    suffix = hashlib.sha256(os.fsencode(home.resolve())).hexdigest()[:12]
+    label = f"io.walkaway.monitor.{suffix}"
+    return label, Path.home() / "Library" / "LaunchAgents" / f"{label}.plist"
+
+
+def monitor_running(home):
+    with (home / "monitor.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        return False
+
+
+def install(home):
+    if sys.platform != "darwin":
+        raise ValueError("Walkaway setup requires macOS")
+    with (home / "setup.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _install(home)
+
+
+def _install(home):
+    label, path = launch_agent(home)
+    domain = f"gui/{os.getuid()}"
+    launchctl = "/bin/launchctl"
+    target = f"{domain}/{label}"
+    loaded = (
+        subprocess.run(
+            [launchctl, "print", target], check=False, capture_output=True, timeout=10
+        ).returncode
+        == 0
+    )
+    if not loaded and monitor_running(home):
+        raise ValueError("Stop the existing Walkaway monitor before running setup")
+
+    codex.daemon_socket(start=True)
+
+    environment = {
+        "PATH": os.getenv("PATH", os.defpath),
+        "CODEX_HOME": codex_home(),
+        "WALKAWAY_HOME": str(home),
+    }
+    agent = {
+        "Label": label,
+        "ProgramArguments": [sys.executable, "-m", "walkaway", "monitor"],
+        "EnvironmentVariables": environment,
+        "KeepAlive": True,
+        "StandardOutPath": str(home / "monitor.log"),
+        "StandardErrorPath": str(home / "monitor.log"),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = plistlib.dumps(agent)
+    if not path.exists() or path.read_bytes() != data:
+        if loaded:
+            subprocess.run([launchctl, "bootout", target], check=True, timeout=15)
+            loaded = False
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(data)
+        temporary.replace(path)
+    if not loaded:
+        subprocess.run(
+            [launchctl, "bootstrap", domain, str(path)], check=True, timeout=15
+        )
+    return {"monitor": label, "log": agent["StandardErrorPath"]}

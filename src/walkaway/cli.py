@@ -11,7 +11,7 @@ from xml.etree.ElementTree import ParseError
 
 from websockets.exceptions import WebSocketException
 
-from . import codex, lifecycle, sge
+from . import codex, lifecycle, service, sge
 
 CHECK_INTERVAL = 30
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
@@ -336,13 +336,19 @@ def main():
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
+    commands.add_parser("setup")
     commands.add_parser("status")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
     commands.add_parser("monitor").add_argument("--once", action="store_true")
     args = parser.parse_args()
     home = Path(os.getenv("WALKAWAY_HOME", "~/.walkaway")).expanduser()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if args.command == "submit":
+    if args.command == "setup":
+        try:
+            result = service.install(home.resolve())
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise SystemExit(f"Walkaway setup failed: {error}") from error
+    elif args.command == "submit":
         result = submit(home, args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)

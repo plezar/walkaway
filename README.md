@@ -5,24 +5,38 @@ SGE and starts a new turn in the submitting thread on confirmed completion.
 
 ## Run locally
 
-Use Python 3.13, uv, a Codex CLI with Unix socket support (tested with
-0.177.4), and an authenticated `ssh bastion` route. Read the
+On macOS, use Python 3.13, uv, a Codex CLI with a shared local app-server
+daemon, and an authenticated `ssh bastion` route. Read the
 [CRC UGE guide](https://docs.crc.nd.edu/new_user/quick_start.html#job-submission-and-monitoring)
 and verify noninteractive access before submitting.
 
-From this checkout on the external host, start the dedicated server.
+Run this once from the checkout in a logged-in Mac session:
 
 ```sh
 uv sync --no-editable
-mkdir -p -m 700 ~/.walkaway
-codex app-server --listen "unix://$HOME/.walkaway/server.sock"
+.venv/bin/walkaway setup
 ```
 
-In another terminal run `.venv/bin/walkaway monitor` and leave it running.
-In a third run `codex --remote "unix://$HOME/.walkaway/server.sock"` and ask
+Setup starts or reuses Codex's local daemon and registers the Walkaway
+monitor with macOS launchd. You can rerun setup after moving the checkout or
+changing the monitor's environment. Keep the checkout and virtual environment
+at their configured paths between runs.
+Start Codex with plain `codex` and ask
 `$walkaway submit examples/demo.sh with -pe smp 1`.
-The agent should report the scheduler ID and end the turn. Use
-`.venv/bin/walkaway status` for JSON status at any time.
+The agent reports the scheduler ID and ends the turn. Use
+`.venv/bin/walkaway status` for JSON status and check
+`~/.walkaway/monitor.log` for monitor diagnostics. Setup prints the service
+label and log path. To inspect the service, substitute the printed label:
+
+```sh
+launchctl print "gui/$(id -u)/<monitor-label>"
+```
+
+Existing jobs submitted through the dedicated Walkaway server still
+deliver via `~/.walkaway/server.sock`. Keep that server available if any
+of those jobs still have Wake-ups pending. Stop any manually started
+monitor with Ctrl-C in its terminal before running setup. Use the same
+`WALKAWAY_HOME` so the background monitor continues watching existing jobs.
 
 ## Job contract
 
@@ -70,8 +84,7 @@ creates one durable Wake-up. Delivery waits for an idle thread.
 Use `walkaway monitor --once` to check immediately while the monitor is stopped.
 
 Keep the state directory private. It stores scripts and thread IDs. Set
-`WALKAWAY_HOME` consistently across processes to change it and place the
-server socket there. Restart the monitor with the same directory to resume.
+`WALKAWAY_HOME` consistently during setup and use to change it. Restart the monitor with the same directory to resume.
 After a lost scheduler reply, status shows uncertain acceptance. The monitor
 and a repeated submit from the same thread with the same script contents
 and scheduler options look for the recorded job name in the user's SGE
