@@ -14,7 +14,8 @@ class TurnRejected(RPCError):
 
 
 def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, reconcile):
-    message = f"Walkaway Wake-up {wake_id}. CRC job {scheduler_id} {outcome}."
+    marker = f"Walkaway Wake-up {wake_id}."
+    message = f"{marker} CRC job {scheduler_id} {outcome}."
     with unix_connect(str(path), open_timeout=5, close_timeout=2) as socket:
         ids = count(1)
 
@@ -29,19 +30,24 @@ def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, rec
                 reply = json.loads(socket.recv(timeout=remaining))
                 if reply.get("id") == number and "method" not in reply:
                     error = reply.get("error")
-                    if isinstance(error, dict) and isinstance(error.get("code"), int):
+                    if (
+                        isinstance(error, dict)
+                        and type(error.get("code")) is int
+                        and isinstance(error.get("message"), str)
+                        and "result" not in reply
+                    ):
                         raise RPCError(error)
+                    if "error" in reply:
+                        raise ValueError(f"Invalid error reply for {method}")
                     return reply["result"]
 
         call("initialize", clientInfo={"name": "walkaway", "version": "0.1"})
         socket.send(json.dumps({"method": "initialized"}))
-        thread = call("thread/read", threadId=thread_id, includeTurns=reconcile)[
-            "thread"
-        ]
+        if reconcile:
+            return find_delivery(call, thread_id, marker)
+        thread = call("thread/read", threadId=thread_id)["thread"]
         if thread["id"] != thread_id:
             return None
-        if reconcile:
-            return find_delivery(thread, message)
         if thread["status"]["type"] == "notLoaded":
             thread = call("thread/resume", threadId=thread_id, excludeTurns=True)[
                 "thread"
@@ -57,18 +63,33 @@ def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, rec
             )
         except RPCError as error:
             raise TurnRejected(*error.args) from error
-        turn_id = result["turn"]["id"]
-        if not isinstance(turn_id, str) or not turn_id:
-            raise ValueError("Invalid turn/start acknowledgement")
-        return turn_id
+        return delivery_turn_id(result["turn"])
 
 
-def find_delivery(thread, message):
-    for turn in thread["turns"]:
-        for item in turn["items"]:
-            if item["type"] == "userMessage" and any(
-                part["type"] == "text" and part["text"] == message
-                for part in item["content"]
-            ):
-                return turn["id"]
-    return None
+def delivery_turn_id(turn):
+    turn_id = turn["id"]
+    if not isinstance(turn_id, str) or not turn_id:
+        raise ValueError("Invalid delivery turn ID")
+    return turn_id
+
+
+def find_delivery(call, thread_id, marker):
+    cursor = None
+    while True:
+        page = call(
+            "thread/turns/list",
+            threadId=thread_id,
+            itemsView="full",
+            limit=10,
+            cursor=cursor,
+        )
+        for turn in page["data"]:
+            for item in turn["items"]:
+                if item["type"] == "userMessage" and any(
+                    part["type"] == "text" and part["text"].startswith(marker)
+                    for part in item["content"]
+                ):
+                    return delivery_turn_id(turn)
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            return None

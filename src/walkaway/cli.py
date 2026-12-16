@@ -281,7 +281,7 @@ def notify(home, job):
         elif wake["state"] == "pending":
             wake.pop("error", None)
     except codex.TurnRejected as error:
-        wake.update(state="pending", error=str(error))
+        lifecycle.reject_delivery(wake, str(error))
     except (
         OSError,
         WebSocketException,

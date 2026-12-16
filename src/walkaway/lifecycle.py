@@ -29,6 +29,10 @@ def acknowledge(wake: WakeUp, turn_id: str):
     wake["state"] = "delivered"
 
 
+def reject_delivery(wake: WakeUp, error: str):
+    wake.update(state="pending", error=error)
+
+
 def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
     key = uuid4().hex
     return {

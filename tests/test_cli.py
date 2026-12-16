@@ -324,7 +324,10 @@ def test_wake_up_recovers_after_app_server_restart(cli):
     }
 
 
-@pytest.mark.parametrize("reply", ["rejected", "in-history", "ambiguous"])
+@pytest.mark.parametrize(
+    "reply",
+    ["rejected", "in-history", "ambiguous", "malformed-error", "invalid-history-id"],
+)
 def test_wake_up_reconciles_after_monitor_restart(cli, reply):
     from threading import Thread
 
@@ -352,11 +355,30 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply):
                     "thread": {
                         "id": "original",
                         "status": {"type": "idle"},
-                        "turns": history
-                        if request["params"].get("includeTurns")
-                        else [],
                     }
                 }
+            elif method == "thread/turns/list":
+                assert request["params"]["threadId"] == "original"
+                assert request["params"]["itemsView"] == "full"
+                cursor = request["params"].get("cursor")
+                if history and cursor is None:
+                    result = {
+                        "data": [
+                            {
+                                "id": "newer-turn",
+                                "items": [
+                                    {
+                                        "type": "agentMessage",
+                                        "text": f"Walkaway Wake-up {wake_id}.",
+                                    }
+                                ],
+                            }
+                        ],
+                        "nextCursor": "older",
+                    }
+                else:
+                    assert cursor == ("older" if history else None)
+                    result = {"data": history, "nextCursor": None}
             else:
                 assert method == "turn/start"
                 assert request["params"]["threadId"] == "original"
@@ -370,10 +392,13 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply):
                         }
                         socket.send(json.dumps(response))
                         continue
-                    if reply == "in-history":
+                    if reply == "malformed-error":
+                        socket.send(json.dumps({**response, "error": {"code": -32600}}))
+                        continue
+                    if reply in {"in-history", "invalid-history-id"}:
                         history.append(
                             {
-                                "id": "accepted-turn",
+                                "id": "accepted-turn" if reply == "in-history" else 123,
                                 "items": [{"type": "userMessage", "content": content}],
                             }
                         )
@@ -392,7 +417,7 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply):
         assert cli("monitor", "--once") == cli("status") == [recovered]
 
     assert recovered["wake_up"]["id"] == wake_id
-    if reply == "ambiguous":
+    if reply in {"ambiguous", "malformed-error", "invalid-history-id"}:
         assert recovered["wake_up"]["state"] == "uncertain"
         assert len(attempts) == 1
     else:
