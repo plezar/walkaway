@@ -3,6 +3,7 @@ import re
 import shlex
 import subprocess
 from collections.abc import Iterator
+from enum import StrEnum
 from itertools import batched
 from typing import NamedTuple
 from xml.etree import ElementTree
@@ -219,9 +220,15 @@ class CompletionMarker(NamedTuple):
     evidence: str
 
 
+class MarkerIssue(StrEnum):
+    MISSING = "missing completion marker"
+    MISMATCHED = "mismatched completion marker"
+    CONFLICTING = "conflicting completion markers"
+
+
 class MarkerObservation(NamedTuple):
     marker: CompletionMarker | None
-    reason: str | None = None
+    reason: MarkerIssue | None = None
 
 
 def read_marker(job: dict) -> MarkerObservation:
@@ -293,7 +300,7 @@ def inspect_markers(
         matches[scheduler_id, int(code)] = raw
 
     if len(matches) > 1:
-        return MarkerObservation(None, "conflicting completion markers")
+        return MarkerObservation(None, MarkerIssue.CONFLICTING)
     if matches and final_line is not None:
         (scheduler_id, code), evidence = next(iter(matches.items()))
         if evidence == final_line:
@@ -304,7 +311,5 @@ def inspect_markers(
                     evidence.decode("ascii").rstrip("\r"),
                 )
             )
-    reason = (
-        "mismatched completion marker" if mismatched else "missing completion marker"
-    )
+    reason = MarkerIssue.MISMATCHED if mismatched else MarkerIssue.MISSING
     return MarkerObservation(None, reason)

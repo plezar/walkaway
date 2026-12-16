@@ -213,7 +213,7 @@ def check_jobs(home, tracked, queue, *, force):
                     if result:
                         job["scheduler_state"] = None
                         lifecycle.confirm(job, result.outcome, result.evidence)
-                    elif reason != "conflicting completion markers" and (
+                    elif reason != sge.MarkerIssue.CONFLICTING and (
                         cancellation := sge.deletion_evidence(tracked_job)
                     ):
                         job["scheduler_state"] = None
@@ -249,7 +249,7 @@ def check_array(job, states, cancellation, *, force):
             if marker:
                 lifecycle.clear_evidence_wait(task)
                 task.update(state=marker.outcome, evidence=marker.evidence)
-            elif task_id in deletions and reason != "conflicting completion markers":
+            elif task_id in deletions and reason != sge.MarkerIssue.CONFLICTING:
                 lifecycle.clear_evidence_wait(task)
                 task.update(state="cancelled", evidence=deletions[task_id])
             else:
