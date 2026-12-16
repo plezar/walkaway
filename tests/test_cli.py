@@ -21,6 +21,9 @@ case "${!#}" in
     echo "${!#}" >> submissions
     cat > wrapper
     cat reply ;;
+  *qdel*)
+    walkaway status > before-delete
+    cat deletion ;;
   *qstat*) cat queue ;;
   *tail*) cat output ;;
   *bash*) /bin/bash ;;
@@ -264,3 +267,53 @@ def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
     assert done["state"] == outcome
     assert (done["wake_up"] is not None) == wakes
     assert cli("monitor", "--once") == [done]
+
+
+@pytest.mark.parametrize("wake_on_cancel", [False, True])
+def test_matching_terminal_deletion_confirms_cancellation(cli, wake_on_cancel):
+    selection = ["--wake-on-cancel"] if wake_on_cancel else []
+    submitted = cli("submit", *selection, "job.sh")
+    Path("deletion").write_text("owner has deleted job 413\n")
+    result = cli("cancel", submitted["id"])
+    [before] = json.loads(Path("before-delete").read_text())
+    assert before["cancellation"]["status"] == "uncertain"
+    assert result["cancellation"]["status"] == "accepted"
+    assert result["state"] == "accepted"
+    Path("queue").write_text("<job_info/>")
+    Path("output").write_bytes(b"")
+    [confirmed] = cli("monitor", "--once")
+    assert confirmed["state"] == "cancelled"
+    assert confirmed["evidence"] == "owner has deleted job 413"
+    assert bool(confirmed["wake_up"]) is wake_on_cancel
+    assert cli("monitor", "--once") == [confirmed]
+
+
+@pytest.mark.parametrize(
+    "response",
+    ["owner has registered the job 413 for deletion", "owner has deleted job 414"],
+)
+def test_unconfirmed_deletion_leaves_outcome_unresolved(cli, response):
+    submitted = cli("submit", "--wake-on-cancel", "job.sh")
+    Path("deletion").write_text(response + "\n")
+    cli("cancel", submitted["id"])
+    Path("queue").write_text(Path("queue").read_text().replace(">r<", ">dr<"))
+    [active] = cli("monitor", "--once")
+    assert active["scheduler_state"] == "dr"
+    assert active["wake_up"] is None
+    Path("queue").write_text("<job_info/>")
+    Path("output").write_bytes(b"exit status 137\n")
+    [absent] = cli("monitor", "--once")
+    assert absent["state"] == "awaiting evidence"
+    assert absent["wake_up"] is None
+    assert absent["cancellation"]["response"] == response
+
+
+def test_confirmed_completion_wins_cancellation_race(cli):
+    submitted = cli("submit", "--wake-on-cancel", "job.sh")
+    Path("deletion").write_text("owner has registered the job 413 for deletion\n")
+    cli("cancel", submitted["id"])
+    finish_job()
+    [result] = cli("monitor", "--once")
+    assert result["state"] == "succeeded"
+    assert result["cancellation"]["status"] == "accepted"
+    assert result["wake_up"]["state"] == "pending"

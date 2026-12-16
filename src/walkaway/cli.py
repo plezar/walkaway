@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
@@ -56,9 +57,10 @@ def submit(home, args):
             if recovered:
                 return max(recovered, key=lambda job: job["submission_recovered"])
 
-        job = lifecycle.intent(
-            thread, script, args.options, list(WAKE_POLICIES[args.wake_on])
-        )
+        policy = list(WAKE_POLICIES[args.wake_on])
+        if args.wake_on_cancel:
+            policy.append("cancelled")
+        job = lifecycle.intent(thread, script, args.options, policy)
         if array_range:
             job.update(
                 array_range=array_range,
@@ -98,6 +100,41 @@ def reconcile_submission(home, job, queue):
     lifecycle.save(home, job)
 
 
+def cancel(home, job_id):
+    directory = home / "cancellations"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    with (directory / "cancel.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = next((job for job in lifecycle.jobs(home) if job["id"] == job_id), None)
+        if job is None or not job["scheduler_id"]:
+            raise SystemExit("Specify the Walkaway ID of an accepted job")
+        if job.get("array_range"):
+            raise SystemExit("Only single jobs support cancellation")
+        existing = lifecycle.with_cancellation(home, job)
+        if "cancellation" in existing or job["state"] in lifecycle.TERMINAL_OUTCOMES:
+            return existing
+
+        request = {
+            "id": job_id,
+            "scheduler_id": job["scheduler_id"],
+            "requested_at": datetime.now(UTC).isoformat(),
+            "status": "uncertain",
+        }
+        lifecycle.save(directory, request)
+        try:
+            request.update(status="accepted", response=sge.cancel(job))
+        except subprocess.CalledProcessError as error:
+            request.update(
+                status="uncertain" if error.returncode == 255 else "rejected",
+                response=(error.output or b"").decode(errors="replace").strip(),
+                error=str(error),
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            request["error"] = str(error)
+        lifecycle.save(directory, request)
+        return lifecycle.with_cancellation(home, job)
+
+
 def check(home):
     with (home / "submit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -120,8 +157,14 @@ def check(home):
                 check_array(job, states)
             else:
                 lifecycle.observe(job, states.get((job["scheduler_id"], None)))
-                if not job["scheduler_state"] and (result := sge.marker(job)):
-                    lifecycle.confirm(job, *result)
+                if not job["scheduler_state"]:
+                    result = sge.marker(job)
+                    if result:
+                        lifecycle.confirm(job, *result)
+                    elif evidence := sge.deletion_evidence(
+                        lifecycle.with_cancellation(home, job)
+                    ):
+                        lifecycle.confirm(job, "cancelled", evidence)
             lifecycle.save(home, job)
 
     for job in lifecycle.jobs(home):
@@ -203,17 +246,27 @@ def main():
         action="store_true",
         help="Start a new job after a recovered submission.",
     )
+    batch.add_argument(
+        "--wake-on-cancel",
+        action="store_true",
+        help="Include confirmed cancellation in the Rendezvous policy.",
+    )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
     commands.add_parser("status")
+    commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
     commands.add_parser("monitor").add_argument("--once", action="store_true")
     args = parser.parse_args()
     home = Path(os.getenv("WALKAWAY_HOME", "~/.walkaway")).expanduser()
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "submit":
         result = submit(home, args)
+    elif args.command == "cancel":
+        result = cancel(home, args.job_id)
     else:
         if args.command == "monitor":
             monitor(home, args.once)
-        result = lifecycle.jobs(home)
+        result = [
+            lifecycle.with_cancellation(home, job) for job in lifecycle.jobs(home)
+        ]
     print(json.dumps(result, indent=2, default=str))

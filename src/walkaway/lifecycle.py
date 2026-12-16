@@ -53,6 +53,15 @@ def jobs(home: Path):
     return [json.loads(path.read_text()) for path in sorted(home.glob("*.json"))]
 
 
+def with_cancellation(home: Path, job: dict) -> dict:
+    path = home / "cancellations" / (job["id"] + ".json")
+    try:
+        request = json.loads(path.read_text())
+    except FileNotFoundError:
+        return job
+    return {**job, "cancellation": request}
+
+
 def observe(job: dict, state: str | None):
     job["scheduler_state"] = state
     job["state"] = {"r": "running", "qw": "queued", None: "awaiting evidence"}.get(

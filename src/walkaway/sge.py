@@ -88,6 +88,26 @@ exit "$rc"
     return match[1]
 
 
+def cancel(job: dict) -> str:
+    # Target the unique submission name so a recycled numeric ID is safe.
+    return (
+        ssh(f"qdel {shlex.quote(job_name(job))} 2>&1").decode(errors="replace").strip()
+    )
+
+
+def deletion_evidence(job: dict) -> str | None:
+    request = job.get("cancellation")
+    if not request or request["status"] != "accepted":
+        return None
+    if request["scheduler_id"] != job["scheduler_id"]:
+        return None
+    scheduler_id = re.escape(job["scheduler_id"])
+    for line in request["response"].splitlines():
+        if re.fullmatch(rf"\S+ has deleted job {scheduler_id}", line):
+            return line
+    return None
+
+
 class QueueJob(NamedTuple):
     scheduler_id: str
     name: str
