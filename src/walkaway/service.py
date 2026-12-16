@@ -92,3 +92,19 @@ def _install(home):
     elif not loaded:
         subprocess.run(bootstrap, check=True, timeout=15)
     return {"monitor": label, "log": agent["StandardErrorPath"]}
+
+
+def require_monitor(home):
+    _, path = launch_agent(home)
+    if not path.is_file():
+        raise ValueError(
+            "Run walkaway setup to enable Wake-ups from regular Codex sessions"
+        )
+    with path.open("rb") as config:
+        installed_home = plistlib.load(config)["EnvironmentVariables"]["CODEX_HOME"]
+    if installed_home != codex_home():
+        raise ValueError("Run walkaway setup with the current CODEX_HOME")
+    if not monitor_running(home):
+        raise ValueError(
+            "The Walkaway monitor is offline. Run walkaway setup and check monitor.log"
+        )

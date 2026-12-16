@@ -2,6 +2,7 @@ import argparse
 import fcntl
 import json
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -14,6 +15,15 @@ from websockets.exceptions import WebSocketException
 from . import codex, lifecycle, service, sge
 
 CHECK_INTERVAL = 30
+CODEX_ERRORS = (
+    OSError,
+    WebSocketException,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    subprocess.SubprocessError,
+)
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
 
 WAKE_POLICIES = {
@@ -26,7 +36,7 @@ WAKE_POLICIES = {
 def submit(home, args):
     thread = os.getenv("CODEX_THREAD_ID")
     if not thread:
-        raise SystemExit("Submit inside the dedicated Codex CLI thread")
+        raise SystemExit("Submit inside the originating Codex CLI thread")
     script = args.script.read_text()
     array_range = sge.validate(script, args.options)
     with (home / "submit.lock").open("a") as lock:
@@ -69,10 +79,24 @@ def submit(home, args):
             if latest and latest.get("submission_recovered"):
                 return latest
 
+        try:
+            service.require_monitor(home)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise SystemExit(str(error)) from error
+        try:
+            codex.verify_thread(codex.daemon_socket(start=True), thread)
+        except CODEX_ERRORS as error:
+            resume = shlex.join(["codex", "resume", thread])
+            raise SystemExit(
+                f"Walkaway could not verify Wake-up delivery: {error}\n"
+                f"If this session is using a private server, exit it and run `{resume}`."
+            ) from error
+
         policy = list(WAKE_POLICIES[args.wake_on])
         if args.wake_on_cancel:
             policy.append("cancelled")
         job = lifecycle.intent(thread, script, args.options, policy)
+        job["codex_backend"] = "daemon"
         if array_range:
             job.update(
                 array_range=array_range,
@@ -271,8 +295,13 @@ def notify(home, job):
         lifecycle.save(home, job)
 
     try:
+        path = (
+            codex.daemon_socket(start=True)
+            if job.get("codex_backend") == "daemon"
+            else home / "server.sock"
+        )
         turn_id = codex.deliver(
-            home / "server.sock",
+            path,
             job["thread"],
             job["scheduler_id"],
             job["state"],
@@ -287,14 +316,7 @@ def notify(home, job):
             wake.pop("error", None)
     except codex.TurnRejected as error:
         lifecycle.reject_delivery(wake, str(error))
-    except (
-        OSError,
-        WebSocketException,
-        ValueError,
-        KeyError,
-        TypeError,
-        AttributeError,
-    ) as error:
+    except CODEX_ERRORS as error:
         wake["error"] = str(error)
     lifecycle.save(home, job)
 

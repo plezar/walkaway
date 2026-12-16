@@ -1,11 +1,17 @@
+import fcntl
 import json
 import os
+import plistlib
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
 
 import pytest
+from websockets.sync.server import unix_serve
 
 
 @pytest.fixture
@@ -46,7 +52,28 @@ esac
         "<job_info><queue_info><job_list><JB_job_number>413</JB_job_number><state>r</state></job_list></queue_info></job_info>"
     )
 
-    def run(*args, now=None, continuous=False):
+    from walkaway.service import launch_agent
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
+    _, config = launch_agent(tmp_path)
+    config.parent.mkdir(parents=True)
+    # macOS limits Unix socket addresses to 103 bytes.
+    short_dir = TemporaryDirectory(dir="/tmp")
+    short_home = Path(short_dir.name) / "state"
+    short_home.symlink_to(tmp_path, target_is_directory=True)
+    daemon_path = short_home / "daemon.sock"
+    daemon_info = json.dumps({"status": "running", "socketPath": str(daemon_path)})
+    Path("codex").write_text(f"""#!/bin/sh
+case "$*" in
+  'app-server daemon start') exit 0 ;;
+  'app-server daemon version') printf '%s\n' '{daemon_info}' ;;
+  *) exit 1 ;;
+esac
+""")
+    Path("codex").chmod(0o700)
+
+    def invoke(*args, now=None, continuous=False):
         if now is None:
             return json.loads(subprocess.check_output(["walkaway", *args]))
         # Enter through the CLI with a fixed clock. For continuous mode, stop
@@ -67,7 +94,68 @@ main()
         )
         return json.loads(output) if output else None
 
-    return run
+    def run(*args, now=None, continuous=False, monitor="running", thread="active"):
+        if args[0] != "submit":
+            return invoke(*args, now=now, continuous=continuous)
+        if monitor == "missing":
+            return invoke(*args, now=now, continuous=continuous)
+        config.write_bytes(
+            plistlib.dumps(
+                {"EnvironmentVariables": {"CODEX_HOME": os.environ["CODEX_HOME"]}}
+            )
+        )
+        if monitor == "offline":
+            return invoke(*args, now=now, continuous=continuous)
+
+        def respond(connection):
+            for raw in connection:
+                request = json.loads(raw)
+                match request["method"]:
+                    case "initialized":
+                        continue
+                    case "initialize":
+                        result = {"userAgent": "codex"}
+                    case "thread/read":
+                        assert request["params"]["threadId"] == "original"
+                        result = {
+                            "thread": {"id": "original", "status": {"type": thread}}
+                        }
+                    case _:
+                        pytest.fail(f"Unexpected preflight RPC: {request}")
+                connection.send(json.dumps({"id": request["id"], "result": result}))
+
+        with Path("monitor.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if daemon_path.exists():
+                return invoke(*args, now=now, continuous=continuous)
+            try:
+                with unix_serve(respond, str(daemon_path)) as server:
+                    Thread(target=server.serve_forever, daemon=True).start()
+                    return invoke(*args, now=now, continuous=continuous)
+            finally:
+                daemon_path.unlink(missing_ok=True)
+
+    with short_dir:
+        yield run
+
+
+@pytest.mark.parametrize(
+    ("monitor", "thread", "diagnostic"),
+    [
+        ("missing", "active", "Run walkaway setup"),
+        ("offline", "active", "The Walkaway monitor is offline"),
+        ("running", "notLoaded", "`codex resume original`"),
+    ],
+)
+def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diagnostic):
+    with socket.socket(socket.AF_UNIX) as legacy:
+        legacy.bind("server.sock")
+        with pytest.raises(subprocess.CalledProcessError):
+            cli("submit", "job.sh", monitor=monitor, thread=thread)
+    assert diagnostic in capfd.readouterr().err
+    assert not Path("submissions").exists()
+    assert not Path("queue-checks").exists()
+    assert cli("status") == []
 
 
 def test_submit_and_observe(cli):
@@ -202,10 +290,6 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize("mode", ["single", "array", "array-log-error"])
 def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
-    from threading import Thread
-
-    from websockets.sync.server import unix_serve
-
     turns = []
     status = "active"
 
@@ -259,7 +343,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
             finally:
                 monitor.terminate()
         finish_job(exit_code=exit_code)
-    with unix_serve(respond, "server.sock") as server:
+    with unix_serve(respond, "daemon.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
         assert not turns
@@ -281,12 +365,11 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
     assert done["wake_up"]["turn_id"] == "new-turn"
 
 
-def test_wake_up_recovers_after_app_server_restart(cli):
-    from threading import Thread
-
-    from websockets.sync.server import unix_serve
-
-    cli("submit", "job.sh")
+def test_legacy_wake_up_recovers_after_dedicated_server_restart(cli):
+    job = cli("submit", "job.sh")
+    # Simulate a job persisted before backend selection existed.
+    del job["codex_backend"]
+    Path(f"{job['id']}.json").write_text(json.dumps(job))
     finish_job()
     [offline] = cli("monitor", "--once")
     assert offline["wake_up"]["state"] == "pending"
@@ -341,10 +424,6 @@ def test_wake_up_recovers_after_app_server_restart(cli):
     ["rejected", "in-history", "ambiguous", "malformed-error", "invalid-history-id"],
 )
 def test_wake_up_reconciles_after_monitor_restart(cli, reply):
-    from threading import Thread
-
-    from websockets.sync.server import unix_serve
-
     cli("submit", "job.sh")
     finish_job()
     [offline] = cli("monitor", "--once")
@@ -418,7 +497,7 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply):
                 result = {"turn": {"id": "retry-turn"}}
             socket.send(json.dumps({**response, "result": result}))
 
-    with unix_serve(respond, "server.sock") as server:
+    with unix_serve(respond, "daemon.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [first] = cli("monitor", "--once")
         assert first["wake_up"]["state"] == (

@@ -1,5 +1,6 @@
 import json
 import subprocess
+from contextlib import contextmanager
 from itertools import count
 from pathlib import Path
 from time import monotonic
@@ -15,24 +16,8 @@ class TurnRejected(RPCError):
     pass
 
 
-def daemon_socket(*, start=False):
-    command = ["codex", "app-server", "daemon"]
-    if start:
-        subprocess.run(
-            [*command, "start"], check=True, timeout=30, stdout=subprocess.DEVNULL
-        )
-    info = json.loads(subprocess.check_output([*command, "version"], timeout=10))
-    if info.get("status") != "running" or not info.get("socketPath"):
-        raise ValueError("Codex's local daemon is unavailable")
-    path = Path(info["socketPath"])
-    if not path.is_absolute():
-        raise ValueError("Codex returned an invalid daemon socket path")
-    return path
-
-
-def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, reconcile):
-    marker = f"Walkaway Wake-up {wake_id}."
-    message = f"{marker} CRC job {scheduler_id} {outcome}."
+@contextmanager
+def connect(path):
     with unix_connect(str(path), open_timeout=5, close_timeout=2) as socket:
         ids = count(1)
 
@@ -60,16 +45,48 @@ def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, rec
 
         call("initialize", clientInfo={"name": "walkaway", "version": "0.1"})
         socket.send(json.dumps({"method": "initialized"}))
+        yield call
+
+
+def daemon_socket(*, start=False):
+    command = ["codex", "app-server", "daemon"]
+    if start:
+        subprocess.run(
+            [*command, "start"], check=True, timeout=30, stdout=subprocess.DEVNULL
+        )
+    info = json.loads(subprocess.check_output([*command, "version"], timeout=10))
+    if info.get("status") != "running" or not info.get("socketPath"):
+        raise ValueError("Codex's local daemon is unavailable")
+    path = Path(info["socketPath"])
+    if not path.is_absolute():
+        raise ValueError("Codex returned an invalid daemon socket path")
+    return path
+
+
+def thread_status(call, thread_id, *, resume=False):
+    thread = call("thread/read", threadId=thread_id)["thread"]
+    if thread["id"] != thread_id:
+        raise ValueError("Codex returned a different thread")
+    if resume and thread["status"]["type"] == "notLoaded":
+        thread = call("thread/resume", threadId=thread_id, excludeTurns=True)["thread"]
+        if thread["id"] != thread_id:
+            raise ValueError("Codex resumed a different thread")
+    return thread["status"]["type"]
+
+
+def verify_thread(path, thread_id):
+    with connect(path) as call:
+        if thread_status(call, thread_id) not in {"active", "idle"}:
+            raise ValueError("The current thread is not loaded on Codex's local daemon")
+
+
+def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, reconcile):
+    marker = f"Walkaway Wake-up {wake_id}."
+    message = f"{marker} CRC job {scheduler_id} {outcome}."
+    with connect(path) as call:
         if reconcile:
             return find_delivery(call, thread_id, marker)
-        thread = call("thread/read", threadId=thread_id)["thread"]
-        if thread["id"] != thread_id:
-            return None
-        if thread["status"]["type"] == "notLoaded":
-            thread = call("thread/resume", threadId=thread_id, excludeTurns=True)[
-                "thread"
-            ]
-        if thread["id"] != thread_id or thread["status"]["type"] != "idle":
+        if thread_status(call, thread_id, resume=True) != "idle":
             return None
         before_send()
         try:

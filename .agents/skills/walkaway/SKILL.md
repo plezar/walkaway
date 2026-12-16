@@ -3,8 +3,10 @@ name: walkaway
 description: Delegate one CRC Bash job and resume this Codex CLI thread after a confirmed outcome.
 ---
 
-Use a persistent Codex CLI thread connected to the dedicated Walkaway App Server.
-Check that the external monitor is running and the matching socket exists.
+Use the originating Codex CLI thread. After one-time `.venv/bin/walkaway setup`,
+plain `codex` uses the shared local daemon. Submission checks the monitor and
+thread before sending a job to CRC. If Walkaway reports a private session,
+relay the resume command it prints.
 Follow local CRC access rules and read the UGE guide before submitting.
 Check the script waits for its outputs and exits nonzero on failure.
 Pass resources separately, for example `.venv/bin/walkaway submit examples/demo.sh -- -pe smp 1`.
