@@ -357,6 +357,54 @@ print("finished after hangup")
     assert Path(done["stdout"]).read_text() == "finished after hangup\n"
 
 
+def test_local_command_without_exit_evidence_is_unresolved_and_never_restarted(cli):
+    submitted = cli(
+        "run",
+        "--",
+        sys.executable,
+        "-c",
+        """
+import os
+import time
+from pathlib import Path
+
+with Path("executions").open("a") as output:
+    output.write("ran\\n")
+Path("process-group.tmp").write_text(str(os.getpgrp()))
+Path("process-group.tmp").rename("process-group")
+time.sleep(15)
+""",
+    )
+    group = Path("process-group")
+    deadline = time.monotonic() + 5
+    while not group.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert group.exists()
+    pgid = int(group.read_text())
+    assert pgid != os.getpgrp()
+    try:
+        [active] = cli("monitor", "--once")
+        assert active["state"] == "running"
+    finally:
+        os.killpg(pgid, signal.SIGKILL)
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        [result] = cli("monitor", "--once")
+        if result["state"] == "unresolved":
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("The monitor kept reporting a lost command as running")
+    assert result["id"] == submitted["id"]
+    assert "result" in result["unresolved_reason"]
+    assert result["wake_up"] is None
+    assert result.get("exit_code") is None
+    assert cli("monitor", "--once") == cli("status") == [result]
+    assert Path("executions").read_text() == "ran\n"
+    assert not Path("queue-checks").exists()
+
+
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize(
     ("policy", "wake_outcomes"),
@@ -570,12 +618,39 @@ def test_legacy_wake_up_recovers_after_dedicated_server_restart(cli):
 
 
 @pytest.mark.parametrize(
-    "reply",
-    ["rejected", "in-history", "ambiguous", "malformed-error", "invalid-history-id"],
+    ("reply", "kind"),
+    [
+        ("rejected", "sge"),
+        ("in-history", "sge"),
+        ("ambiguous", "sge"),
+        ("malformed-error", "sge"),
+        ("invalid-history-id", "sge"),
+        ("in-history", "local"),
+    ],
 )
-def test_wake_up_reconciles_after_monitor_restart(cli, reply):
-    cli("submit", "job.sh")
-    finish_job()
+def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
+    if kind == "local":
+        job = cli(
+            "run",
+            "--wake-on",
+            "success-only",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo ran >> executions",
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            [saved] = cli("status")
+            if saved["state"] == "succeeded":
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("The local result was not saved while the monitor was down")
+        assert saved["exit_code"] == 0
+    else:
+        job = cli("submit", "job.sh")
+        finish_job()
     [offline] = cli("monitor", "--once")
     wake_id = offline["wake_up"]["id"]
     attempts = []
@@ -671,6 +746,9 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply):
         else:
             assert recovered["wake_up"]["turn_id"] == "accepted-turn"
             assert len(attempts) == 1
+    if kind == "local":
+        assert f"Local job {job['id']} succeeded." in attempts[0][0]["text"]
+        assert Path("executions").read_text() == "ran\n"
 
 
 def test_stdout_tail_can_start_mid_character(cli):

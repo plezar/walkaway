@@ -411,6 +411,7 @@ def main():
         if args.command == "monitor":
             monitor(home, args.once)
         result = [
-            lifecycle.with_cancellation(home, job) for job in lifecycle.jobs(home)
+            local.with_observation(home, lifecycle.with_cancellation(home, job))
+            for job in lifecycle.jobs(home)
         ]
     print(json.dumps(result, indent=2, default=str))

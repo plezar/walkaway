@@ -62,6 +62,11 @@ or `--wake-on failure-only` before `--` to wake only on that outcome.
 `walkaway status` shows the confirmed result even when the policy suppresses the
 Wake-up.
 
+After a restart, the monitor uses the saved result to deliver any pending
+Wake-up. If Walkaway loses contact with the local worker before it saves a
+result, status shows `unresolved`. Walkaway skips the Wake-up and leaves the
+original execution attempt as-is.
+
 ## SGE jobs
 
 Inside the originating Codex thread, the command is
