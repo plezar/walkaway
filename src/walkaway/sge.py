@@ -4,11 +4,10 @@ import subprocess
 from xml.etree import ElementTree
 
 
-def ssh(command: str, stdin: str = "") -> str:
+def ssh(command: str, stdin: str = "") -> bytes:
     return subprocess.run(
         ["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8", "bastion", command],
-        input=stdin,
-        text=True,
+        input=stdin.encode(),
         stdout=subprocess.PIPE,
         timeout=25,
         check=True,
@@ -48,7 +47,7 @@ def submit(job: dict) -> str:
 printf '\\nWALKAWAY {job["id"]} %s %s\\n' "$JOB_ID" "$rc"
 exit "$rc"
 """
-    reply = ssh(command, wrapper).strip()
+    reply = ssh(command, wrapper).decode().strip()
     if not re.fullmatch("[0-9]+", reply):
         raise ValueError(f"Unrecognized qsub response: {reply}")
     return reply
@@ -68,9 +67,9 @@ def marker(job: dict) -> tuple[str, str] | None:
     path = shlex.quote(job["stdout"])
     log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
     prefix = f"WALKAWAY {job['id']} {job['scheduler_id']} "
-    if not log.endswith("\n"):
+    if not log.endswith(b"\n"):
         return None
-    line = log.splitlines()[-1]
+    line = log.splitlines()[-1].decode("ascii", errors="replace")
     if re.fullmatch(prefix + "[0-9]{1,3}", line):
         return ("succeeded" if line == prefix + "0" else "failed", line)
     return None

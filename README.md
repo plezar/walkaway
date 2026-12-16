@@ -51,3 +51,20 @@ of lost replies, reload unloaded threads, cancel jobs or support arrays.
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.
+
+## Live acceptance run for #11
+
+On December 16, 2026 (UTC), a dedicated Codex CLI thread submitted
+`examples/demo.sh -- -pe smp 1` via the Walkaway skill. The submitting turn
+ended at 04:32:08 with scheduler ID `1991538`. At 04:32:43 the external
+monitor's status showed `running` with scheduler state `r`. After queue
+disappearance it recorded the stdout line below.
+
+```text
+WALKAWAY 4826c0777b3d4ebc892e6d36fb9c21d2 1991538 0
+```
+
+The original thread history contained exactly one corresponding input,
+`Walkaway Wake-up 62d01f69ab5d41b1a7c1c24739c895d7. CRC job 1991538 succeeded.`
+The second turn checked status and completed at 04:33:19. Its turn ID
+matched the App Server acknowledgement stored by Walkaway.

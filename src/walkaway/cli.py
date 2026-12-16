@@ -48,10 +48,10 @@ def check(home):
 
 
 def notify(home, job):
-    wake = job["wake_up"]
+    wake: lifecycle.WakeUp = job["wake_up"]
 
     def before_send():
-        wake.update(state="uncertain")
+        lifecycle.begin_delivery(wake)
         lifecycle.save(home, job)
 
     try:
@@ -64,10 +64,10 @@ def notify(home, job):
             before_send,
         )
         if turn_id:
-            wake.update(state="delivered", turn_id=turn_id)
+            lifecycle.acknowledge(wake, turn_id)
         wake.pop("error", None)
     except (OSError, WebSocketException, ValueError, KeyError) as error:
-        wake.update(error=str(error))
+        wake["error"] = str(error)
     lifecycle.save(home, job)
 
 

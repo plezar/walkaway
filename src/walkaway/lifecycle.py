@@ -1,7 +1,26 @@
 import json
 import os
 from pathlib import Path
+from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
+
+
+class WakeUp(TypedDict):
+    id: str
+    state: Literal["pending", "uncertain", "delivered"]
+    turn_id: NotRequired[str]
+    error: NotRequired[str]
+
+
+def begin_delivery(wake: WakeUp):
+    # Until the acknowledgement is persisted a crash leaves the send ambiguous.
+    wake.pop("error", None)
+    wake["state"] = "uncertain"
+
+
+def acknowledge(wake: WakeUp, turn_id: str):
+    wake["turn_id"] = turn_id
+    wake["state"] = "delivered"
 
 
 def intent(thread: str, script: str, options: list[str]) -> dict:
@@ -42,4 +61,4 @@ def observe(job: dict, state: str | None):
 def confirm(job: dict, outcome: str, evidence: str):
     job.update(state=outcome, evidence=evidence)
     if outcome in job["policy"]:
-        job["wake_up"] = {"id": uuid4().hex, "state": "pending"}
+        job["wake_up"] = WakeUp(id=uuid4().hex, state="pending")

@@ -52,17 +52,18 @@ def test_submit_and_observe(cli):
     assert observed["wake_up"] is None
 
 
+def finish_job(number="413", prefix=b""):
+    Path("queue").write_text("<job_info/>")
+    output = subprocess.check_output(
+        ["bash", "wrapper"], env={**os.environ, "JOB_ID": number}
+    )
+    Path("output").write_bytes(prefix + output)
+
+
 def test_only_matching_marker_creates_durable_wake_up(cli):
     job = cli("submit", "job.sh")
-    Path("queue").write_text("<job_info/>")
     for number in ("414", "413"):
-        with Path("output").open("w") as log:
-            subprocess.run(
-                ["bash", "wrapper"],
-                env={**os.environ, "JOB_ID": number},
-                stdout=log,
-                check=True,
-            )
+        finish_job(number)
         assert Path("artifact").read_text() == "result"
         [result] = cli("monitor", "--once")
         if number == "414":
@@ -104,12 +105,7 @@ def test_wake_up_in_original_idle_thread_once(cli):
             socket.send(json.dumps({"id": request["id"], "result": result}))
 
     cli("submit", "job.sh")
-    Path("queue").write_text("<job_info/>")
-    Path("output").write_bytes(
-        subprocess.check_output(
-            ["bash", "wrapper"], env={**os.environ, "JOB_ID": "413"}
-        )
-    )
+    finish_job()
     with unix_serve(respond, "server.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
@@ -123,3 +119,10 @@ def test_wake_up_in_original_idle_thread_once(cli):
     assert busy["wake_up"]["id"] in message
     assert "succeeded" in message
     assert done["wake_up"]["turn_id"] == "new-turn"
+
+
+def test_stdout_tail_can_start_mid_character(cli):
+    cli("submit", "job.sh")
+    finish_job(prefix=b"\x80")
+    [job] = cli("monitor", "--once")
+    assert job["state"] == "succeeded"
