@@ -393,12 +393,16 @@ def test_array_retains_completed_batches_after_ssh_failure(cli):
     assert "observation_error" not in resumed
 
 
-def test_range_mismatch_cannot_be_recovered_from_job_name(cli):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_range_mismatch_cannot_be_recovered_from_job_name(cli, legacy):
     Path("reply").write_text("413.1-3:1\n")
     with pytest.raises(subprocess.CalledProcessError):
         cli("submit", "job.sh", "--", "-t", "1-2")
     [job] = cli("status")
     assert job["reported_array_range"] == "1-3:1"
+    if legacy:
+        del job["reported_array_range"]
+        Path(f"{job['id']}.json").write_text(json.dumps(job))
     Path("queue").write_text(
         "<job_info><job_list><JB_job_number>413</JB_job_number>"
         f"<JB_name>wa{job['id']}</JB_name>"

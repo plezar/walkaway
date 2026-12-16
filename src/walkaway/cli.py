@@ -36,7 +36,7 @@ def submit(home, args):
         for job in matching:
             if not job["scheduler_id"]:
                 try:
-                    reconcile_submission(home, job, sge.queue())
+                    scheduler_id = sge.submission_id(job, sge.queue())
                 except (
                     OSError,
                     subprocess.SubprocessError,
@@ -46,6 +46,7 @@ def submit(home, args):
                     raise SystemExit(
                         f"Could not reconcile submission {job['id']}: {error}"
                     ) from error
+                observe_submission(home, job, scheduler_id)
                 if not job["scheduler_id"]:
                     raise SystemExit(
                         f"Submission {job['id']} is still uncertain. See walkaway status."
@@ -95,8 +96,7 @@ def accept_submission(job, scheduler_id, *, recovered=False):
         }
 
 
-def reconcile_submission(home, job, queue):
-    scheduler_id = sge.submission_id(job, queue)
+def observe_submission(home, job, scheduler_id):
     previous_error = job.pop("observation_error", None)
     if scheduler_id:
         accept_submission(job, scheduler_id, recovered=True)
@@ -145,12 +145,14 @@ def check(home):
         for job in tracked:
             if not job["scheduler_id"]:
                 try:
-                    reconcile_submission(home, job, queue)
+                    scheduler_id = sge.submission_id(job, queue)
                 except (OSError, ValueError, subprocess.SubprocessError) as error:
                     if not job.get("array_range"):
                         raise
                     job["observation_error"] = str(error)
                     lifecycle.save(home, job)
+                else:
+                    observe_submission(home, job, scheduler_id)
 
     array_states = {
         (row.scheduler_id, row.name, task): row.state
