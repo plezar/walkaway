@@ -23,7 +23,7 @@ def acknowledge(wake: WakeUp, turn_id: str):
     wake["state"] = "delivered"
 
 
-def intent(thread: str, script: str, options: list[str]) -> dict:
+def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
     key = uuid4().hex
     return {
         "id": key,
@@ -31,7 +31,7 @@ def intent(thread: str, script: str, options: list[str]) -> dict:
         "script": script,
         "options": options,
         "stdout": f"walkaway-{key}.out",
-        "policy": ["succeeded", "failed"],
+        "policy": policy,
         "state": "submitting",
         "scheduler_id": None,
         "wake_up": None,

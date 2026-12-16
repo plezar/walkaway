@@ -35,11 +35,18 @@ return zero only when they are ready. The wrapper prints a final line with
 the submission ID, scheduler ID and exit code to the recorded stdout file.
 The demo leaves a small result file and scheduler logs there.
 
+By default, confirmed success and failure both trigger a Wake-up. To select
+one outcome, set the Rendezvous policy before the script path, for example
+`walkaway submit --wake-on failure-only SCRIPT -- -pe smp 1`.
+Use `--wake-on success-only` for success. Status records the policy and the
+confirmed result even when the outcome is excluded from Wake-ups.
+
 The monitor takes a nonblocking exclusive lock and checks every 30 seconds.
 It runs one user-filtered queue query per cycle and reads the last 4 KiB
 of stdout for absent jobs. Each SSH invocation times out after 25 seconds.
-A missing or mismatched marker leaves the job awaiting evidence. A matching
-marker creates one durable Wake-up. Delivery waits for an idle thread.
+A missing or mismatched marker leaves the job awaiting evidence. A confirmed
+outcome selected by the Rendezvous policy creates one durable Wake-up.
+Delivery waits for an idle thread.
 Use `walkaway monitor --once` for one pass while the monitor is stopped.
 
 Keep the state directory private. It stores scripts and thread IDs. Set

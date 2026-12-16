@@ -11,6 +11,12 @@ from websockets.exceptions import WebSocketException
 
 from . import codex, lifecycle, sge
 
+WAKE_POLICIES = {
+    "success-or-failure": ("succeeded", "failed"),
+    "success-only": ("succeeded",),
+    "failure-only": ("failed",),
+}
+
 
 def submit(home, args):
     thread = os.getenv("CODEX_THREAD_ID")
@@ -18,7 +24,9 @@ def submit(home, args):
         raise SystemExit("Submit inside the dedicated Codex CLI thread")
     script = args.script.read_text()
     sge.validate(script, args.options)
-    job = lifecycle.intent(thread, script, args.options)
+    job = lifecycle.intent(
+        thread, script, args.options, list(WAKE_POLICIES[args.wake_on])
+    )
     lifecycle.save(home, job)
     try:
         job.update(scheduler_id=sge.submit(job), state="accepted")
@@ -32,7 +40,9 @@ def submit(home, args):
 
 def check(home):
     tracked = [
-        j for j in lifecycle.jobs(home) if j["scheduler_id"] and not j["wake_up"]
+        job
+        for job in lifecycle.jobs(home)
+        if job["scheduler_id"] and job["state"] not in {"succeeded", "failed"}
     ]
     if tracked:
         queue = sge.queue()
@@ -95,6 +105,12 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
     batch = commands.add_parser("submit")
+    batch.add_argument(
+        "--wake-on",
+        choices=WAKE_POLICIES,
+        default="success-or-failure",
+        help="Rendezvous policy (default: %(default)s). Place before SCRIPT.",
+    )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
     commands.add_parser("status")

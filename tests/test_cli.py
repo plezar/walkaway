@@ -52,12 +52,45 @@ def test_submit_and_observe(cli):
     assert observed["wake_up"] is None
 
 
-def finish_job(number="413", prefix=b""):
+def finish_job(number="413", prefix=b"", exit_code=0):
     Path("queue").write_text("<job_info/>")
-    output = subprocess.check_output(
-        ["bash", "wrapper"], env={**os.environ, "JOB_ID": number}
+    run = subprocess.run(
+        ["bash", "wrapper"],
+        env={**os.environ, "JOB_ID": number},
+        capture_output=True,
+        check=False,
     )
-    Path("output").write_bytes(prefix + output)
+    assert run.returncode == exit_code
+    Path("output").write_bytes(prefix + run.stdout)
+
+
+@pytest.mark.parametrize(
+    ("policy", "persisted", "exit_code", "outcome", "wakes"),
+    [
+        (None, ["succeeded", "failed"], 7, "failed", True),
+        ("success-only", ["succeeded"], 0, "succeeded", True),
+        ("success-only", ["succeeded"], 7, "failed", False),
+        ("failure-only", ["failed"], 0, "succeeded", False),
+        ("failure-only", ["failed"], 7, "failed", True),
+    ],
+)
+def test_rendezvous_policy(cli, policy, persisted, exit_code, outcome, wakes):
+    Path("job.sh").write_text(f"exit {exit_code}\n")
+    selection = ["--wake-on", policy] if policy else []
+    submitted = cli("submit", *selection, "job.sh", "--", "-pe", "smp", "1")
+    [intent] = json.loads(Path("before").read_text())
+    assert intent["policy"] == persisted
+    finish_job(exit_code=exit_code)
+    cli("monitor", "--once")
+    [result] = cli("status")
+    assert result["policy"] == persisted
+    assert result["state"] == outcome
+    assert result["evidence"] == f"WALKAWAY {submitted['id']} 413 {exit_code}"
+    assert (result["wake_up"] is not None) == wakes
+
+    Path("output").write_bytes(b"")
+    [again] = cli("monitor", "--once")
+    assert again == result
 
 
 def test_only_matching_marker_creates_durable_wake_up(cli):
@@ -75,7 +108,8 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
     assert again["wake_up"]["id"] == result["wake_up"]["id"]
 
 
-def test_wake_up_in_original_idle_thread_once(cli):
+@pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
+def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome):
     from threading import Thread
 
     from websockets.sync.server import unix_serve
@@ -104,8 +138,9 @@ def test_wake_up_in_original_idle_thread_once(cli):
                 result = {"turn": {"id": "new-turn"}}
             socket.send(json.dumps({"id": request["id"], "result": result}))
 
+    Path("job.sh").write_text(f"exit {exit_code}\n")
     cli("submit", "job.sh")
-    finish_job()
+    finish_job(exit_code=exit_code)
     with unix_serve(respond, "server.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
@@ -117,7 +152,7 @@ def test_wake_up_in_original_idle_thread_once(cli):
     assert turn["threadId"] == "original"
     message = turn["input"][0]["text"]
     assert busy["wake_up"]["id"] in message
-    assert "succeeded" in message
+    assert f"CRC job 413 {outcome}." in message
     assert done["wake_up"]["turn_id"] == "new-turn"
 
 
