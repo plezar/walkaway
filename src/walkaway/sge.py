@@ -88,11 +88,20 @@ exit "$rc"
     return match[1]
 
 
-def cancel(job: dict) -> str:
+def cancel(job: dict) -> dict[str, str]:
     # Target the unique submission name so a recycled numeric ID is safe.
-    return (
-        ssh(f"qdel {shlex.quote(job_name(job))} 2>&1").decode(errors="replace").strip()
-    )
+    command = f"qdel {shlex.quote(job_name(job))} 2>&1"
+    try:
+        output = ssh(command)
+    except subprocess.CalledProcessError as error:
+        return {
+            "status": "uncertain" if error.returncode == 255 else "rejected",
+            "response": (error.output or b"").decode(errors="replace").strip(),
+            "error": str(error),
+        }
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return {"status": "uncertain", "error": str(error)}
+    return {"status": "accepted", "response": output.decode(errors="replace").strip()}
 
 
 def deletion_evidence(job: dict) -> str | None:

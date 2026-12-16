@@ -339,7 +339,7 @@ def test_unconfirmed_deletion_leaves_outcome_unresolved(cli, response):
 
 def test_confirmed_completion_wins_cancellation_race(cli):
     submitted = cli("submit", "--wake-on-cancel", "job.sh")
-    Path("deletion").write_text("owner has registered the job 413 for deletion\n")
+    Path("deletion").write_text("owner has deleted job 413\n")
     cli("cancel", submitted["id"])
     finish_job()
     [result] = cli("monitor", "--once")

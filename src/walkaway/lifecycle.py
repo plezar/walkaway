@@ -66,8 +66,12 @@ def jobs(home: Path):
     return [json.loads(path.read_text()) for path in sorted(home.glob("*.json"))]
 
 
+def cancellation_dir(home: Path) -> Path:
+    return home / "cancellations"
+
+
 def with_cancellation(home: Path, job: dict) -> dict:
-    path = home / "cancellations" / (job["id"] + ".json")
+    path = cancellation_dir(home) / (job["id"] + ".json")
     try:
         request = json.loads(path.read_text())
     except FileNotFoundError:

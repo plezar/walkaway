@@ -105,7 +105,7 @@ def reconcile_submission(home, job, queue):
 
 
 def cancel(home, job_id):
-    directory = home / "cancellations"
+    directory = lifecycle.cancellation_dir(home)
     directory.mkdir(mode=0o700, exist_ok=True)
     with (directory / "cancel.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -125,16 +125,7 @@ def cancel(home, job_id):
             "status": "uncertain",
         }
         lifecycle.save(directory, request)
-        try:
-            request.update(status="accepted", response=sge.cancel(job))
-        except subprocess.CalledProcessError as error:
-            request.update(
-                status="uncertain" if error.returncode == 255 else "rejected",
-                response=(error.output or b"").decode(errors="replace").strip(),
-                error=str(error),
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            request["error"] = str(error)
+        request.update(sge.cancel(job))
         lifecycle.save(directory, request)
         return lifecycle.with_cancellation(home, job)
 
