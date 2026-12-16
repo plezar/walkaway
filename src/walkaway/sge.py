@@ -2,8 +2,12 @@ import base64
 import re
 import shlex
 import subprocess
+from collections.abc import Iterator
+from itertools import batched
 from typing import NamedTuple
 from xml.etree import ElementTree
+
+TASK_ID_PLACEHOLDER = "$TASK_ID"
 
 
 def ssh(command: str, stdin: str = "") -> bytes:
@@ -153,7 +157,7 @@ def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
         return None
     if array_range := job.get("array_range"):
         tasks = [str(task) for task in task_ids(array_range)]
-        marker_ids = {result[0] for result in read_array_markers(job, tasks).values()}
+        marker_ids = {result[0] for _, result in read_array_markers(job, tasks)}
         return next(iter(marker_ids)) if len(marker_ids) == 1 else None
     if result := read_marker(job):
         return result[0]
@@ -173,35 +177,34 @@ def marker(job: dict) -> tuple[str, str] | None:
     return None
 
 
-def array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str]]:
-    return {
-        task: (outcome, evidence)
-        for task, (scheduler_id, outcome, evidence) in read_array_markers(
-            job, tasks
-        ).items()
-        if scheduler_id == job["scheduler_id"]
-    }
+def array_markers(job: dict, tasks: list[str]) -> Iterator[tuple[str, tuple[str, str]]]:
+    for task, (scheduler_id, outcome, evidence) in read_array_markers(job, tasks):
+        if scheduler_id == job["scheduler_id"]:
+            yield task, (outcome, evidence)
 
 
-def read_array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str, str]]:
-    if not tasks:
-        return {}
-    # Read all absent tasks for this job in one bounded SSH call. Encode each
-    # tail so binary output cannot interfere with the per-task delimiters.
-    paths = [shlex.quote(job["stdout"].replace("$TASK_ID", task)) for task in tasks]
-    script = (
-        "set -e -o pipefail\n"
-        "for path in " + " ".join(paths) + "; do\n"
-        '  if test -f "$path"; then tail -c 4096 "$path" | base64 | tr -d "\\n"; fi\n'
-        "  printf '\\n'\n"
-        "done\n"
-    )
-    logs = ssh("/bin/bash -s", script)
-    results = {}
-    for task, encoded in zip(tasks, logs.splitlines(), strict=True):
-        if result := match_marker(job, base64.b64decode(encoded, validate=True), task):
-            results[task] = result
-    return results
+def read_array_markers(
+    job: dict, tasks: list[str]
+) -> Iterator[tuple[str, tuple[str, str, str]]]:
+    # Limit the work per SSH request. Encode each tail so binary log output
+    # cannot interfere with the per-task delimiters.
+    for batch in batched(tasks, 64):
+        paths = [
+            shlex.quote(job["stdout"].replace(TASK_ID_PLACEHOLDER, task))
+            for task in batch
+        ]
+        script = (
+            "set -e -o pipefail\n"
+            "for path in " + " ".join(paths) + "; do\n"
+            '  if test -f "$path"; then tail -c 4096 "$path" | base64 | tr -d "\\n"; fi\n'
+            "  printf '\\n'\n"
+            "done\n"
+        )
+        logs = ssh("/bin/bash -s", script)
+        for task, encoded in zip(batch, logs.splitlines(), strict=True):
+            log = base64.b64decode(encoded, validate=True)
+            if result := match_marker(job, log, task):
+                yield task, result
 
 
 def match_marker(

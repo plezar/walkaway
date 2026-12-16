@@ -26,7 +26,10 @@ case "${!#}" in
     cat deletion ;;
   *qstat*) cat queue ;;
   *tail*) if [ -f output ]; then cat output; fi ;;
-  *bash*) /bin/bash ;;
+  *bash*)
+    script=$(cat)
+    if [[ -f fail-last-batch && "$script" == *".out.65;"* ]]; then exit 255; fi
+    /bin/bash <<< "$script" ;;
   *) exit 1 ;;
 esac
 """)
@@ -173,7 +176,8 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
 
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
-def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome):
+@pytest.mark.parametrize("array", [False, True])
+def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, array):
     from threading import Thread
 
     from websockets.sync.server import unix_serve
@@ -203,8 +207,22 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome):
             socket.send(json.dumps({"id": request["id"], "result": result}))
 
     Path("job.sh").write_text(f"exit {exit_code}\n")
-    cli("submit", "job.sh")
-    finish_job(exit_code=exit_code)
+    if array:
+        Path("reply").write_text("413.1-2:1\n")
+        job = cli("submit", "job.sh", "--", "-t", "1-2")
+        Path("queue").write_text("<job_info/>")
+        for task in ("1", "2"):
+            run = subprocess.run(
+                ["bash", "wrapper"],
+                env={**os.environ, "JOB_ID": "413", "SGE_TASK_ID": task},
+                capture_output=True,
+                check=False,
+            )
+            assert run.returncode == exit_code
+            Path(job["stdout"].replace("$TASK_ID", task)).write_bytes(run.stdout)
+    else:
+        cli("submit", "job.sh")
+        finish_job(exit_code=exit_code)
     with unix_serve(respond, "server.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
@@ -346,3 +364,24 @@ def test_confirmed_completion_wins_cancellation_race(cli):
     assert result["state"] == "succeeded"
     assert result["cancellation"]["status"] == "accepted"
     assert result["wake_up"]["state"] == "pending"
+
+
+def test_array_retains_completed_batches_after_ssh_failure(cli):
+    Path("reply").write_text("413.1-65:1\n")
+    Path("queue").write_text("<job_info/>")
+    job = cli("submit", "job.sh", "--", "-t", "1-65")
+    first_log = Path(job["stdout"].replace("$TASK_ID", "1"))
+    first_log.write_text(f"WALKAWAY {job['id']} 413 1 0\n")
+    Path("fail-last-batch").touch()
+
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("monitor", "--once")
+    [partial] = cli("status")
+    assert partial["tasks"]["1"]["state"] == "succeeded"
+    assert partial["tasks"]["65"]["state"] == "awaiting evidence"
+    assert partial["wake_up"] is None
+
+    first_log.unlink()
+    Path("fail-last-batch").unlink()
+    [resumed] = cli("monitor", "--once")
+    assert resumed["tasks"]["1"] == partial["tasks"]["1"]

@@ -70,7 +70,7 @@ def submit(home, args):
         if array_range:
             job.update(
                 array_range=array_range,
-                stdout=job["stdout"] + ".$TASK_ID",
+                stdout=job["stdout"] + "." + sge.TASK_ID_PLACEHOLDER,
             )
         lifecycle.save(home, job)
         try:
@@ -149,7 +149,7 @@ def check(home):
     for job in tracked:
         if job["scheduler_id"]:
             if "tasks" in job:
-                check_array(job, states)
+                check_array(home, job, states)
             else:
                 lifecycle.observe(job, states.get((job["scheduler_id"], None)))
                 if not job["scheduler_state"]:
@@ -167,19 +167,22 @@ def check(home):
             notify(home, job)
 
 
-def check_array(job, queue):
+def check_array(home, job, states):
     absent = []
     for task_id, task in job["tasks"].items():
         if task["state"] in lifecycle.TERMINAL_OUTCOMES:
             continue
-        state = queue.get((job["scheduler_id"], task_id))
+        state = states.get((job["scheduler_id"], task_id))
         lifecycle.observe(task, state)
         if not state:
             absent.append(task_id)
 
-    for task_id, (outcome, evidence) in sge.array_markers(job, absent).items():
-        job["tasks"][task_id].update(state=outcome, evidence=evidence)
-    lifecycle.reconcile_array(job)
+    try:
+        for task_id, (outcome, evidence) in sge.array_markers(job, absent):
+            job["tasks"][task_id].update(state=outcome, evidence=evidence)
+    finally:
+        lifecycle.reconcile_array(job)
+        lifecycle.save(home, job)
 
 
 def notify(home, job):
