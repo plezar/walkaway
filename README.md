@@ -87,6 +87,12 @@ is retried with the same Wake-up ID. If the reply is lost, Walkaway looks for
 the Wake-up in the original thread's history. Until it finds a match, status
 shows `uncertain` and the monitor leaves the send on hold.
 
+Codex checks thread status and accepts the turn start in separate requests.
+If another turn starts in the original thread between those requests, Codex
+can add the Wake-up to that active turn. Walkaway then records it as delivered
+in the original thread, where it appears as part of the turn already underway.
+[Codex App Server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/TurnStartParams.json)
+
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.
 
