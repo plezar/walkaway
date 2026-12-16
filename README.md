@@ -66,6 +66,8 @@ After a restart, the monitor uses the saved result to deliver any pending
 Wake-up. If Walkaway loses contact with the local worker before it saves a
 result, status shows `unresolved`. Walkaway skips the Wake-up and leaves the
 original execution attempt as-is.
+Local jobs submitted before worker tracking was added can show `unresolved`
+until their worker saves a result.
 
 ## SGE jobs
 

@@ -66,8 +66,16 @@ def uncertain(job: dict, error: str):
     job.update(state="uncertain", error=error)
 
 
+def job_path(home: Path, job_id: str) -> Path:
+    return home / f"{job_id}.json"
+
+
+def read_job(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
 def save(home: Path, job: dict):
-    path = home / (job["id"] + ".json")
+    path = job_path(home, job["id"])
     with path.with_suffix(".tmp").open("w") as out:
         json.dump(job, out)
         out.flush()
@@ -76,7 +84,7 @@ def save(home: Path, job: dict):
 
 
 def jobs(home: Path):
-    return [json.loads(path.read_text()) for path in sorted(home.glob("*.json"))]
+    return [read_job(path) for path in sorted(home.glob("*.json"))]
 
 
 def cancellation_dir(home: Path) -> Path:

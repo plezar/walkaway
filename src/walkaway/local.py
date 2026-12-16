@@ -1,5 +1,4 @@
 import fcntl
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -35,7 +34,7 @@ def launch(home: Path, thread: str, argv: list[str], policy: list[str]) -> dict:
                     "-P",
                     "-m",
                     "walkaway.local",
-                    str(home / f"{job['id']}.json"),
+                    str(lifecycle.job_path(home, job["id"])),
                 ],
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
@@ -54,28 +53,25 @@ def with_observation(home: Path, job: dict) -> dict:
     if job.get("kind") != "local" or job["state"] != "running":
         return job
 
+    reason = "No observable local worker or saved command result"
     try:
         with worker_lock(home, job).open("rb") as lock:
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except BlockingIOError:
         return job
     except FileNotFoundError:
-        # Older submissions have no worker lock.
-        pass
+        reason = "Worker tracking is unavailable and no command result was saved"
 
     # A worker can publish its result between the listing and the lock check.
     # Report an unconfirmed outcome without writing over any late result.
-    latest = json.loads((home / f"{job['id']}.json").read_text())
+    latest = lifecycle.read_job(lifecycle.job_path(home, job["id"]))
     if latest["state"] == "running":
-        latest.update(
-            state="unresolved",
-            unresolved_reason="No observable local worker or saved command result",
-        )
+        latest.update(state="unresolved", unresolved_reason=reason)
     return latest
 
 
 def execute(record: Path):
-    job = json.loads(record.read_text())
+    job = lifecycle.read_job(record)
     try:
         result = subprocess.run(job["argv"], check=False)
     except (OSError, ValueError) as error:
