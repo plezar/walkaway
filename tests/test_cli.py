@@ -358,8 +358,17 @@ print("finished after hangup")
 
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
-def test_local_command_records_output_and_wakes_original_thread(
-    cli, exit_code, outcome
+@pytest.mark.parametrize(
+    ("policy", "wake_outcomes"),
+    [
+        (None, {"succeeded", "failed"}),
+        ("success-or-failure", {"succeeded", "failed"}),
+        ("success-only", {"succeeded"}),
+        ("failure-only", {"failed"}),
+    ],
+)
+def test_local_command_records_output_and_applies_rendezvous_policy(
+    cli, exit_code, outcome, policy, wake_outcomes
 ):
     turns = []
 
@@ -383,8 +392,10 @@ def test_local_command_records_output_and_wakes_original_thread(
 
     with unix_serve(respond, "daemon.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
+        selection = ["--wake-on", policy] if policy else []
         submitted = cli(
             "run",
+            *selection,
             "--",
             sys.executable,
             "-c",
@@ -412,10 +423,17 @@ def test_local_command_records_output_and_wakes_original_thread(
         "stderr",
         repr([str(exit_code), "two words", "--", ""]),
     }
-    [turn] = turns
-    assert turn["threadId"] == "original"
-    assert f"Local job {done['id']} {outcome}." in turn["input"][0]["text"]
-    assert delivered["wake_up"]["turn_id"] == "local-turn"
+    assert delivered["state"] == outcome
+    assert set(delivered["policy"]) == wake_outcomes
+    assert cli("status") == [delivered]
+    if outcome in wake_outcomes:
+        [turn] = turns
+        assert turn["threadId"] == "original"
+        assert f"Local job {done['id']} {outcome}." in turn["input"][0]["text"]
+        assert delivered["wake_up"]["turn_id"] == "local-turn"
+    else:
+        assert turns == []
+        assert delivered["wake_up"] is None
     assert not Path("queue-checks").exists()
 
 

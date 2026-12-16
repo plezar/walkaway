@@ -56,8 +56,11 @@ working directory and environment, runs without terminal input, and continues
 after the submitting terminal closes. Use `walkaway status` to find the
 job's `state`, `exit_code`, and absolute `stdout` path, which contains both
 standard output and standard error. A negative exit code identifies the
-signal that terminated the command. Confirmed success and failure both
-trigger a Wake-up in the original conversation.
+signal that terminated the command. By default, confirmed success and failure
+both trigger a Wake-up in the original conversation. Put `--wake-on success-only`
+or `--wake-on failure-only` before `--` to wake only on that outcome.
+`walkaway status` shows the confirmed result even when the policy suppresses the
+Wake-up.
 
 ## SGE jobs
 

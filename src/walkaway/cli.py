@@ -55,13 +55,11 @@ def verify_wake_up(home, thread):
         ) from error
 
 
-def run_local(home, command):
+def run_local(home, command, policy):
     thread = originating_thread()
     verify_wake_up(home, thread)
     try:
-        return local.launch(
-            home, thread, command, list(WAKE_POLICIES["success-or-failure"])
-        )
+        return local.launch(home, thread, command, list(WAKE_POLICIES[policy]))
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
 
@@ -365,13 +363,14 @@ def monitor(home, once):
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
-    batch = commands.add_parser("submit")
-    batch.add_argument(
+    policy_options = argparse.ArgumentParser(add_help=False)
+    policy_options.add_argument(
         "--wake-on",
         choices=WAKE_POLICIES,
         default="success-or-failure",
-        help="Rendezvous policy (default: %(default)s). Place before SCRIPT.",
+        help="Rendezvous policy (default: %(default)s). Place before the script or --.",
     )
+    batch = commands.add_parser("submit", parents=[policy_options])
     batch.add_argument(
         "--new",
         action="store_true",
@@ -384,7 +383,7 @@ def main():
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
-    local_command = commands.add_parser("run")
+    local_command = commands.add_parser("run", parents=[policy_options])
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     commands.add_parser("setup")
     commands.add_parser("status")
@@ -405,7 +404,7 @@ def main():
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
-        result = run_local(home.resolve(), args.argv[1:])
+        result = run_local(home.resolve(), args.argv[1:], args.wake_on)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:
