@@ -80,9 +80,9 @@ def verify_thread(path, thread_id):
             raise ValueError("The current thread is not loaded on Codex's local daemon")
 
 
-def deliver(path, thread_id, scheduler_id, outcome, wake_id, before_send, *, reconcile):
+def deliver(path, thread_id, job_label, outcome, wake_id, before_send, *, reconcile):
     marker = f"Walkaway Wake-up {wake_id}."
-    message = f"{marker} CRC job {scheduler_id} {outcome}."
+    message = f"{marker} {job_label} {outcome}."
     with connect(path) as call:
         if reconcile:
             return find_delivery(call, thread_id, marker)

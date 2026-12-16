@@ -1,13 +1,19 @@
 ---
 name: walkaway
-description: Delegate one CRC Bash job and resume this Codex CLI thread after a confirmed outcome.
+description: Delegate a local command or CRC Bash job and resume this Codex CLI thread after a confirmed outcome.
 ---
 
 Use the originating Codex CLI thread. After one-time `.venv/bin/walkaway setup`,
-plain `codex` uses the shared local daemon. Submission checks the monitor and
-thread before sending a job to CRC. If Walkaway reports a private session,
+plain `codex` uses the shared local daemon. Walkaway checks the monitor and
+originating thread before starting a job. If Walkaway reports a private session,
 relay the resume command it prints.
-Follow local CRC access rules and read the UGE guide before submitting.
+
+For a local command, use `.venv/bin/walkaway run -- COMMAND [ARG ...]` in the
+intended working directory. Report the Walkaway job ID and end the turn.
+On Wake-up, use `walkaway status` to find the exit code and saved output path.
+
+For an SGE job, follow local CRC access rules and read the UGE guide before
+submitting.
 Check the script waits for its outputs and exits nonzero on failure.
 Pass resources separately, for example `.venv/bin/walkaway submit examples/demo.sh -- -pe smp 1`.
 Default to Wake-ups for success and failure. When requested, put `--wake-on success-only` or `--wake-on failure-only` before the script path.

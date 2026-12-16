@@ -12,7 +12,7 @@ from xml.etree.ElementTree import ParseError
 
 from websockets.exceptions import WebSocketException
 
-from . import codex, lifecycle, service, sge
+from . import codex, lifecycle, local, service, sge
 
 CHECK_INTERVAL = 30
 CODEX_ERRORS = (
@@ -33,31 +33,52 @@ WAKE_POLICIES = {
 }
 
 
-def submit(home, args):
+def originating_thread():
     thread = os.getenv("CODEX_THREAD_ID")
     if not thread:
         raise SystemExit("Submit inside the originating Codex CLI thread")
+    return thread
+
+
+def verify_wake_up(home, thread):
+    try:
+        service.require_monitor(home)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise SystemExit(str(error)) from error
+    try:
+        codex.verify_thread(codex.daemon_socket(start=True), thread)
+    except CODEX_ERRORS as error:
+        resume = shlex.join(["codex", "resume", thread])
+        raise SystemExit(
+            f"Walkaway could not verify Wake-up delivery: {error}\n"
+            f"If this session is using a private server, exit it and run `{resume}`."
+        ) from error
+
+
+def run_local(home, command):
+    thread = originating_thread()
+    verify_wake_up(home, thread)
+    try:
+        return local.launch(
+            home, thread, command, list(WAKE_POLICIES["success-or-failure"])
+        )
+    except OSError as error:
+        raise SystemExit(f"Could not start local job: {error}") from error
+
+
+def submit(home, args):
+    thread = originating_thread()
     script = args.script.read_text()
     array_range = sge.validate(script, args.options)
     with (home / "submit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            service.require_monitor(home)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            raise SystemExit(str(error)) from error
-        try:
-            codex.verify_thread(codex.daemon_socket(start=True), thread)
-        except CODEX_ERRORS as error:
-            resume = shlex.join(["codex", "resume", thread])
-            raise SystemExit(
-                f"Walkaway could not verify Wake-up delivery: {error}\n"
-                f"If this session is using a private server, exit it and run `{resume}`."
-            ) from error
+        verify_wake_up(home, thread)
 
         matching = [
             job
             for job in lifecycle.jobs(home)
-            if (job["thread"], job["script"], job["options"])
+            if job.get("kind") != "local"
+            and (job["thread"], job["script"], job["options"])
             == (thread, script, args.options)
         ]
         for job in matching:
@@ -139,6 +160,8 @@ def cancel(home, job_id):
     with (directory / "cancel.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = next((job for job in lifecycle.jobs(home) if job["id"] == job_id), None)
+        if job is not None and job.get("kind") == "local":
+            raise SystemExit("Cancellation is only supported for SGE jobs")
         if job is None or not job["scheduler_id"]:
             raise SystemExit("Specify the Walkaway ID of an accepted job")
         existing = lifecycle.with_cancellation(home, job)
@@ -163,7 +186,8 @@ def check(home, *, force=False):
         tracked = [
             job
             for job in lifecycle.jobs(home)
-            if job["state"] not in lifecycle.TERMINAL_OUTCOMES
+            if job.get("kind") != "local"
+            and job["state"] not in lifecycle.TERMINAL_OUTCOMES
             and (
                 force
                 or time.time()
@@ -303,7 +327,9 @@ def notify(home, job):
         turn_id = codex.deliver(
             path,
             job["thread"],
-            job["scheduler_id"],
+            f"Local job {job['id']}"
+            if job.get("kind") == "local"
+            else f"CRC job {job['scheduler_id']}",
             job["state"],
             wake["id"],
             before_send,
@@ -358,6 +384,8 @@ def main():
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
+    local_command = commands.add_parser("run")
+    local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     commands.add_parser("setup")
     commands.add_parser("status")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
@@ -372,6 +400,12 @@ def main():
             raise SystemExit(f"Walkaway setup failed: {error}") from error
     elif args.command == "submit":
         result = submit(home, args)
+    elif args.command == "run":
+        if len(args.argv) < 2 or args.argv[0] != "--" or not args.argv[1]:
+            local_command.error(
+                "specify a command as walkaway run -- COMMAND [ARG ...]"
+            )
+        result = run_local(home.resolve(), args.argv[1:])
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

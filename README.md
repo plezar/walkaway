@@ -1,12 +1,12 @@
 # Walkaway
 
-Delegate a Bash job or job array from Codex CLI to Notre Dame CRC. A local monitor checks
-SGE and starts a new turn in the submitting thread on confirmed completion.
+Delegate a local command or a Notre Dame CRC SGE job from Codex CLI.
+Walkaway starts a new turn in the submitting thread on confirmed completion.
 
 ## Run locally
 
 On macOS, use Python 3.13, uv, a Codex CLI with a shared local app-server
-daemon, and an authenticated `ssh bastion` route. Read the
+daemon. For SGE jobs, use an authenticated `ssh bastion` route, read the
 [CRC UGE guide](https://docs.crc.nd.edu/new_user/quick_start.html#job-submission-and-monitoring)
 and verify noninteractive access before submitting.
 
@@ -31,7 +31,7 @@ label and diagnostic log path, which defaults to `~/.walkaway/monitor.log`. To i
 launchctl print "gui/$(id -u)/<monitor-label>"
 ```
 
-Before queuing an SGE job, Walkaway checks that the monitor is running and
+Before starting a Delegated job, Walkaway checks that the monitor is running and
 the shared daemon hosts the originating thread. If your session uses a
 private server, exit and run the `codex resume <session-id>` command printed
 by Walkaway. A Wake-up can start in the same conversation after you close
@@ -43,7 +43,23 @@ of those jobs still have Wake-ups pending. Stop any manually started
 monitor with Ctrl-C in its terminal before running setup. Use the same
 `WALKAWAY_HOME` so the background monitor continues watching existing jobs.
 
-## Job contract
+## Local commands
+
+From the originating Codex thread, run a command with its arguments:
+
+```sh
+walkaway run -- python -m pytest -q
+```
+
+Walkaway returns a job record with a stable `id`. The command inherits the
+working directory and environment, runs without terminal input, and continues
+after the submitting terminal closes. Use `walkaway status` to find the
+job's `state`, `exit_code`, and absolute `stdout` path, which contains both
+standard output and standard error. A negative exit code identifies the
+signal that terminated the command. Confirmed success and failure both
+trigger a Wake-up in the original conversation.
+
+## SGE jobs
 
 Inside the originating Codex thread, the command is
 `walkaway submit SCRIPT -- -pe smp 1 -l h_rt=300`. Supported flags are

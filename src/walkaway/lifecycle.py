@@ -33,19 +33,25 @@ def reject_delivery(wake: WakeUp, error: str):
     wake.update(state="pending", error=error)
 
 
-def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
+def new_job(thread: str, policy: list[str]) -> dict:
     key = uuid4().hex
     return {
         "id": key,
         "submitted_at_ns": time.time_ns(),
         "thread": thread,
-        "script": script,
-        "options": options,
         "stdout": f"walkaway-{key}.out",
         "policy": policy,
+        "wake_up": None,
+    }
+
+
+def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
+    return {
+        **new_job(thread, policy),
+        "script": script,
+        "options": options,
         "state": "submitting",
         "scheduler_id": None,
-        "wake_up": None,
     }
 
 

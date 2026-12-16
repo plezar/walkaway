@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import plistlib
+import signal
 import socket
 import subprocess
 import sys
@@ -73,7 +74,17 @@ esac
 """)
     Path("codex").chmod(0o700)
 
-    def invoke(*args, now=None, continuous=False):
+    def invoke(*args, now=None, continuous=False, hangup=False):
+        if hangup:
+            result = subprocess.run(
+                ["/bin/sh", "-c", 'walkaway "$@" && kill -HUP 0', "submitter", *args],
+                stdout=subprocess.PIPE,
+                start_new_session=True,
+                timeout=10,
+                check=False,
+            )
+            assert result.returncode == -signal.SIGHUP
+            return json.loads(result.stdout)
         if now is None:
             return json.loads(subprocess.check_output(["walkaway", *args]))
         # Enter through the CLI with a fixed clock. For continuous mode, stop
@@ -94,8 +105,15 @@ main()
         )
         return json.loads(output) if output else None
 
-    def run(*args, now=None, continuous=False, monitor="running", thread="active"):
-        if args[0] != "submit":
+    def run(
+        *args,
+        now=None,
+        continuous=False,
+        monitor="running",
+        thread="active",
+        hangup=False,
+    ):
+        if args[0] not in {"submit", "run"}:
             return invoke(*args, now=now, continuous=continuous)
         if monitor == "missing":
             return invoke(*args, now=now, continuous=continuous)
@@ -131,7 +149,7 @@ main()
             try:
                 with unix_serve(respond, str(daemon_path)) as server:
                     Thread(target=server.serve_forever, daemon=True).start()
-                    return invoke(*args, now=now, continuous=continuous)
+                    return invoke(*args, now=now, continuous=continuous, hangup=hangup)
             finally:
                 daemon_path.unlink(missing_ok=True)
 
@@ -300,6 +318,104 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
     assert result["wake_up"]["state"] == "pending"
     [again] = cli("monitor", "--once")
     assert again["wake_up"]["id"] == result["wake_up"]["id"]
+
+
+def test_local_command_continues_after_submitting_session_hangs_up(cli):
+    submitted = cli(
+        "run",
+        "--",
+        sys.executable,
+        "-c",
+        """
+import time
+from pathlib import Path
+
+deadline = time.monotonic() + 10
+while not Path("continue").exists():
+    if time.monotonic() >= deadline:
+        raise SystemExit("submitter did not release the command")
+    time.sleep(0.02)
+print("finished after hangup")
+""",
+        hangup=True,
+    )
+    [active] = cli("status")
+    assert active["id"] == submitted["id"]
+    assert active["state"] == "running"
+
+    Path("continue").touch()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        [done] = cli("status")
+        if done["state"] == "succeeded":
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("Local command did not finish after the submitting session hung up")
+    assert done["exit_code"] == 0
+    assert Path(done["stdout"]).read_text() == "finished after hangup\n"
+
+
+@pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
+def test_local_command_records_output_and_wakes_original_thread(
+    cli, exit_code, outcome
+):
+    turns = []
+
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    result = {"userAgent": "codex"}
+                case "thread/read":
+                    assert request["params"]["threadId"] == "original"
+                    result = {"thread": {"id": "original", "status": {"type": "idle"}}}
+                case "turn/start":
+                    turns.append(request["params"])
+                    result = {"turn": {"id": "local-turn"}}
+                case _:
+                    pytest.fail(f"Unexpected Codex RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        submitted = cli(
+            "run",
+            "--",
+            sys.executable,
+            "-c",
+            "import sys; print(sys.argv[1:]); print('stderr', file=sys.stderr); "
+            "raise SystemExit(int(sys.argv[1]))",
+            str(exit_code),
+            "two words",
+            "--",
+            "",
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            [done] = cli("status")
+            if done["state"] == outcome:
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("Local command result was not recorded")
+        [delivered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == [delivered]
+
+    assert done["id"] == submitted["id"]
+    assert done["exit_code"] == exit_code
+    assert set(Path(done["stdout"]).read_text().splitlines()) == {
+        "stderr",
+        repr([str(exit_code), "two words", "--", ""]),
+    }
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    assert f"Local job {done['id']} {outcome}." in turn["input"][0]["text"]
+    assert delivered["wake_up"]["turn_id"] == "local-turn"
+    assert not Path("queue-checks").exists()
 
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
