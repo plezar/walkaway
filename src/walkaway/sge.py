@@ -1,0 +1,76 @@
+import re
+import shlex
+import subprocess
+from xml.etree import ElementTree
+
+
+def ssh(command: str, stdin: str = "") -> str:
+    return subprocess.run(
+        ["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8", "bastion", command],
+        input=stdin,
+        text=True,
+        stdout=subprocess.PIPE,
+        timeout=25,
+        check=True,
+    ).stdout
+
+
+def validate(script: str, options: list[str]):
+    if re.search(r"(?m)^\s*#\$", script):
+        raise ValueError("Pass resource options on the command line")
+    remaining = iter(options)
+    for flag in remaining:
+        if flag not in {"-pe", "-l", "-q", "-P", "-A"}:
+            raise ValueError(f"Unsupported qsub option: {flag}")
+        for _ in range(2 if flag == "-pe" else 1):
+            value = next(remaining, "")
+            if not value or value.startswith("-"):
+                raise ValueError(f"Missing value for {flag}")
+
+
+def submit(job: dict) -> str:
+    command = shlex.join(
+        [
+            "qsub",
+            "-terse",
+            "-cwd",
+            "-S",
+            "/bin/bash",
+            "-N",
+            "wa" + job["id"],
+            "-o",
+            job["stdout"],
+            *job["options"],
+        ]
+    )
+    wrapper = "#!/bin/bash\n/bin/bash -c " + shlex.quote(job["script"]) + "\n"
+    wrapper += f"""rc=$?
+printf '\\nWALKAWAY {job["id"]} %s %s\\n' "$JOB_ID" "$rc"
+exit "$rc"
+"""
+    reply = ssh(command, wrapper).strip()
+    if not re.fullmatch("[0-9]+", reply):
+        raise ValueError(f"Unrecognized qsub response: {reply}")
+    return reply
+
+
+def queue() -> dict[str, str]:
+    root = ElementTree.fromstring(ssh('qstat -xml -g d -u "$USER"'))
+    if root.tag != "job_info":
+        raise ValueError("Unexpected qstat response")
+    return {
+        row.findtext("JB_job_number", ""): row.findtext("state", "")
+        for row in root.iter("job_list")
+    }
+
+
+def marker(job: dict) -> tuple[str, str] | None:
+    path = shlex.quote(job["stdout"])
+    log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
+    prefix = f"WALKAWAY {job['id']} {job['scheduler_id']} "
+    if not log.endswith("\n"):
+        return None
+    line = log.splitlines()[-1]
+    if re.fullmatch(prefix + "[0-9]{1,3}", line):
+        return ("succeeded" if line == prefix + "0" else "failed", line)
+    return None

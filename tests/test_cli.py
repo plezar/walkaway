@@ -1,0 +1,125 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+@pytest.fixture
+def cli(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CODEX_THREAD_ID", "original")
+    monkeypatch.setenv("WALKAWAY_HOME", ".")
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    Path("ssh").write_text("""#!/bin/bash
+set -eu
+case "${!#}" in
+  *qsub*)
+    walkaway status > before
+    echo "${!#}" >> submissions
+    cat > wrapper
+    echo 413 ;;
+  *qstat*) cat queue ;;
+  *tail*) cat output ;;
+  *) exit 1 ;;
+esac
+""")
+    Path("ssh").chmod(0o700)
+    Path("job.sh").write_text("printf result > artifact\nexit 0\n")
+    Path("queue").write_text(
+        "<job_info><queue_info><job_list><JB_job_number>413</JB_job_number><state>r</state></job_list></queue_info></job_info>"
+    )
+
+    def run(*args):
+        return json.loads(subprocess.check_output(["walkaway", *args]))
+
+    return run
+
+
+def test_submit_and_observe(cli):
+    job = cli("submit", "job.sh", "--", "-pe", "smp", "1", "-l", "h_rt=60")
+    [intent] = json.loads(Path("before").read_text())
+    assert intent["thread"] == "original"
+    assert intent["state"] == "submitting"
+    assert intent["id"] == job["id"]
+    assert job["scheduler_id"] == "413"
+    assert "-pe smp 1 -l h_rt=60" in Path("submissions").read_text()
+    cli("monitor", "--once")
+    [observed] = cli("status")
+    assert observed["state"] == "running"
+    assert observed["wake_up"] is None
+
+
+def test_only_matching_marker_creates_durable_wake_up(cli):
+    job = cli("submit", "job.sh")
+    Path("queue").write_text("<job_info/>")
+    for number in ("414", "413"):
+        with Path("output").open("w") as log:
+            subprocess.run(
+                ["bash", "wrapper"],
+                env={**os.environ, "JOB_ID": number},
+                stdout=log,
+                check=True,
+            )
+        assert Path("artifact").read_text() == "result"
+        [result] = cli("monitor", "--once")
+        if number == "414":
+            assert result["wake_up"] is None
+    assert result["state"] == "succeeded"
+    assert job["id"] in result["evidence"]
+    assert result["wake_up"]["state"] == "pending"
+    [again] = cli("monitor", "--once")
+    assert again["wake_up"]["id"] == result["wake_up"]["id"]
+
+
+def test_wake_up_in_original_idle_thread_once(cli):
+    from threading import Thread
+
+    from websockets.sync.server import unix_serve
+
+    turns = []
+    status = "active"
+
+    def respond(socket):
+        for raw in socket:
+            request = json.loads(raw)
+            method = request["method"]
+            if method == "initialized":
+                continue
+            if method == "initialize":
+                result = {"userAgent": "codex"}
+            elif method == "thread/read":
+                result = {
+                    "thread": {
+                        "id": request["params"]["threadId"],
+                        "status": {"type": status},
+                    }
+                }
+            else:
+                assert method == "turn/start"
+                turns.append(request["params"])
+                result = {"turn": {"id": "new-turn"}}
+            socket.send(json.dumps({"id": request["id"], "result": result}))
+
+    cli("submit", "job.sh")
+    Path("queue").write_text("<job_info/>")
+    Path("output").write_bytes(
+        subprocess.check_output(
+            ["bash", "wrapper"], env={**os.environ, "JOB_ID": "413"}
+        )
+    )
+    with unix_serve(respond, "server.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [busy] = cli("monitor", "--once")
+        assert not turns
+        status = "idle"
+        cli("monitor", "--once")
+        [done] = cli("monitor", "--once")
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    message = turn["input"][0]["text"]
+    assert busy["wake_up"]["id"] in message
+    assert "succeeded" in message
+    assert done["wake_up"]["turn_id"] == "new-turn"

@@ -1,0 +1,21 @@
+[project]
+name = "walkaway"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "websockets>=17.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
+[project.scripts]
+walkaway = "walkaway.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
