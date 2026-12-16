@@ -77,6 +77,8 @@ def submit(home, args):
             accept_submission(job, sge.submit(job))
         except (OSError, subprocess.SubprocessError, ValueError) as error:
             lifecycle.uncertain(job, str(error))
+            if isinstance(error, sge.ArrayRangeMismatch):
+                job["reported_array_range"] = error.reported_range
             raise SystemExit(
                 f"Submission {job['id']} is uncertain. See walkaway status."
             ) from error
@@ -95,11 +97,12 @@ def accept_submission(job, scheduler_id, *, recovered=False):
 
 def reconcile_submission(home, job, queue):
     scheduler_id = sge.submission_id(job, queue)
+    previous_error = job.pop("observation_error", None)
     if scheduler_id:
         accept_submission(job, scheduler_id, recovered=True)
     elif job["state"] == "submitting":
         lifecycle.uncertain(job, "No scheduler reply was saved")
-    else:
+    elif previous_error is None:
         return
     lifecycle.save(home, job)
 
@@ -141,15 +144,27 @@ def check(home):
         queue = sge.queue() if tracked else []
         for job in tracked:
             if not job["scheduler_id"]:
-                reconcile_submission(home, job, queue)
+                try:
+                    reconcile_submission(home, job, queue)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    if not job.get("array_range"):
+                        raise
+                    job["observation_error"] = str(error)
+                    lifecycle.save(home, job)
 
+    array_states = {
+        (row.scheduler_id, row.name, task): row.state
+        for row in queue
+        for task in row.tasks
+        if task is not None
+    }
     states = {
         (row.scheduler_id, task): row.state for row in queue for task in row.tasks
     }
     for job in tracked:
         if job["scheduler_id"]:
             if "tasks" in job:
-                check_array(home, job, states)
+                check_array(home, job, array_states)
             else:
                 lifecycle.observe(job, states.get((job["scheduler_id"], None)))
                 if not job["scheduler_state"]:
@@ -160,7 +175,7 @@ def check(home):
                         lifecycle.with_cancellation(home, job)
                     ):
                         lifecycle.confirm(job, "cancelled", evidence)
-            lifecycle.save(home, job)
+                lifecycle.save(home, job)
 
     for job in lifecycle.jobs(home):
         if job["wake_up"] and job["wake_up"]["state"] == "pending":
@@ -172,7 +187,7 @@ def check_array(home, job, states):
     for task_id, task in job["tasks"].items():
         if task["state"] in lifecycle.TERMINAL_OUTCOMES:
             continue
-        state = states.get((job["scheduler_id"], task_id))
+        state = states.get((job["scheduler_id"], sge.job_name(job), task_id))
         lifecycle.observe(task, state)
         if not state:
             absent.append(task_id)
@@ -180,6 +195,10 @@ def check_array(home, job, states):
     try:
         for task_id, (outcome, evidence) in sge.array_markers(job, absent):
             job["tasks"][task_id].update(state=outcome, evidence=evidence)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        job["observation_error"] = str(error)
+    else:
+        job.pop("observation_error", None)
     finally:
         lifecycle.reconcile_array(job)
         lifecycle.save(home, job)

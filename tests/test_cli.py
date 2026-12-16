@@ -176,8 +176,8 @@ def test_only_matching_marker_creates_durable_wake_up(cli):
 
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
-@pytest.mark.parametrize("array", [False, True])
-def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, array):
+@pytest.mark.parametrize("mode", ["single", "array", "array-log-error"])
+def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
     from threading import Thread
 
     from websockets.sync.server import unix_serve
@@ -207,7 +207,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, array):
             socket.send(json.dumps({"id": request["id"], "result": result}))
 
     Path("job.sh").write_text(f"exit {exit_code}\n")
-    if array:
+    if mode == "array":
         Path("reply").write_text("413.1-2:1\n")
         job = cli("submit", "job.sh", "--", "-t", "1-2")
         Path("queue").write_text("<job_info/>")
@@ -227,9 +227,14 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, array):
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
         assert not turns
+        if mode == "array-log-error":
+            Path("reply").write_text("414.65\n")
+            cli("submit", "job.sh", "--", "-t", "65")
+            Path("fail-last-batch").touch()
         status = "idle"
         cli("monitor", "--once")
-        [done] = cli("monitor", "--once")
+        jobs = cli("monitor", "--once")
+        done = next(job for job in jobs if job["scheduler_id"] == "413")
     [turn] = turns
     assert turn["threadId"] == "original"
     message = turn["input"][0]["text"]
@@ -269,6 +274,7 @@ def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
             "<job_info>"
             + "".join(
                 "<job_list><JB_job_number>413</JB_job_number>"
+                f"<JB_name>wa{job['id']}</JB_name>"
                 f"<state>{state}</state><tasks>{tasks}</tasks></job_list>"
                 for tasks, state in rows
             )
@@ -374,9 +380,8 @@ def test_array_retains_completed_batches_after_ssh_failure(cli):
     first_log.write_text(f"WALKAWAY {job['id']} 413 1 0\n")
     Path("fail-last-batch").touch()
 
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("monitor", "--once")
-    [partial] = cli("status")
+    [partial] = cli("monitor", "--once")
+    assert partial["observation_error"]
     assert partial["tasks"]["1"]["state"] == "succeeded"
     assert partial["tasks"]["65"]["state"] == "awaiting evidence"
     assert partial["wake_up"] is None
@@ -385,3 +390,61 @@ def test_array_retains_completed_batches_after_ssh_failure(cli):
     Path("fail-last-batch").unlink()
     [resumed] = cli("monitor", "--once")
     assert resumed["tasks"]["1"] == partial["tasks"]["1"]
+    assert "observation_error" not in resumed
+
+
+def test_range_mismatch_cannot_be_recovered_from_job_name(cli):
+    Path("reply").write_text("413.1-3:1\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh", "--", "-t", "1-2")
+    [job] = cli("status")
+    assert job["reported_array_range"] == "1-3:1"
+    Path("queue").write_text(
+        "<job_info><job_list><JB_job_number>413</JB_job_number>"
+        f"<JB_name>wa{job['id']}</JB_name>"
+        "<state>r</state><tasks>1</tasks></job_list></job_info>"
+    )
+
+    [observed] = cli("monitor", "--once")
+    assert observed == job
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh", "--", "-t", "1-2")
+    assert len(Path("submissions").read_text().splitlines()) == 1
+
+
+def test_reused_job_number_does_not_hide_array_marker(cli):
+    Path("reply").write_text("413.1\n")
+    job = cli("submit", "job.sh", "--", "-t", "1")
+    Path("queue").write_text(
+        "<job_info><job_list><JB_job_number>413</JB_job_number>"
+        "<JB_name>unrelated</JB_name><state>r</state><tasks>1</tasks>"
+        "</job_list></job_info>"
+    )
+    Path(job["stdout"].replace("$TASK_ID", "1")).write_text(
+        f"WALKAWAY {job['id']} 413 1 0\n"
+    )
+    [confirmed] = cli("monitor", "--once")
+    assert confirmed["state"] == "succeeded"
+    assert confirmed["wake_up"]["state"] == "pending"
+
+
+def test_unreadable_array_log_does_not_hide_sibling_marker(cli):
+    Path("reply").write_text("413.1-2:1\n")
+    Path("queue").write_text("<job_info/>")
+    job = cli("submit", "job.sh", "--", "-t", "1-2")
+    tail = Path("tail")
+    tail.write_text(
+        '#!/bin/bash\nif [[ "${!#}" == *".out.1" ]]; then exit 1; fi\n'
+        'exec /usr/bin/tail "$@"\n'
+    )
+    tail.chmod(0o700)
+    for task in ("1", "2"):
+        Path(job["stdout"].replace("$TASK_ID", task)).write_text(
+            f"WALKAWAY {job['id']} 413 {task} 0\n"
+        )
+
+    [partial] = cli("monitor", "--once")
+    assert partial["observation_error"] == "Could not read stdout for array tasks: 1"
+    assert partial["tasks"]["1"]["state"] == "awaiting evidence"
+    assert partial["tasks"]["2"]["state"] == "succeeded"
+    assert partial["wake_up"] is None

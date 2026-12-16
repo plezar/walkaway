@@ -8,6 +8,13 @@ from typing import NamedTuple
 from xml.etree import ElementTree
 
 TASK_ID_PLACEHOLDER = "$TASK_ID"
+ARRAY_RANGE_MISMATCH = "qsub accepted an unexpected array range: "
+
+
+class ArrayRangeMismatch(ValueError):
+    def __init__(self, job_id: str, reported_range: str):
+        self.reported_range = reported_range
+        super().__init__(f"{ARRAY_RANGE_MISMATCH}{job_id}.{reported_range}")
 
 
 def ssh(command: str, stdin: str = "") -> bytes:
@@ -88,7 +95,7 @@ exit "$rc"
     if not match or (match[2] and not job.get("array_range")):
         raise ValueError(f"Unrecognized qsub response: {reply}")
     if match[2] and task_ids(match[2]) != task_ids(job["array_range"]):
-        raise ValueError(f"qsub accepted an unexpected array range: {reply}")
+        raise ArrayRangeMismatch(match[1], match[2])
     return match[1]
 
 
@@ -148,6 +155,11 @@ def queue() -> list[QueueJob]:
 
 
 def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
+    # Older intents recorded the discrepancy only in the error text.
+    if job.get("reported_array_range") or job.get("error", "").startswith(
+        ARRAY_RANGE_MISMATCH
+    ):
+        return None
     matches = {row.scheduler_id for row in queue if row.name == job_name(job)}
     if matches:
         if len(matches) == 1 and re.fullmatch(
@@ -157,14 +169,22 @@ def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
         return None
     if array_range := job.get("array_range"):
         tasks = [str(task) for task in task_ids(array_range)]
-        marker_ids = {result[0] for _, result in read_array_markers(job, tasks)}
+        marker_ids = {
+            result.scheduler_id for _, result in read_array_markers(job, tasks)
+        }
         return next(iter(marker_ids)) if len(marker_ids) == 1 else None
     if result := read_marker(job):
-        return result[0]
+        return result.scheduler_id
     return None
 
 
-def read_marker(job: dict) -> tuple[str, str, str] | None:
+class CompletionMarker(NamedTuple):
+    scheduler_id: str
+    outcome: str
+    evidence: str
+
+
+def read_marker(job: dict) -> CompletionMarker | None:
     path = shlex.quote(job["stdout"])
     log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
     return match_marker(job, log)
@@ -172,22 +192,23 @@ def read_marker(job: dict) -> tuple[str, str, str] | None:
 
 def marker(job: dict) -> tuple[str, str] | None:
     result = read_marker(job)
-    if result and result[0] == job["scheduler_id"]:
-        return result[1], result[2]
+    if result and result.scheduler_id == job["scheduler_id"]:
+        return result.outcome, result.evidence
     return None
 
 
 def array_markers(job: dict, tasks: list[str]) -> Iterator[tuple[str, tuple[str, str]]]:
-    for task, (scheduler_id, outcome, evidence) in read_array_markers(job, tasks):
-        if scheduler_id == job["scheduler_id"]:
-            yield task, (outcome, evidence)
+    for task, marker in read_array_markers(job, tasks):
+        if marker.scheduler_id == job["scheduler_id"]:
+            yield task, (marker.outcome, marker.evidence)
 
 
 def read_array_markers(
     job: dict, tasks: list[str]
-) -> Iterator[tuple[str, tuple[str, str, str]]]:
+) -> Iterator[tuple[str, CompletionMarker]]:
     # Limit the work per SSH request. Encode each tail so binary log output
     # cannot interfere with the per-task delimiters.
+    unreadable = []
     for batch in batched(tasks, 64):
         paths = [
             shlex.quote(job["stdout"].replace(TASK_ID_PLACEHOLDER, task))
@@ -196,20 +217,33 @@ def read_array_markers(
         script = (
             "set -e -o pipefail\n"
             "for path in " + " ".join(paths) + "; do\n"
-            '  if test -f "$path"; then tail -c 4096 "$path" | base64 | tr -d "\\n"; fi\n'
+            '  if test -f "$path"; then\n'
+            '    if log=$(tail -c 4096 "$path" | base64 | tr -d "\\n"); then\n'
+            '      printf "%s" "$log"\n'
+            "    else\n"
+            '      printf "!"\n'
+            "    fi\n"
+            "  fi\n"
             "  printf '\\n'\n"
             "done\n"
         )
         logs = ssh("/bin/bash -s", script)
         for task, encoded in zip(batch, logs.splitlines(), strict=True):
+            if encoded == b"!":
+                unreadable.append(task)
+                continue
             log = base64.b64decode(encoded, validate=True)
             if result := match_marker(job, log, task):
                 yield task, result
+    if unreadable:
+        raise ValueError(
+            "Could not read stdout for array tasks: " + ", ".join(unreadable)
+        )
 
 
 def match_marker(
     job: dict, log: bytes, task: str | None = None
-) -> tuple[str, str, str] | None:
+) -> CompletionMarker | None:
     if not log.endswith(b"\n"):
         return None
     line = log.splitlines()[-1].decode("ascii", errors="replace")
@@ -217,5 +251,7 @@ def match_marker(
     if task is not None:
         pattern += re.escape(task) + " "
     if match := re.fullmatch(pattern + r"([0-9]{1,3})", line):
-        return match[1], "succeeded" if match[2] == "0" else "failed", line
+        return CompletionMarker(
+            match[1], "succeeded" if match[2] == "0" else "failed", line
+        )
     return None

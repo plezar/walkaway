@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
 
-TERMINAL_OUTCOMES = ("failed", "cancelled", "succeeded")
+ARRAY_OUTCOME_PRECEDENCE = ("failed", "cancelled", "succeeded")
+TERMINAL_OUTCOMES = frozenset(ARRAY_OUTCOME_PRECEDENCE)
 
 
 class WakeUp(TypedDict):
@@ -97,7 +98,7 @@ def confirm(job: dict, outcome: str, evidence: str | None = None):
 def reconcile_array(job: dict):
     states = {task["state"] for task in job["tasks"].values()}
     if states and states.issubset(TERMINAL_OUTCOMES):
-        for outcome in TERMINAL_OUTCOMES:
+        for outcome in ARRAY_OUTCOME_PRECEDENCE:
             if outcome in states:
                 confirm(job, outcome)
                 return
