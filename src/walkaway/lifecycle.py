@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
@@ -29,6 +30,7 @@ def intent(thread: str, script: str, options: list[str], policy: list[str]) -> d
     key = uuid4().hex
     return {
         "id": key,
+        "submitted_at_ns": time.time_ns(),
         "thread": thread,
         "script": script,
         "options": options,
@@ -38,6 +40,17 @@ def intent(thread: str, script: str, options: list[str], policy: list[str]) -> d
         "scheduler_id": None,
         "wake_up": None,
     }
+
+
+def accept(job: dict, scheduler_id: str, *, recovered: bool = False):
+    job.update(scheduler_id=scheduler_id, state="accepted")
+    job.pop("error", None)
+    if recovered:
+        job["submission_recovered"] = time.time_ns()
+
+
+def uncertain(job: dict, error: str):
+    job.update(state="uncertain", error=error)
 
 
 def save(home: Path, job: dict):

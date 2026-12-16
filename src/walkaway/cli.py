@@ -53,9 +53,15 @@ def submit(home, args):
                 return job
 
         if not args.new:
-            recovered = [job for job in matching if job.get("submission_recovered")]
-            if recovered:
-                return max(recovered, key=lambda job: job["submission_recovered"])
+            latest = max(
+                matching,
+                key=lambda job: job.get(
+                    "submitted_at_ns", job.get("submission_recovered", 0)
+                ),
+                default=None,
+            )
+            if latest and latest.get("submission_recovered"):
+                return latest
 
         policy = list(WAKE_POLICIES[args.wake_on])
         if args.wake_on_cancel:
@@ -70,7 +76,7 @@ def submit(home, args):
         try:
             accept_submission(job, sge.submit(job))
         except (OSError, subprocess.SubprocessError, ValueError) as error:
-            job.update(state="uncertain", error=str(error))
+            lifecycle.uncertain(job, str(error))
             raise SystemExit(
                 f"Submission {job['id']} is uncertain. See walkaway status."
             ) from error
@@ -79,8 +85,8 @@ def submit(home, args):
         return job
 
 
-def accept_submission(job, scheduler_id):
-    job.update(scheduler_id=scheduler_id, state="accepted")
+def accept_submission(job, scheduler_id, *, recovered=False):
+    lifecycle.accept(job, scheduler_id, recovered=recovered)
     if array_range := job.get("array_range"):
         job["tasks"] = {
             str(task): {"state": "accepted"} for task in sge.task_ids(array_range)
@@ -90,11 +96,9 @@ def accept_submission(job, scheduler_id):
 def reconcile_submission(home, job, queue):
     scheduler_id = sge.submission_id(job, queue)
     if scheduler_id:
-        accept_submission(job, scheduler_id)
-        job["submission_recovered"] = time.time_ns()
-        job.pop("error", None)
+        accept_submission(job, scheduler_id, recovered=True)
     elif job["state"] == "submitting":
-        job.update(state="uncertain", error="No scheduler reply was saved")
+        lifecycle.uncertain(job, "No scheduler reply was saved")
     else:
         return
     lifecycle.save(home, job)

@@ -69,10 +69,11 @@ server socket there. Restart the monitor with the same directory to resume.
 After a lost scheduler reply, status shows uncertain acceptance. The monitor
 and a repeated submit from the same thread with the same script contents
 and scheduler options look for the recorded job name in the user's SGE
-queue. A retry returns the original job once identified and keeps its
-original Rendezvous policy. To intentionally submit another identical job
-after recovery, use `walkaway submit --new SCRIPT ...`. If no unique queue
-match is available, acceptance stays uncertain and resubmission is blocked.
+queue or a matching completion marker in the recorded stdout log. A retry
+returns the original job once identified and keeps its original Rendezvous
+policy. To intentionally submit another identical job after recovery, use
+`walkaway submit --new SCRIPT ...`. If neither source identifies the job,
+acceptance stays uncertain and resubmission is blocked.
 
 For uncertain delivery, check the original thread history manually.
 

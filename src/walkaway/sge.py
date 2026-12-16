@@ -136,20 +136,45 @@ def queue() -> list[QueueJob]:
 
 def submission_id(job: dict, queue: list[QueueJob]) -> str | None:
     matches = {row.scheduler_id for row in queue if row.name == job_name(job)}
-    if len(matches) == 1:
-        scheduler_id = matches.pop()
-        if re.fullmatch("[0-9]+", scheduler_id):
+    if matches:
+        if len(matches) == 1 and re.fullmatch(
+            "[0-9]+", scheduler_id := next(iter(matches))
+        ):
             return scheduler_id
+        return None
+    if array_range := job.get("array_range"):
+        tasks = [str(task) for task in task_ids(array_range)]
+        marker_ids = {result[0] for result in read_array_markers(job, tasks).values()}
+        return next(iter(marker_ids)) if len(marker_ids) == 1 else None
+    if result := read_marker(job):
+        return result[0]
     return None
 
 
-def marker(job: dict) -> tuple[str, str] | None:
+def read_marker(job: dict) -> tuple[str, str, str] | None:
     path = shlex.quote(job["stdout"])
     log = ssh(f"if test -f {path}; then tail -c 4096 {path}; fi")
     return match_marker(job, log)
 
 
+def marker(job: dict) -> tuple[str, str] | None:
+    result = read_marker(job)
+    if result and result[0] == job["scheduler_id"]:
+        return result[1], result[2]
+    return None
+
+
 def array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str]]:
+    return {
+        task: (outcome, evidence)
+        for task, (scheduler_id, outcome, evidence) in read_array_markers(
+            job, tasks
+        ).items()
+        if scheduler_id == job["scheduler_id"]
+    }
+
+
+def read_array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str, str]]:
     if not tasks:
         return {}
     # Read all absent tasks for this job in one bounded SSH call. Encode each
@@ -172,12 +197,13 @@ def array_markers(job: dict, tasks: list[str]) -> dict[str, tuple[str, str]]:
 
 def match_marker(
     job: dict, log: bytes, task: str | None = None
-) -> tuple[str, str] | None:
-    prefix = f"WALKAWAY {job['id']} {job['scheduler_id']} "
-    if task is not None:
-        prefix += f"{task} "
+) -> tuple[str, str, str] | None:
     if not log.endswith(b"\n"):
         return None
     line = log.splitlines()[-1].decode("ascii", errors="replace")
-    if re.fullmatch(prefix + "[0-9]{1,3}", line):
-        return ("succeeded" if line == prefix + "0" else "failed", line)
+    pattern = rf"WALKAWAY {re.escape(job['id'])} ([0-9]+) "
+    if task is not None:
+        pattern += re.escape(task) + " "
+    if match := re.fullmatch(pattern + r"([0-9]{1,3})", line):
+        return match[1], "succeeded" if match[2] == "0" else "failed", line
+    return None

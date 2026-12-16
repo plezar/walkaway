@@ -25,7 +25,7 @@ case "${!#}" in
     walkaway status > before-delete
     cat deletion ;;
   *qstat*) cat queue ;;
-  *tail*) cat output ;;
+  *tail*) if [ -f output ]; then cat output; fi ;;
   *bash*) /bin/bash ;;
   *) exit 1 ;;
 esac
@@ -97,6 +97,35 @@ def test_lost_submission_reply_is_reconciled(cli, recover_with_monitor):
     assert recovered["scheduler_id"] == "413"
     assert len(Path("submissions").read_text().splitlines()) == 1
     assert len(cli("status")) == 1
+
+
+def test_lost_reply_is_recovered_from_the_finished_jobs_marker(cli):
+    Path("reply").write_text("")
+    with pytest.raises(subprocess.CalledProcessError):
+        cli("submit", "job.sh")
+    [intent] = cli("status")
+    finish_job()
+    original_output = Path("output").read_bytes()
+    Path("output").write_bytes(
+        original_output.replace(intent["id"].encode(), b"unrelated")
+    )
+    [uncertain] = cli("monitor", "--once")
+    assert uncertain["state"] == "uncertain"
+    assert uncertain["wake_up"] is None
+
+    Path("output").write_bytes(original_output)
+    [recovered] = cli("monitor", "--once")
+    assert recovered["id"] == intent["id"]
+    assert recovered["scheduler_id"] == "413"
+    assert recovered["state"] == "succeeded"
+    assert recovered["wake_up"] is not None
+    assert cli("submit", "--wake-on", "failure-only", "job.sh") == recovered
+    assert len(Path("submissions").read_text().splitlines()) == 1
+
+    Path("reply").write_text("414\n")
+    new = cli("submit", "--new", "job.sh")
+    assert new["scheduler_id"] == "414"
+    assert new["id"] != intent["id"]
 
 
 @pytest.mark.parametrize(
