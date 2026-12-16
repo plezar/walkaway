@@ -23,6 +23,7 @@ case "${!#}" in
     cat > wrapper
     cat reply ;;
   *qdel*)
+    echo "${!#}" >> deletions
     walkaway status > before-delete
     cat deletion ;;
   *qstat*)
@@ -547,12 +548,16 @@ def test_cancel_whole_array_after_a_task_finishes(
     assert requested["tasks"] == partial["tasks"]
     deletion.unlink()
     assert cli("cancel", job["id"]) == requested
+    assert Path("deletions").read_text().splitlines() == [f"qdel wa{job['id']} 2>&1"]
 
+    Path(job["stdout"].replace("$TASK_ID", "2")).write_text(
+        f"WALKAWAY {job['id']} 413 2 0\n"
+    )
     [waiting] = cli("monitor", "--once")
     assert waiting["tasks"]["1"] == partial["tasks"]["1"]
     assert [task["state"] for task in waiting["tasks"].values()] == [
         "succeeded",
-        "cancelled",
+        "succeeded",
         "cancelled",
         "cancelled",
         "awaiting evidence",
