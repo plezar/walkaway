@@ -157,8 +157,9 @@ knows its job reference.
    outcome selection and `walkaway cancel WALKAWAY_ID` still apply to those
    records. Leave active legacy jobs with the monitor to avoid duplicate
    launches or Wake-ups.
-3. Keep the existing delivery backend available until pending Wake-ups are
-   delivered. Older jobs that use the dedicated server still connect to
+3. Keep the existing delivery backend available while legacy jobs can still
+   create Wake-ups and until all pending Wake-ups are delivered. Older jobs
+   that use the dedicated server still connect to
    `server.sock` in the state directory. Jobs recorded with the daemon
    backend continue to use the shared daemon.
 4. Use `walkaway run --policy EXECUTABLE -- COMMAND [ARG ...]` for new

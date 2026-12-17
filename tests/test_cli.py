@@ -244,6 +244,21 @@ def finish_job(number="413", prefix=b"", exit_code=0):
     Path("output").write_bytes(prefix + run.stdout)
 
 
+def test_legacy_uncertain_submission_is_recovered_from_queue(cli):
+    intent = legacy_sge_job(scheduler_id=None)
+    Path("queue").write_text(
+        "<job_info><job_list><JB_job_number>413</JB_job_number>"
+        f"<JB_name>wa{intent['id']}</JB_name>"
+        "<state>r</state></job_list></job_info>"
+    )
+    [recovered] = cli("monitor", "--once")
+    assert recovered["id"] == intent["id"]
+    assert recovered["scheduler_id"] == "413"
+    assert recovered["state"] == "running"
+    assert recovered["wake_up"] is None
+    assert not Path("submissions").exists()
+
+
 def test_lost_reply_is_recovered_from_the_finished_jobs_marker(cli):
     intent = legacy_sge_job(scheduler_id=None)
     finish_job()
