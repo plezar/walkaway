@@ -1,6 +1,53 @@
 # Plugin and installed-package verification
 
-Platform: macOS 26.6.2 arm64. Codex CLI 0.178.0, uv 0.13.10.
+## Codex release coverage
+
+The [Codex compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/codex-compatibility.yml)
+checks the two most recently published stable Codex releases daily on the
+default branch. It tests macOS arm64 with Python 3.12 and 3.13 against the
+Walkaway revision in each run. Stable release discovery is independent of
+Walkaway releases. Maintainers can also dispatch the workflow with a specific
+stable tag such as `rust-v0.179.0`.
+
+Each job summary records the Walkaway revision, runner platform, Python
+series, and outcomes. The job logs record the exact Python, Codex CLI, and
+running daemon versions. Open the failing job and step to see whether release
+discovery, package installation, real-daemon preflight, or the simulated
+regression suite failed. For a suspected Codex regression, dispatch the same
+workflow against the affected and preceding stable tags on the same Walkaway
+revision and compare the failing steps.
+
+| Evidence | Scope |
+| --- | --- |
+| Real Codex release check | Installs a Walkaway wheel outside the checkout, starts the published Codex package's daemon in isolated state, and passes installed CLI preflight against a real saved thread with history. Verifies a small Delegated job, confirmed exit, and saved output. A loopback model endpoint supplies a controlled error and the test controls the launchd boundary. |
+| Deterministic regression suite | Uses simulated Codex responses and controlled service dependencies. Covers pre-launch refusal with no launch, acceptance of an untested version with working capabilities, and existing lifecycle and Wake-up recovery behavior. |
+| Interactive host smoke | Uses an installed plugin, real launchd, and an originating Codex conversation. The observations below apply to the recorded releases and host. |
+
+On December 17, 2026, the installed-wheel check passed locally for all four
+combinations below with Walkaway 0.2.0 from the issue #39 source tree,
+macOS 26.5.1 arm64, and uv 0.14.0. Each daemon reported the same version
+as its published CLI.
+
+| Codex CLI and daemon | Python 3.12.16 | Python 3.13.18 |
+| --- | --- | --- |
+| 0.178.0 | Passed | Passed |
+| 0.179.0 | Passed | Passed |
+
+Reproduce the real release check on an Apple Silicon Mac with gh and uv:
+
+```sh
+tag=rust-v0.179.0
+release_dir=$(mktemp -d)
+asset=codex-package-aarch64-apple-darwin.tar.gz
+gh release download "$tag" --repo openai/codex --pattern "$asset" --dir "$release_dir"
+tar -xzf "$release_dir/$asset" -C "$release_dir"
+WALKAWAY_TEST_CODEX="$release_dir/bin/codex" uv run --locked --no-editable --python 3.12 \
+  pytest -v -s tests/test_package.py::test_installed_command_with_stable_codex
+```
+
+Set `--python 3.13` for the other workflow Python series. Use an absolute
+release binary path. Versions outside the recorded coverage are untested.
+Walkaway decides whether it can delegate using capability preflight.
 
 ## Automated wheel check
 
@@ -11,7 +58,9 @@ It checks setup failure diagnostics, successful repeated setup with an isolated
 launchd boundary (one bootstrap), empty status, local run acceptance,
 confirmed success, exit code, saved output, and the caller's working directory.
 Codex daemon preflight uses the existing CLI boundary fixture; it does not
-send real Wake-ups. The macOS launchd success path is checked below.
+send real Wake-ups. The CLI test also checks the registered monitor points
+at the wheel environment's Python. The real macOS launchd path is exercised
+in the interactive procedure below.
 
 ## Real macOS and Codex smoke procedure
 
@@ -30,7 +79,7 @@ send real Wake-ups. The macOS launchd success path is checked below.
 
 ## Observed results — December 17, 2026
 
-Installed marketplace `plezar/walkaway --ref v0.1.0` and plugin
+On macOS 26.6.2 arm64, installed marketplace `plezar/walkaway --ref v0.1.0` and plugin
 `walkaway@walkaway` with Codex CLI 0.178.0. Ran the cached plugin's setup
 script from `/tmp`. uv 0.13.10 installed Walkaway 0.1.0 from GitHub release
 commit `b72d402d65eb7fa754599e06ade399592d391d70` using Python 3.12.2.
@@ -65,19 +114,25 @@ was needed. The full suite passed: 69 tests; ty and Ruff checks passed.
 
 ## Compatibility fallback smoke procedure
 
-Use a Codex CLI release newer than the tested version listed in the installed
-Walkaway skill, with the shared daemon and originating conversation available.
+Use a Codex CLI release outside recorded host smoke coverage, with the shared
+daemon and originating conversation available.
 Run `walkaway run -- /bin/sh -c 'printf compatibility-smoke'` and confirm that
 preflight accepts it when the monitor, shared daemon, originating thread,
 Wake-up request, and recovery history checks pass. Being newer or untested
 must not trigger a CLI upgrade.
 
-To exercise fallback, use a controlled environment where the daemon is
-unavailable or the originating thread or its turn history cannot be read. Confirm the agent reports
-the diagnostic, starts the command through ordinary execution, and continues
-polling under the project's scheduler and resource rules without restarting
-the Codex session. Confirm that no Walkaway job or scheduler submission was
-created by the refused handoff. These manual observations are separate from
+To exercise fallback, keep the originating conversation and its daemon
+running. In a disposable shell invocation that inherits the conversation's
+`CODEX_THREAD_ID`, use a separate `WALKAWAY_HOME` with no configured monitor
+and attempt `walkaway run -- /bin/sh -c 'printf "fallback\n" > fallback.txt'`.
+Use an empty project directory and confirm the command reports pre-launch
+refusal, status is empty, and `fallback.txt` is absent. To isolate a Codex
+capability failure specifically, use test state with a registered monitor
+and override `CODEX_THREAD_ID` for the single invocation with a nonexistent
+thread ID. Confirm the agent reports the diagnostic, launches the command
+through ordinary execution, and polls until it can confirm exit and saved
+output. The originating session should stay open. Follow the project's
+scheduler and resource rules for any scheduler workload. These manual observations are separate from
 the deterministic CLI tests. If delivery is broken, an idle conversation
 cannot receive an immediate warning; inspect status when the conversation is
 next active.

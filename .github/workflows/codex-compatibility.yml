@@ -1,0 +1,111 @@
+name: Codex compatibility
+
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+    inputs:
+      codex_tag:
+        description: 'Stable Codex release tag to retest (blank checks the two latest)'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.discover.outputs.tags }}
+    steps:
+      - name: Discover stable Codex releases
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.codex_tag }}
+        run: |
+          set -euo pipefail
+          stable_filter='select(.draft == false and .prerelease == false and
+                                (.tag_name | test("^rust-v[0-9]+\\.[0-9]+\\.[0-9]+$")))'
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            if [[ ! "$REQUESTED_TAG" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Expected a stable Codex tag such as rust-v0.179.0"
+              exit 1
+            fi
+            tags=$(gh api "repos/openai/codex/releases/tags/$REQUESTED_TAG" |
+              jq -ce "[$stable_filter | .tag_name] | select(length == 1)")
+          else
+            tags=$(gh release list --repo openai/codex --exclude-drafts --exclude-pre-releases \
+              --limit 30 --json tagName,publishedAt |
+              jq -ce '[.[] | select(.tagName | test("^rust-v[0-9]+\\.[0-9]+\\.[0-9]+$"))] |
+                      sort_by(.publishedAt) | reverse | .[:2] | map(.tagName) | select(length == 2)')
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "Selected stable Codex tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+
+  compatibility:
+    needs: releases
+    runs-on: macos-15
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        codex: ${{ fromJSON(needs.releases.outputs.tags) }}
+        python: ['3.12', '3.13']
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Download published Codex CLI package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEX_TAG: ${{ matrix.codex }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          release_dir="$RUNNER_TEMP/codex-release"
+          mkdir -p "$release_dir"
+          asset=codex-package-aarch64-apple-darwin.tar.gz
+          gh release download "$CODEX_TAG" --repo openai/codex --pattern "$asset" --dir "$release_dir"
+          tar -xzf "$release_dir/$asset" -C "$release_dir"
+          codex="$release_dir/bin/codex"
+          test "$("$codex" --version)" = "codex-cli ${CODEX_TAG#rust-v}"
+          echo "WALKAWAY_TEST_CODEX=$codex" >> "$GITHUB_ENV"
+
+      - name: Installed wheel against real Codex daemon
+        id: release_check
+        run: |
+          uv run --locked --no-editable python --version
+          uv run --locked --no-editable pytest -v -s tests/test_package.py::test_installed_command_with_stable_codex
+
+      - name: Simulated RPC and lifecycle regressions
+        id: simulated
+        if: ${{ !cancelled() }}
+        run: |
+          env -u WALKAWAY_TEST_CODEX uv run --locked --no-editable pytest -q
+
+      - name: Record compatibility coverage
+        if: ${{ always() }}
+        env:
+          CODEX_TAG: ${{ matrix.codex }}
+          RELEASE_RESULT: ${{ steps.release_check.outcome }}
+          SIMULATED_RESULT: ${{ steps.simulated.outcome }}
+          PYTHON_SERIES: ${{ matrix.python }}
+        run: |
+          {
+            echo '### Installed Walkaway compatibility'
+            echo
+            echo "- Walkaway revision: $GITHUB_SHA"
+            echo "- Runner: macOS $(sw_vers -productVersion) $(uname -m)"
+            echo "- Python series: $PYTHON_SERIES (exact version in the job log)"
+            echo "- Published Codex $CODEX_TAG, real daemon preflight: $RELEASE_RESULT"
+            echo "- Simulated RPC and lifecycle suite: $SIMULATED_RESULT"
+            echo '- Real launchd and originating-conversation Wake-up: interactive smoke procedure'
+          } >> "$GITHUB_STEP_SUMMARY"

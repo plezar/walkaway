@@ -92,8 +92,11 @@ This is GitHub distribution. Public marketplace listing and PyPI distribution
 are outside the setup workflow.
 
 Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
-an authenticated Codex CLI supporting the shared local daemon. Tested Codex:
-0.178.0. Linux, native Windows, and other agent hosts are not supported.
+an authenticated Codex CLI supporting the shared local daemon. Linux, native
+Windows, and other agent hosts are outside the supported scope. See the
+[compatibility results](docs/verification/plugin-installation.md#codex-release-coverage)
+for tested combinations. An untested Codex version can delegate when its
+capability checks pass.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
 [Codex CLI](https://developers.openai.com/codex/cli/) if missing. If Python is
 missing, run `uv python install 3.12`. Setup prints actionable prerequisite
