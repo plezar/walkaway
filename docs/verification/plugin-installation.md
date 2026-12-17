@@ -3,8 +3,10 @@
 ## Codex release coverage
 
 The [Codex compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/codex-compatibility.yml)
-checks the two most recently published stable Codex releases daily on the
-default branch. It tests macOS arm64 with Python 3.12 and 3.13 against the
+runs daily on the default branch. It checks stable releases published since
+the previous successful scheduled run, plus the two most recently published
+stable releases. The first run uses a three-day lookback. The workflow tests
+macOS arm64 with Python 3.12 and 3.13 against the
 Walkaway revision in each run. Stable release discovery is independent of
 Walkaway releases. Maintainers can also dispatch the workflow with a specific
 stable tag such as `rust-v0.179.0`.
