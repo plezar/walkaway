@@ -59,9 +59,10 @@ import subprocess
 import sys
 from walkaway.cli import main
 run = subprocess.run
+launchctl = sys.argv[1]
 def platform_run(argv, **kwargs):
     if argv[0] == '/bin/launchctl':
-        argv = [sys.argv[1], *argv[1:]]
+        argv = [launchctl, *argv[1:]]
     return run(argv, **kwargs)
 subprocess.run = platform_run
 sys.platform = 'darwin'
