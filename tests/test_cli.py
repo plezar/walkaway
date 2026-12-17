@@ -60,7 +60,9 @@ esac
     short_home = Path(short_dir.name) / "state"
     short_home.symlink_to(tmp_path, target_is_directory=True)
     daemon_path = short_home / "daemon.sock"
-    daemon_info = json.dumps({"status": "running", "socketPath": str(daemon_path)})
+    daemon_info = json.dumps(
+        {"status": "running", "socketPath": str(daemon_path), "version": "999.0.0"}
+    )
     Path("codex").write_text(f"""#!/bin/sh
 case "$*" in
   'app-server daemon start') exit 0 ;;
@@ -108,6 +110,7 @@ main()
         monitor="running",
         thread="active",
         rpc_override=None,
+        delivery_supported=True,
         hangup=False,
     ):
         if args[0] != "run":
@@ -125,6 +128,20 @@ main()
         def respond(connection):
             for raw in connection:
                 request = json.loads(raw)
+                if request["method"] == "turn/start":
+                    code = -32602 if delivery_supported else -32601
+                    message = (
+                        "Invalid params" if delivery_supported else "Method not found"
+                    )
+                    connection.send(
+                        json.dumps(
+                            {
+                                "id": request["id"],
+                                "error": {"code": code, "message": message},
+                            }
+                        )
+                    )
+                    continue
                 match request["method"]:
                     case "initialized":
                         continue
@@ -220,6 +237,24 @@ def test_untested_codex_version_is_accepted_when_capabilities_work(cli):
         legacy.bind("server.sock")
         job = cli("run", "--", "echo", "work")
     assert job["state"] == "running"
+
+
+def test_missing_delivery_capability_refuses_before_scheduler_launch(cli, capfd):
+    with socket.socket(socket.AF_UNIX) as legacy:
+        legacy.bind("server.sock")
+        with pytest.raises(subprocess.CalledProcessError):
+            cli(
+                "run",
+                "--",
+                "ssh",
+                "bastion",
+                "qsub job.sh",
+                delivery_supported=False,
+            )
+    assert "Codex does not support Wake-up delivery" in capfd.readouterr().err
+    assert not Path("submissions").exists()
+    assert not Path("queue-checks").exists()
+    assert cli("status") == []
 
 
 def test_submit_is_retired(cli, capfd):
@@ -451,6 +486,16 @@ def idle_daemon_responder(turns, turn_id):
     def respond(connection):
         for raw in connection:
             request = json.loads(raw)
+            if request["method"] == "turn/start" and not request["params"]:
+                connection.send(
+                    json.dumps(
+                        {
+                            "id": request["id"],
+                            "error": {"code": -32602, "message": "Invalid params"},
+                        }
+                    )
+                )
+                continue
             match request["method"]:
                 case "initialized":
                     continue

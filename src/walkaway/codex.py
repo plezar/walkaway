@@ -96,6 +96,14 @@ def thread_status(call, thread_id, *, resume=False):
 
 def verify_thread(path, thread_id):
     with connect(path) as call:
+        try:
+            # Omitting required params validates method support without starting a turn.
+            call("turn/start")
+        except RPCError as error:
+            if error.args[0].get("code") != -32602:
+                raise ValueError("Codex does not support Wake-up delivery") from error
+        else:
+            raise ValueError("Codex accepted an unsafe Wake-up capability probe")
         if thread_status(call, thread_id) not in {"active", "idle"}:
             raise ValueError("The current thread is not loaded on Codex's local daemon")
 
