@@ -62,4 +62,3 @@ symlink to `/private/tmp`). Reading the originating thread through the real
 Codex daemon found exactly one user message beginning with this Wake-up ID,
 in the same turn ID recorded by Walkaway. No SSH or scheduler configuration
 was needed. The full suite passed: 69 tests; ty and Ruff checks passed.
-
