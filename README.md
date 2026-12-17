@@ -1,9 +1,81 @@
 # Walkaway
 
-Delegate work from Codex CLI and start a new turn in the originating
-conversation when the Rendezvous condition is met.
+Walkaway lets your coding agent launch work that takes a while, stop waiting,
+and automatically continue in the original Codex CLI conversation when a
+condition is met. You describe the task; your agent handles the commands.
 
-## Run locally
+## Use Walkaway through your agent
+
+Start by asking your agent:
+
+> Set up Walkaway on this Mac and verify that it can resume this Codex
+> conversation.
+
+The agent can perform the setup below and explain any session restart or
+human intervention it needs. The current setup uses Codex CLI on macOS.
+
+Then ask for the outcome you want, including what should happen after the wait:
+
+> Run the full test suite. Use Walkaway if it will take a while. When it
+> finishes, investigate any failures and fix them.
+
+> Submit this experiment to CRC. When it finishes or fails, inspect the
+> results and prepare the plots if the results are valid.
+
+> Watch for the report file. Once it is ready, summarize it.
+
+Your agent launches the work or attaches a watch to existing work, confirms
+that Walkaway accepted the handoff, finishes any independent work, and ends
+its turn. When the condition is met, Walkaway sends a **Wake-up** to the
+original conversation. The agent inspects the evidence and continues your
+task. A Wake-up does not itself prove the work succeeded.
+
+You can close the submitting terminal. Keep the Mac awake and connected for
+timely monitoring and continuation. Pending Wake-ups survive monitor and
+Codex restarts. Walkaway's core notification is the resumed conversation;
+it does not provide email or text notifications.
+
+Ask your agent for progress whenever you want. If you want to stop, specify
+whether you mean the watch, the underlying workload, or both. For new
+scheduler jobs, workload cancellation uses the scheduler. A resumed agent
+continues under its host's permissions and your instructions; a Wake-up
+does not grant additional authorization.
+
+A useful standing instruction for your agent is:
+
+> Use Walkaway for commands expected to take more than two minutes. When
+> command completion alone does not capture when to resume, use the
+> Rendezvous policy skill to write and test the condition. After a successful
+> handoff, finish independent work and end your turn. When resumed, verify
+> the result and continue toward my original goal.
+
+### Decide when the agent should resume
+
+A **Rendezvous policy** defines the condition that warrants a Wake-up.
+Without a custom policy, Walkaway wakes when the launched command finishes
+with confirmed success or failure. Your agent can instead select success-only
+or failure-only with `--wake-on`.
+
+There is no separate built-in workload-completion policy for new scheduler
+submissions. If the launched command is `qsub`, its successful exit means the
+scheduler accepted the job. To wait for the actual workload, your agent
+supplies a custom policy that checks scheduler evidence or output artifacts.
+Existing legacy SGE records retain their built-in tracking.
+
+The [Rendezvous policy skill](.agents/skills/rendezvous-policy/SKILL.md)
+teaches your agent to write and test these checks. You describe the condition
+in ordinary language; you do not need to write the policy yourself. For example:
+
+> Use the Rendezvous policy skill to watch this existing job. Resume when
+> it finishes, fails, or makes no progress for 20 minutes.
+
+The agent should include relevant failure conditions so a failed workload
+does not leave it waiting indefinitely for an output. A failure of the check
+itself is recorded as `policy_error` and retried; it does not trigger a Wake-up.
+Each watch produces one Wake-up. If more monitoring is needed afterward, the
+agent creates a fresh watch with an appropriate condition.
+
+## Setup
 
 On macOS, use Python 3.13, uv, a Codex CLI with a shared local app-server
 daemon. For SGE jobs, use an authenticated `ssh bastion` route, read the
@@ -183,20 +255,3 @@ in the original thread, where it appears as part of the turn already underway.
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.
-
-## Live acceptance run for #11
-
-On December 16, 2026 (UTC), a dedicated Codex CLI thread submitted
-`examples/demo.sh -- -pe smp 1` via the Walkaway skill. The submitting turn
-ended at 04:32:08 with scheduler ID `1991538`. At 04:32:43 the external
-monitor's status showed `running` with scheduler state `r`. After queue
-disappearance it recorded the stdout line below.
-
-```text
-WALKAWAY 4826c0777b3d4ebc892e6d36fb9c21d2 1991538 0
-```
-
-The original thread history contained exactly one corresponding input,
-`Walkaway Wake-up 62d01f69ab5d41b1a7c1c24739c895d7. CRC job 1991538 succeeded.`
-The second turn checked status and completed at 04:33:19. Its turn ID
-matched the App Server acknowledgement stored by Walkaway.
