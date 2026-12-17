@@ -96,9 +96,9 @@ watch from the saved launch result. Choose either `--policy` or `--wake-on`.
 
 ### Watch existing work
 
-Use `watch` in the originating Codex thread if an operation is already running
-or you are waiting for an artifact. For example, save this as `check-report` and
-make it executable with `chmod +x check-report`.
+Use `run --policy` in the originating Codex thread if an operation is already
+running or you are waiting for an artifact. Save this example as `check-report`
+and make it executable with `chmod +x check-report`.
 
 ```sh
 #!/bin/sh
@@ -106,11 +106,11 @@ test -s results/report.csv
 ```
 
 ```sh
-walkaway watch --policy ./check-report
+walkaway run --policy ./check-report
 ```
 
 Walkaway saves the watch and runs the policy from the directory where you
-invoked `watch`. Use the policy to identify the operation or artifact, for
+invoked `run`. Use the policy to identify the operation or artifact, for
 example by reading a saved job ID or checking a path. Both launch variables
 are unset. Status shows `watching` until the condition becomes true, then
 `condition-met` along with the Wake-up delivery state. The external operation

@@ -59,17 +59,13 @@ def verify_wake_up(home, thread):
 def run_local(home, args):
     thread = originating_thread()
     verify_wake_up(home, thread)
+    if not args.argv:
+        return local.watch(home, thread, args.policy)
     try:
         outcomes = [] if args.policy else list(WAKE_POLICIES[args.wake_on])
         return local.launch(home, thread, args.argv[1:], outcomes, args.policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
-
-
-def watch_existing(home, args):
-    thread = originating_thread()
-    verify_wake_up(home, thread)
-    return local.watch(home, thread, args.policy)
 
 
 def submit(home, args):
@@ -432,24 +428,24 @@ def main():
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
-    local_command = commands.add_parser("run")
+    local_command = commands.add_parser(
+        "run",
+        help="Launch a command or watch existing work.",
+        description="Launch a command after --, or watch existing work with --policy.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n"
+        "  walkaway run -- ./launch-work\n"
+        "  walkaway run --policy ./check-report",
+    )
     run_policy = local_command.add_mutually_exclusive_group()
     add_wake_on(run_policy)
     run_policy.add_argument(
         "--policy",
         type=Path,
         metavar="EXECUTABLE",
-        help="Check an executable Rendezvous condition once the command is launched.",
+        help="Check an executable Rendezvous condition for new or existing work.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
-    watch_command = commands.add_parser("watch")
-    watch_command.add_argument(
-        "--policy",
-        required=True,
-        type=Path,
-        metavar="EXECUTABLE",
-        help="Check an executable Rendezvous condition for existing work.",
-    )
     commands.add_parser("setup")
     commands.add_parser("status")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
@@ -465,13 +461,15 @@ def main():
     elif args.command == "submit":
         result = submit(home, args)
     elif args.command == "run":
-        if len(args.argv) < 2 or args.argv[0] != "--" or not args.argv[1]:
+        if args.argv and (
+            len(args.argv) < 2 or args.argv[0] != "--" or not args.argv[1]
+        ):
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
+        if not args.argv and args.policy is None:
+            local_command.error("specify --policy EXECUTABLE or -- COMMAND [ARG ...]")
         result = run_local(home.resolve(), args)
-    elif args.command == "watch":
-        result = watch_existing(home.resolve(), args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

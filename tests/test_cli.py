@@ -113,7 +113,7 @@ main()
         thread="active",
         hangup=False,
     ):
-        if args[0] not in {"submit", "run", "watch"}:
+        if args[0] not in {"submit", "run"}:
             return invoke(*args, now=now, continuous=continuous)
         if monitor == "missing":
             return invoke(*args, now=now, continuous=continuous)
@@ -572,7 +572,7 @@ test -f report.ready
     ):
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            submitted = cli("watch", "--policy", "./check-condition")
+            submitted = cli("run", "--policy", "./check-condition")
             [waiting] = cli("monitor", "--once")
             assert waiting["id"] == submitted["id"]
             assert waiting["state"] == "watching"
@@ -604,6 +604,45 @@ test -f report.ready
         in turn["input"][0]["text"]
     )
     assert not Path("queue-checks").exists()
+
+
+def test_run_requires_a_command_or_policy(cli):
+    result = subprocess.run(
+        ["walkaway", "run"], check=False, capture_output=True, text=True
+    )
+    assert result.returncode == 2
+    assert "specify --policy EXECUTABLE or -- COMMAND" in result.stderr
+    assert cli("status") == []
+
+
+def test_saved_watch_delivers_pending_wake_up_after_upgrade(cli):
+    # A watch saved by the retired CLI after its condition became true.
+    saved = {
+        "id": "legacy",
+        "submitted_at_ns": 1,
+        "thread": "original",
+        "policy": [],
+        "wake_up": {"id": "pending-wake", "state": "pending"},
+        "kind": "watch",
+        "state": "condition-met",
+        "codex_backend": "daemon",
+        "policy_executable": str(Path("old-check").absolute()),
+        "policy_cwd": str(Path.cwd()),
+    }
+    Path("legacy.json").write_text(json.dumps(saved))
+    turns = []
+    with unix_serve(idle_daemon_responder(turns, "saved-turn"), "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [delivered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == [delivered]
+
+    assert delivered["wake_up"] == {
+        "id": "pending-wake",
+        "state": "delivered",
+        "turn_id": "saved-turn",
+    }
+    [turn] = turns
+    assert turn["threadId"] == "original"
 
 
 def test_executable_policy_can_wake_before_local_command_exits(cli):
