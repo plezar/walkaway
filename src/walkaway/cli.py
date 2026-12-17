@@ -66,6 +66,12 @@ def run_local(home, args):
         raise SystemExit(f"Could not start local job: {error}") from error
 
 
+def watch_existing(home, args):
+    thread = originating_thread()
+    verify_wake_up(home, thread)
+    return local.watch(home, thread, args.policy)
+
+
 def submit(home, args):
     thread = originating_thread()
     script = args.script.read_text()
@@ -77,7 +83,7 @@ def submit(home, args):
         matching = [
             job
             for job in lifecycle.jobs(home)
-            if job.get("kind") != "local"
+            if job.get("kind") not in {"local", "watch"}
             and (job["thread"], job["script"], job["options"])
             == (thread, script, args.options)
         ]
@@ -160,7 +166,7 @@ def cancel(home, job_id):
     with (directory / "cancel.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = next((job for job in lifecycle.jobs(home) if job["id"] == job_id), None)
-        if job is not None and job.get("kind") == "local":
+        if job is not None and job.get("kind") in {"local", "watch"}:
             raise SystemExit("Cancellation is only supported for SGE jobs")
         if job is None or not job["scheduler_id"]:
             raise SystemExit("Specify the Walkaway ID of an accepted job")
@@ -186,7 +192,7 @@ def check(home, *, force=False):
         tracked = [
             job
             for job in lifecycle.jobs(home)
-            if job.get("kind") != "local"
+            if job.get("kind") not in {"local", "watch"}
             and job["state"] not in lifecycle.TERMINAL_OUTCOMES
             and (
                 force
@@ -221,6 +227,8 @@ def check(home, *, force=False):
         with local.policy_record_lock(home, job):
             latest = lifecycle.read_job(record)
             latest["wake_up"] = job["wake_up"]
+            if latest.get("kind") == "watch" and latest["wake_up"]:
+                latest["state"] = "condition-met"
             latest.pop("policy_error", None)
             if "policy_error" in job:
                 latest["policy_error"] = job["policy_error"]
@@ -346,6 +354,14 @@ def deliver_wake_up(home, job):
         lifecycle.begin_delivery(wake)
         lifecycle.save(home, job)
 
+    match job.get("kind"):
+        case "local":
+            label = f"Local job {job['id']}"
+        case "watch":
+            label = f"Watch {job['id']}"
+        case _:
+            label = f"CRC job {job['scheduler_id']}"
+
     try:
         path = (
             codex.daemon_socket(start=True)
@@ -355,9 +371,7 @@ def deliver_wake_up(home, job):
         turn_id = codex.deliver(
             path,
             job["thread"],
-            f"Local job {job['id']}"
-            if job.get("kind") == "local"
-            else f"CRC job {job['scheduler_id']}",
+            label,
             "met its Rendezvous condition"
             if job.get("policy_executable")
             else job["state"],
@@ -428,6 +442,14 @@ def main():
         help="Check an executable Rendezvous condition once the command is launched.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
+    watch_command = commands.add_parser("watch")
+    watch_command.add_argument(
+        "--policy",
+        required=True,
+        type=Path,
+        metavar="EXECUTABLE",
+        help="Check an executable Rendezvous condition for existing work.",
+    )
     commands.add_parser("setup")
     commands.add_parser("status")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
@@ -448,6 +470,8 @@ def main():
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
         result = run_local(home.resolve(), args)
+    elif args.command == "watch":
+        result = watch_existing(home.resolve(), args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

@@ -113,7 +113,7 @@ main()
         thread="active",
         hangup=False,
     ):
-        if args[0] not in {"submit", "run"}:
+        if args[0] not in {"submit", "run", "watch"}:
             return invoke(*args, now=now, continuous=continuous)
         if monitor == "missing":
             return invoke(*args, now=now, continuous=continuous)
@@ -549,6 +549,60 @@ test -f ready
     assert "met its Rendezvous condition" in turn["input"][0]["text"]
     assert Path("launches").read_text() == "launched\n"
     assert Path("checks").read_text().splitlines() == ["check"] * 3
+    assert not Path("queue-checks").exists()
+
+
+def test_watch_existing_operation_wakes_while_it_is_active(cli, monkeypatch):
+    policy = Path("check-condition")
+    policy.write_text("""#!/bin/sh
+[ "${WALKAWAY_LAUNCH_STDOUT+x}${WALKAWAY_LAUNCH_EXIT_CODE+x}" = "" ] || exit 2
+test -f report.ready
+""")
+    policy.chmod(0o700)
+    monkeypatch.setenv("WALKAWAY_LAUNCH_STDOUT", "/unrelated")
+    monkeypatch.setenv("WALKAWAY_LAUNCH_EXIT_CODE", "0")
+    turns = []
+    with (
+        subprocess.Popen(
+            ["/bin/sh", "-c", "read -r line && touch report.ready && read -r line"],
+            stdin=subprocess.PIPE,
+            text=True,
+        ) as external,
+        unix_serve(idle_daemon_responder(turns, "watch-turn"), "daemon.sock") as server,
+    ):
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            submitted = cli("watch", "--policy", "./check-condition")
+            [waiting] = cli("monitor", "--once")
+            assert waiting["id"] == submitted["id"]
+            assert waiting["state"] == "watching"
+            assert waiting["wake_up"] is None
+            assert "policy_error" not in waiting
+            assert turns == []
+
+            assert external.stdin is not None
+            external.stdin.write("publish report\n")
+            external.stdin.flush()
+            deadline = time.monotonic() + 5
+            while not Path("report.ready").exists():
+                assert time.monotonic() < deadline, "External operation did not publish"
+                time.sleep(0.02)
+
+            [delivered] = cli("monitor", "--once")
+            assert delivered["id"] == submitted["id"]
+            assert delivered["state"] == "condition-met"
+            assert delivered["wake_up"]["turn_id"] == "watch-turn"
+            assert external.poll() is None
+            assert cli("monitor", "--once") == [delivered]
+        finally:
+            external.terminate()
+
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    assert (
+        f"Watch {submitted['id']} met its Rendezvous condition"
+        in turn["input"][0]["text"]
+    )
     assert not Path("queue-checks").exists()
 
 

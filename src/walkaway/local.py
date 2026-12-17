@@ -24,6 +24,26 @@ def worker_lock(home: Path, job: dict) -> Path:
 POLICY_TIMEOUT = 30
 
 
+def policy_settings(executable: Path) -> dict:
+    return {
+        "policy_executable": str(executable.absolute()),
+        "policy_cwd": str(Path.cwd()),
+    }
+
+
+def watch(home: Path, thread: str, executable: Path) -> dict:
+    job = lifecycle.new_job(thread, [])
+    job.pop("stdout")
+    job.update(
+        kind="watch",
+        state="watching",
+        codex_backend="daemon",
+        **policy_settings(executable),
+    )
+    lifecycle.save(home, job)
+    return job
+
+
 def launch(
     home: Path,
     thread: str,
@@ -41,9 +61,8 @@ def launch(
     )
     if executable_policy is not None:
         job.update(
-            policy_executable=str(executable_policy.absolute()),
-            policy_cwd=str(Path.cwd()),
             stderr=str(home / f"walkaway-{job['id']}.err"),
+            **policy_settings(executable_policy),
         )
     with ExitStack() as stack:
         if executable_policy is not None:
@@ -136,7 +155,10 @@ def check_policy(job: dict) -> bool:
         return False
 
     previous_error = job.pop("policy_error", None)
-    env = {**os.environ, "WALKAWAY_LAUNCH_STDOUT": job["stdout"]}
+    env = dict(os.environ)
+    env.pop("WALKAWAY_LAUNCH_STDOUT", None)
+    if "stdout" in job:
+        env["WALKAWAY_LAUNCH_STDOUT"] = job["stdout"]
     env.pop("WALKAWAY_LAUNCH_EXIT_CODE", None)
     if "exit_code" in job:
         exit_code = job["exit_code"]
