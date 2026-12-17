@@ -140,9 +140,16 @@ knows its job reference.
 ### Upgrade existing SGE tracking
 
 1. Stop any manually started monitor with Ctrl-C in its terminal. Install the
-   new version and rerun `walkaway setup` with the same `WALKAWAY_HOME`.
-   You can use `walkaway status` before and after upgrading to check the IDs
-   and Wake-up delivery states.
+   new version and rerun `walkaway setup` with the same `WALKAWAY_HOME` and
+   `CODEX_HOME`. Restart the launchd monitor so it loads the new code. Use
+   the monitor label printed by setup.
+
+   ```sh
+   launchctl kickstart -k "gui/$(id -u)/<monitor-label>"
+   ```
+
+   Use `walkaway status` before and after upgrading to check the IDs and
+   Wake-up delivery states.
 2. Keep the previous state directory, original Codex threads, CRC SSH route,
    and remote stdout logs available. The new monitor continues reading the
    saved SGE records and looking for matching scheduler and completion
