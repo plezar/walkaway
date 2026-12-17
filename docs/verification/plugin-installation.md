@@ -21,7 +21,7 @@ revision and compare the failing steps.
 
 | Evidence | Scope |
 | --- | --- |
-| Real Codex release check | Installs a Walkaway wheel outside the checkout, starts the published Codex package's daemon in isolated state, and passes installed CLI preflight against a real saved thread with history. Verifies a small Delegated job, confirmed exit, and saved output. A loopback model endpoint supplies a controlled error and the test controls the launchd boundary. |
+| Real Codex release check | Installs a Walkaway wheel outside the checkout, starts the published Codex package's daemon in isolated state with automatic updates disabled, and passes installed CLI preflight against a real saved thread with history. Verifies a small Delegated job, confirmed exit, and saved output. A loopback model endpoint supplies a controlled error and the test controls the launchd boundary. |
 | Deterministic regression suite | Uses simulated Codex responses and controlled service dependencies. Covers pre-launch refusal with no launch, acceptance of an untested version with working capabilities, and existing lifecycle and Wake-up recovery behavior. |
 | Interactive host smoke | Uses an installed plugin, real launchd, and an originating Codex conversation. The observations below apply to the recorded releases and host. |
 

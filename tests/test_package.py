@@ -170,6 +170,12 @@ def test_installed_command_with_stable_codex(
     # Keep the real daemon's Unix socket address within the macOS length limit.
     with TemporaryDirectory(prefix="wa-", dir="/tmp") as directory:
         monkeypatch.setenv("CODEX_HOME", directory)
+        daemon_state = Path(directory) / "app-server-daemon"
+        daemon_state.mkdir()
+        # Keep the daemon pinned to the release under test, including during teardown.
+        (daemon_state / "settings.json").write_text(
+            json.dumps({"updater": {"autoUpdateEnabled": False}})
+        )
         (Path(directory) / "config.toml").write_text(f"""
 model_provider = "fixture"
 [model_providers.fixture]
