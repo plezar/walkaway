@@ -22,11 +22,44 @@ send real Wake-ups. The macOS launchd success path is checked below.
    the persistent uv tool interpreter. There should be one monitor for the
    chosen WALKAWAY_HOME.
 3. In an ordinary project directory in the originating Codex conversation,
-   run `walkaway run -- /bin/sh -c 'pwd; printf "plugin-smoke\\n"'`.
+   run `walkaway run -- /bin/sh -c 'pwd; printf "plugin-smoke\n"'`.
    Save the returned job ID and end the turn.
 4. On Wake-up, use `walkaway status` to confirm succeeded/exit 0 and read the
    saved output. Check the working directory matches the project. Confirm
    the delivered turn ID and one Wake-up ID in the originating thread.
 
-Live results will be recorded after the actual Wake-up; the automated
-fixture is not evidence of end-to-end delivery.
+## Observed results — December 17, 2026
+
+Installed marketplace `plezar/walkaway --ref v0.1.0` and plugin
+`walkaway@walkaway` with Codex CLI 0.178.0. Ran the cached plugin's setup
+script from `/tmp`. uv 0.13.10 installed Walkaway 0.1.0 from GitHub release
+commit `b72d402d65eb7fa754599e06ade399592d391d70` using Python 3.12.2.
+`command -v walkaway` returned `~/.local/bin/walkaway`.
+
+Repeated `walkaway setup` returned the same label,
+`io.walkaway.monitor.6c34aabb199f`. `launchctl print` showed one running
+monitor (runs: 1), with ProgramArguments using
+`~/.local/share/uv/tools/walkaway/bin/python -m walkaway monitor`.
+No checkout executable or source-path injection was used.
+
+Launched local job `5f67f906276247cb87eb6816de082616` from
+`/tmp/walkaway-plugin-smoke-36` in originating conversation
+`01a285ea-47d6-7a51-bae7-6cbd90384784`, then ended the turn.
+The real launchd monitor delivered Wake-up
+`f803a8efb92b452a8d042f543c09a836` and resumed that conversation in turn
+`01a285ef-542d-79e0-b665-92516cc2ffea`.
+
+After resuming, the installed `walkaway status` showed `succeeded`, exit 0,
+and `wake_up.state: delivered`. Saved stdout contained:
+
+```text
+/private/tmp/walkaway-plugin-smoke-36
+plugin-smoke
+```
+
+The resolved working directory matches the caller (`/tmp` is a macOS
+symlink to `/private/tmp`). Reading the originating thread through the real
+Codex daemon found exactly one user message beginning with this Wake-up ID,
+in the same turn ID recorded by Walkaway. No SSH or scheduler configuration
+was needed. The full suite passed: 69 tests; ty and Ruff checks passed.
+
