@@ -41,9 +41,9 @@ to retry and avoid launching work from within the policy.
 Each watch ends when it records one Wake-up. After resuming, inspect the
 evidence and follow the user's instructions. To stop monitoring, leave
 the completed watch as it is. To continue, hand off the same operation
-with a fresh `run --policy` watch and a condition for the next observation.
-For example, use a new progress threshold to avoid waking immediately on
-the previous result. Save any reference from the original launch that the
+with a fresh `run --policy` watch. Reuse the condition if it can detect a
+new observation, or choose a new condition. For example, use a new progress
+threshold to avoid waking immediately on the previous result. Save any reference from the original launch that the
 new watch needs.
 
 ## Launch through a scheduler
@@ -83,7 +83,9 @@ or read the result through your configured noninteractive access.
 ## Watch existing work
 
 Save this executable as `check-report`. The producer publishes its report
-as `results/report.csv` in the handoff directory.
+as `results/report.csv` in the handoff directory. Create `results/` before
+handing off the watch. A missing directory indicates a setup error in this
+example.
 
 ```sh
 #!/bin/sh
