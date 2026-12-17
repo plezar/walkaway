@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
@@ -55,12 +56,12 @@ def verify_wake_up(home, thread):
         ) from error
 
 
-def run_local(home, command, policy, executable_policy):
+def run_local(home, args):
     thread = originating_thread()
     verify_wake_up(home, thread)
     try:
-        outcomes = list(WAKE_POLICIES[policy]) if executable_policy is None else []
-        return local.launch(home, thread, command, outcomes, executable_policy)
+        outcomes = [] if args.policy else list(WAKE_POLICIES[args.wake_on])
+        return local.launch(home, thread, args.argv[1:], outcomes, args.policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
 
@@ -203,11 +204,23 @@ def check(home, *, force=False):
             else:
                 check_jobs(home, tracked, queue, force=force)
 
-    for job in lifecycle.jobs(home):
-        if job.get("policy_executable") and local.check_policy(job):
-            lifecycle.save(home, job)
+    jobs = lifecycle.jobs(home)
+    for job in jobs:
         if job["wake_up"] and job["wake_up"]["state"] != "delivered":
             notify(home, job)
+
+    for job in jobs:
+        if not job.get("policy_executable") or not local.check_policy(job):
+            continue
+        with local.policy_record_lock(home, job):
+            latest = lifecycle.read_job(lifecycle.job_path(home, job["id"]))
+            latest["wake_up"] = job["wake_up"]
+            latest.pop("policy_error", None)
+            if "policy_error" in job:
+                latest["policy_error"] = job["policy_error"]
+            lifecycle.save(home, latest)
+        if latest["wake_up"]:
+            notify(home, latest)
 
 
 def record_observation_error(job, error):
@@ -313,6 +326,14 @@ def check_array(job, states, cancellation, *, force):
 
 
 def notify(home, job):
+    custom = job.get("policy_executable")
+    with local.policy_record_lock(home, job) if custom else nullcontext():
+        if custom:
+            job = lifecycle.read_job(lifecycle.job_path(home, job["id"]))
+        deliver_wake_up(home, job)
+
+
+def deliver_wake_up(home, job):
     wake: lifecycle.WakeUp = job["wake_up"]
 
     def before_send():
@@ -331,7 +352,7 @@ def notify(home, job):
             f"Local job {job['id']}"
             if job.get("kind") == "local"
             else f"CRC job {job['scheduler_id']}",
-            "Rendezvous condition met"
+            "met its Rendezvous condition"
             if job.get("policy_executable")
             else job["state"],
             wake["id"],
@@ -398,7 +419,7 @@ def main():
         "--policy",
         type=Path,
         metavar="EXECUTABLE",
-        help="Check an executable Rendezvous condition after launch.",
+        help="Check an executable Rendezvous condition once the command is launched.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     commands.add_parser("setup")
@@ -420,7 +441,7 @@ def main():
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
-        result = run_local(home.resolve(), args.argv[1:], args.wake_on, args.policy)
+        result = run_local(home.resolve(), args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

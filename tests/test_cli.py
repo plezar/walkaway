@@ -405,6 +405,28 @@ time.sleep(15)
     assert not Path("queue-checks").exists()
 
 
+def idle_daemon_responder(turns, turn_id):
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    result = {"userAgent": "codex"}
+                case "thread/read":
+                    assert request["params"]["threadId"] == "original"
+                    result = {"thread": {"id": "original", "status": {"type": "idle"}}}
+                case "turn/start":
+                    turns.append(request["params"])
+                    result = {"turn": {"id": turn_id}}
+                case _:
+                    pytest.fail(f"Unexpected Codex RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    return respond
+
+
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize(
     ("policy", "wake_outcomes"),
@@ -420,23 +442,7 @@ def test_local_command_records_output_and_applies_rendezvous_policy(
 ):
     turns = []
 
-    def respond(connection):
-        for raw in connection:
-            request = json.loads(raw)
-            match request["method"]:
-                case "initialized":
-                    continue
-                case "initialize":
-                    result = {"userAgent": "codex"}
-                case "thread/read":
-                    assert request["params"]["threadId"] == "original"
-                    result = {"thread": {"id": "original", "status": {"type": "idle"}}}
-                case "turn/start":
-                    turns.append(request["params"])
-                    result = {"turn": {"id": "local-turn"}}
-                case _:
-                    pytest.fail(f"Unexpected Codex RPC: {request}")
-            connection.send(json.dumps({"id": request["id"], "result": result}))
+    respond = idle_daemon_responder(turns, "local-turn")
 
     with unix_serve(respond, "daemon.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -488,22 +494,7 @@ def test_local_command_records_output_and_applies_rendezvous_policy(
 def test_executable_rendezvous_policy_survives_monitor_restarts(cli):
     turns = []
 
-    def respond(connection):
-        for raw in connection:
-            request = json.loads(raw)
-            match request["method"]:
-                case "initialized":
-                    continue
-                case "initialize":
-                    result = {"userAgent": "codex"}
-                case "thread/read":
-                    result = {"thread": {"id": "original", "status": {"type": "idle"}}}
-                case "turn/start":
-                    turns.append(request["params"])
-                    result = {"turn": {"id": "policy-turn"}}
-                case _:
-                    pytest.fail(f"Unexpected Codex RPC: {request}")
-            connection.send(json.dumps({"id": request["id"], "result": result}))
+    respond = idle_daemon_responder(turns, "policy-turn")
 
     policy = Path("check-condition")
     policy.write_text("""#!/bin/sh
@@ -555,10 +546,53 @@ test -f ready
 
     [turn] = turns
     assert turn["threadId"] == "original"
-    assert "Rendezvous condition met" in turn["input"][0]["text"]
+    assert "met its Rendezvous condition" in turn["input"][0]["text"]
     assert Path("launches").read_text() == "launched\n"
     assert Path("checks").read_text().splitlines() == ["check"] * 3
     assert not Path("queue-checks").exists()
+
+
+def test_executable_policy_can_wake_before_local_command_exits(cli):
+    policy = Path("check-condition")
+    policy.write_text("""#!/bin/sh
+[ "${WALKAWAY_LAUNCH_EXIT_CODE+x}" != x ] || exit 2
+grep -qx ready "$WALKAWAY_LAUNCH_STDOUT"
+""")
+    policy.chmod(0o700)
+    turns = []
+    with unix_serve(
+        idle_daemon_responder(turns, "early-turn"), "daemon.sock"
+    ) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        job = cli(
+            "run",
+            "--policy",
+            str(policy),
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo ready; for i in $(seq 1 250); do test -f finish && exit 0; sleep 0.05; done; exit 1",
+        )
+        try:
+            deadline = time.monotonic() + 5
+            while not Path(job["stdout"]).read_text().strip():
+                assert time.monotonic() < deadline, "No output from the command"
+                time.sleep(0.02)
+            [active] = cli("monitor", "--once")
+            assert active["state"] == "running"
+            assert active["wake_up"]["turn_id"] == "early-turn"
+        finally:
+            Path("finish").touch()
+        deadline = time.monotonic() + 5
+        while True:
+            [done] = cli("status")
+            if done["state"] == "succeeded":
+                break
+            assert time.monotonic() < deadline, "Local command result was not recorded"
+            time.sleep(0.02)
+        assert cli("monitor", "--once") == [done]
+    assert done["wake_up"] == active["wake_up"]
+    assert len(turns) == 1
 
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])

@@ -75,15 +75,17 @@ until their worker saves a result.
 walkaway run --policy ./check-result -- ./launch-work
 ```
 
-After the launch attempt finishes, the monitor runs the policy executable
-without arguments in the directory where you invoked `run`. The policy
+The monitor can run the policy executable while the command is active.
+It runs without arguments in the directory where you invoked `run`. The policy
 inherits the monitor's environment and receives two additional variables.
 
 - `WALKAWAY_LAUNCH_STDOUT` is the absolute path to the launcher's standard
   output. The policy can read any job reference directly from that file.
   Launcher standard error is recorded separately at the job's `stderr` path.
 - `WALKAWAY_LAUNCH_EXIT_CODE` is the launcher's exit status. It is negative
-  for a signal and empty if the command could not start.
+  for a signal, empty if the command could not start, and unset until the
+  launch result is recorded. A policy that needs the final launch result can
+  exit 1 while this variable is unset.
 
 Exit 0 to trigger one Wake-up in the originating conversation, or exit 1 to
 keep watching. Other exits, invocation failures, and checks that exceed 30

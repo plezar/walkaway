@@ -1,11 +1,20 @@
 import fcntl
 import os
+import signal
 import subprocess
 import sys
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from tempfile import TemporaryFile
 
 from . import lifecycle
+
+
+@contextmanager
+def policy_record_lock(home: Path, job: dict):
+    with (home / f"{job['id']}.policy.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def worker_lock(home: Path, job: dict) -> Path:
@@ -37,6 +46,8 @@ def launch(
             stderr=str(home / f"walkaway-{job['id']}.err"),
         )
     with ExitStack() as stack:
+        if executable_policy is not None:
+            stack.enter_context(policy_record_lock(home, job))
         lock = stack.enter_context(worker_lock(home, job).open("xb"))
         output = stack.enter_context(Path(job["stdout"]).open("xb"))
         stderr = (
@@ -97,51 +108,72 @@ def execute(record: Path):
         result = subprocess.run(job["argv"], check=False)
     except (OSError, ValueError) as error:
         print(f"Could not execute local command: {error}", file=sys.stderr, flush=True)
-        job.update(exit_code=None, error=str(error))
-        lifecycle.confirm(job, "failed", "local command could not start")
+        exit_code = None
+        launch_error = str(error)
     else:
-        job["exit_code"] = result.returncode
+        exit_code = result.returncode
+        launch_error = None
+
+    custom = job.get("policy_executable")
+    with policy_record_lock(record.parent, job) if custom else nullcontext():
+        if custom:
+            job = lifecycle.read_job(record)
+        job["exit_code"] = exit_code
+        if launch_error is not None:
+            job["error"] = launch_error
         lifecycle.confirm(
             job,
-            "succeeded" if result.returncode == 0 else "failed",
-            "local process exit",
+            "succeeded" if exit_code == 0 else "failed",
+            "local command could not start"
+            if exit_code is None
+            else "local process exit",
         )
-    # The monitor only writes local records after a Wake-up has been published.
-    lifecycle.save(record.parent, job)
+        lifecycle.save(record.parent, job)
 
 
 def check_policy(job: dict) -> bool:
-    if job["wake_up"] or job["state"] not in lifecycle.TERMINAL_OUTCOMES:
+    if job["wake_up"] or job["state"] == "unresolved":
         return False
 
     previous_error = job.pop("policy_error", None)
-    exit_code = job["exit_code"]
+    env = {**os.environ, "WALKAWAY_LAUNCH_STDOUT": job["stdout"]}
+    env.pop("WALKAWAY_LAUNCH_EXIT_CODE", None)
+    if "exit_code" in job:
+        exit_code = job["exit_code"]
+        env["WALKAWAY_LAUNCH_EXIT_CODE"] = "" if exit_code is None else str(exit_code)
     try:
-        check = subprocess.run(
-            [job["policy_executable"]],
-            cwd=job["policy_cwd"],
-            env={
-                **os.environ,
-                "WALKAWAY_LAUNCH_STDOUT": job["stdout"],
-                "WALKAWAY_LAUNCH_EXIT_CODE": ""
-                if exit_code is None
-                else str(exit_code),
-            },
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=POLICY_TIMEOUT,
-            check=False,
-        )
+        with (
+            TemporaryFile() as stderr,
+            subprocess.Popen(
+                [job["policy_executable"]],
+                cwd=job["policy_cwd"],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr,
+                start_new_session=True,
+            ) as check,
+        ):
+            try:
+                status = check.wait(timeout=POLICY_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(check.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise
+            if status not in (0, 1):
+                end = stderr.seek(0, os.SEEK_END)
+                stderr.seek(max(0, end - 4096))
+                detail = stderr.read(4096).decode(errors="replace").strip()
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         job["policy_error"] = str(error)
     else:
-        if check.returncode == 0:
+        if status == 0:
             lifecycle.request_wake_up(job)
             return True
-        if check.returncode != 1:
-            detail = check.stderr[-4096:].decode(errors="replace").strip()
-            message = f"Rendezvous policy exited with status {check.returncode}"
+        if status != 1:
+            message = f"Rendezvous policy exited with status {status}"
             job["policy_error"] = f"{message}: {detail}" if detail else message
     return job.get("policy_error") != previous_error
 
