@@ -37,7 +37,7 @@ WAKE_POLICIES = {
 def originating_thread():
     thread = os.getenv("CODEX_THREAD_ID")
     if not thread:
-        raise SystemExit("Submit inside the originating Codex CLI thread")
+        raise SystemExit("Run inside the originating Codex CLI thread")
     return thread
 
 
@@ -66,78 +66,6 @@ def run_local(home, args):
         return local.launch(home, thread, args.argv[1:], outcomes, args.policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
-
-
-def submit(home, args):
-    thread = originating_thread()
-    script = args.script.read_text()
-    array_range = sge.validate(script, args.options)
-    with (home / "submit.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        verify_wake_up(home, thread)
-
-        matching = [
-            job
-            for job in lifecycle.jobs(home)
-            if lifecycle.is_sge_job(job)
-            and (job["thread"], job["script"], job["options"])
-            == (thread, script, args.options)
-        ]
-        for job in matching:
-            if not job["scheduler_id"]:
-                try:
-                    scheduler_id = sge.submission_id(job, sge.queue())
-                except (
-                    OSError,
-                    subprocess.SubprocessError,
-                    ValueError,
-                    ParseError,
-                ) as error:
-                    raise SystemExit(
-                        f"Could not reconcile submission {job['id']}: {error}"
-                    ) from error
-                observe_submission(job, scheduler_id)
-                lifecycle.save(home, job)
-                if not job["scheduler_id"]:
-                    raise SystemExit(
-                        f"Submission {job['id']} is still uncertain. See walkaway status."
-                    )
-                return job
-
-        if not args.new:
-            latest = max(
-                matching,
-                key=lambda job: job.get(
-                    "submitted_at_ns", job.get("submission_recovered", 0)
-                ),
-                default=None,
-            )
-            if latest and latest.get("submission_recovered"):
-                return latest
-
-        policy = list(WAKE_POLICIES[args.wake_on])
-        if args.wake_on_cancel:
-            policy.append("cancelled")
-        job = lifecycle.intent(thread, script, args.options, policy)
-        job["codex_backend"] = "daemon"
-        if array_range:
-            job.update(
-                array_range=array_range,
-                stdout=job["stdout"] + "." + sge.TASK_ID_PLACEHOLDER,
-            )
-        lifecycle.save(home, job)
-        try:
-            accept_submission(job, sge.submit(job))
-        except (OSError, subprocess.SubprocessError, ValueError) as error:
-            lifecycle.uncertain(job, str(error))
-            if isinstance(error, sge.ArrayRangeMismatch):
-                job["reported_array_range"] = error.reported_range
-            raise SystemExit(
-                f"Submission {job['id']} is uncertain. See walkaway status."
-            ) from error
-        finally:
-            lifecycle.save(home, job)
-        return job
 
 
 def accept_submission(job, scheduler_id, *, recovered=False):
@@ -407,27 +335,13 @@ def add_wake_on(policy_options):
         "--wake-on",
         choices=WAKE_POLICIES,
         default="success-or-failure",
-        help="Rendezvous policy (default: %(default)s). Place before the script or --.",
+        help="Rendezvous policy (default: %(default)s). Place before --.",
     )
 
 
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
-    batch = commands.add_parser("submit")
-    add_wake_on(batch)
-    batch.add_argument(
-        "--new",
-        action="store_true",
-        help="Start a new job after a recovered submission.",
-    )
-    batch.add_argument(
-        "--wake-on-cancel",
-        action="store_true",
-        help="Include confirmed cancellation in the Rendezvous policy.",
-    )
-    batch.add_argument("script", type=Path)
-    batch.add_argument("options", nargs=argparse.REMAINDER)
     local_command = commands.add_parser(
         "run",
         help="Launch a command or watch existing work.",
@@ -458,8 +372,6 @@ def main():
             result = service.install(home.resolve())
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             raise SystemExit(f"Walkaway setup failed: {error}") from error
-    elif args.command == "submit":
-        result = submit(home, args)
     elif args.command == "run":
         if args.argv and (
             len(args.argv) < 2 or args.argv[0] != "--" or not args.argv[1]

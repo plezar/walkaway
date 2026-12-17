@@ -54,16 +54,6 @@ def is_sge_job(job: dict) -> bool:
     return job.get("kind") not in {"local", "watch"}
 
 
-def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
-    return {
-        **new_job(thread, policy),
-        "script": script,
-        "options": options,
-        "state": "submitting",
-        "scheduler_id": None,
-    }
-
-
 def accept(job: dict, scheduler_id: str, *, recovered: bool = False):
     job.update(scheduler_id=scheduler_id, state="accepted")
     job.pop("error", None)

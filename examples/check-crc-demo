@@ -1,0 +1,21 @@
+#!/bin/sh
+
+if [ "${WALKAWAY_LAUNCH_EXIT_CODE+x}" != x ]; then
+    exit 1
+fi
+if [ "$WALKAWAY_LAUNCH_EXIT_CODE" != 0 ]; then
+    echo "CRC submission failed. Check the launcher stderr in walkaway status." >&2
+    exit 2
+fi
+
+job_id=$(cat "$WALKAWAY_LAUNCH_STDOUT") || exit 2
+case "$job_id" in
+    ''|*[!0-9]*) echo "Expected one numeric qsub job ID" >&2; exit 2 ;;
+esac
+
+ssh -T -oBatchMode=yes -oConnectTimeout=8 bastion     "test -s walkaway-demo-$job_id.txt"
+case $? in
+    0) exit 0 ;;
+    1) exit 1 ;;
+    *) echo "Could not check the CRC demo result" >&2; exit 2 ;;
+esac

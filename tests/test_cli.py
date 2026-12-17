@@ -25,11 +25,8 @@ def cli(tmp_path, monkeypatch):
     Path("ssh").write_text("""#!/bin/bash
 set -eu
 case "${!#}" in
-  *qsub*)
-    walkaway status > before
-    echo "${!#}" >> submissions
-    cat > wrapper
-    cat reply ;;
+  *qsub*) echo "${!#}" >> submissions; printf '413\n' ;;
+  *"test -s walkaway-demo-413.txt"*) test -s walkaway-demo-413.txt ;;
   *qdel*)
     echo "${!#}" >> deletions
     walkaway status > before-delete
@@ -47,7 +44,6 @@ case "${!#}" in
 esac
 """)
     Path("ssh").chmod(0o700)
-    Path("reply").write_text("413\n")
     Path("job.sh").write_text("printf result > artifact\nexit 0\n")
     Path("queue").write_text(
         "<job_info><queue_info><job_list><JB_job_number>413</JB_job_number><state>r</state></job_list></queue_info></job_info>"
@@ -113,7 +109,7 @@ main()
         thread="active",
         hangup=False,
     ):
-        if args[0] not in {"submit", "run"}:
+        if args[0] != "run":
             return invoke(*args, now=now, continuous=continuous)
         if monitor == "missing":
             return invoke(*args, now=now, continuous=continuous)
@@ -169,40 +165,71 @@ def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diag
     with socket.socket(socket.AF_UNIX) as legacy:
         legacy.bind("server.sock")
         with pytest.raises(subprocess.CalledProcessError):
-            cli("submit", "job.sh", monitor=monitor, thread=thread)
+            cli(
+                "run",
+                "--",
+                "ssh",
+                "bastion",
+                "qsub job.sh",
+                monitor=monitor,
+                thread=thread,
+            )
     assert diagnostic in capfd.readouterr().err
     assert not Path("submissions").exists()
     assert not Path("queue-checks").exists()
     assert cli("status") == []
 
 
-def test_failed_preflight_does_not_query_sge_for_uncertain_submission(cli, capfd):
-    Path("reply").write_text("")
+def test_submit_is_retired(cli, capfd):
     with pytest.raises(subprocess.CalledProcessError):
         cli("submit", "job.sh")
-    [uncertain] = cli("status")
-    assert uncertain["state"] == "uncertain"
-
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh", thread="notLoaded")
-    assert "`codex resume original`" in capfd.readouterr().err
-    assert not Path("queue-checks").exists()
-    assert len(Path("submissions").read_text().splitlines()) == 1
-    assert cli("status") == [uncertain]
+    assert "invalid choice: 'submit'" in capfd.readouterr().err
+    assert not Path("submissions").exists()
+    assert cli("status") == []
 
 
-def test_submit_and_observe(cli):
-    job = cli("submit", "job.sh", "--", "-pe", "smp", "1", "-l", "h_rt=60")
-    [intent] = json.loads(Path("before").read_text())
-    assert intent["thread"] == "original"
-    assert intent["state"] == "submitting"
-    assert intent["id"] == job["id"]
-    assert job["scheduler_id"] == "413"
-    assert "-pe smp 1 -l h_rt=60" in Path("submissions").read_text()
-    cli("monitor", "--once")
-    [observed] = cli("status")
-    assert observed["state"] == "running"
-    assert observed["wake_up"] is None
+def legacy_sge_job(
+    *, scheduler_id="413", array_range=None, policy=None, wake_on_cancel=False
+):
+    """Seed the on-disk record and workload of a pre-upgrade installation."""
+    from uuid import uuid4
+
+    job_id = uuid4().hex
+    outcomes = list(policy or ["succeeded", "failed"])
+    if wake_on_cancel:
+        outcomes.append("cancelled")
+    script = Path("job.sh").read_text()
+    job = {
+        "id": job_id,
+        "submitted_at_ns": time.time_ns(),
+        "thread": "original",
+        "codex_backend": "daemon",
+        "script": script,
+        "options": ["-t", array_range] if array_range else [],
+        "policy": outcomes,
+        "scheduler_id": scheduler_id,
+        "state": "accepted" if scheduler_id else "uncertain",
+        "stdout": f"walkaway-{job_id}.out",
+        "wake_up": None,
+    }
+    marker_args = '"$JOB_ID"'
+    if array_range:
+        first, _, rest = array_range.partition("-")
+        last, _, stride = (rest or first).partition(":")
+        job["array_range"] = array_range
+        job["stdout"] += ".$TASK_ID"
+        if scheduler_id:
+            job["tasks"] = {
+                str(task): {"state": "accepted"}
+                for task in range(int(first), int(last) + 1, int(stride or 1))
+            }
+        marker_args += ' "$SGE_TASK_ID"'
+    Path(f"{job_id}.json").write_text(json.dumps(job))
+    Path("wrapper").write_text(
+        f"/bin/bash -s <<'SCRIPT'\n{script}SCRIPT\n"
+        f'rc=$?\necho\necho WALKAWAY {job_id} {marker_args} "$rc"\nexit "$rc"\n'
+    )
+    return job
 
 
 def finish_job(number="413", prefix=b"", exit_code=0):
@@ -217,41 +244,8 @@ def finish_job(number="413", prefix=b"", exit_code=0):
     Path("output").write_bytes(prefix + run.stdout)
 
 
-@pytest.mark.parametrize("recover_with_monitor", [False, True])
-def test_lost_submission_reply_is_reconciled(cli, recover_with_monitor):
-    Path("reply").write_text("")
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh")
-    [intent] = cli("status")
-    assert intent["state"] == "uncertain"
-    assert intent["scheduler_id"] is None
-
-    Path("reply").write_text("414\n")
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh")
-    assert len(Path("submissions").read_text().splitlines()) == 1
-
-    Path("queue").write_text(
-        "<job_info><queue_info><job_list>"
-        "<JB_job_number>413</JB_job_number>"
-        f"<JB_name>wa{intent['id']}</JB_name>"
-        "<state>r</state></job_list></queue_info></job_info>"
-    )
-    if recover_with_monitor:
-        [observed] = cli("monitor", "--once")
-        assert observed["scheduler_id"] == "413"
-    recovered = cli("submit", "job.sh")
-    assert recovered["id"] == intent["id"]
-    assert recovered["scheduler_id"] == "413"
-    assert len(Path("submissions").read_text().splitlines()) == 1
-    assert len(cli("status")) == 1
-
-
 def test_lost_reply_is_recovered_from_the_finished_jobs_marker(cli):
-    Path("reply").write_text("")
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh")
-    [intent] = cli("status")
+    intent = legacy_sge_job(scheduler_id=None)
     finish_job()
     original_output = Path("output").read_bytes()
     Path("output").write_bytes(
@@ -267,31 +261,22 @@ def test_lost_reply_is_recovered_from_the_finished_jobs_marker(cli):
     assert recovered["scheduler_id"] == "413"
     assert recovered["state"] == "succeeded"
     assert recovered["wake_up"] is not None
-    assert cli("submit", "--wake-on", "failure-only", "job.sh") == recovered
-    assert len(Path("submissions").read_text().splitlines()) == 1
-
-    Path("reply").write_text("414\n")
-    new = cli("submit", "--new", "job.sh")
-    assert new["scheduler_id"] == "414"
-    assert new["id"] != intent["id"]
+    assert not Path("submissions").exists()
 
 
 @pytest.mark.parametrize(
-    ("policy", "persisted", "exit_code", "outcome", "wakes"),
+    ("persisted", "exit_code", "outcome", "wakes"),
     [
-        (None, ["succeeded", "failed"], 7, "failed", True),
-        ("success-only", ["succeeded"], 0, "succeeded", True),
-        ("success-only", ["succeeded"], 7, "failed", False),
-        ("failure-only", ["failed"], 0, "succeeded", False),
-        ("failure-only", ["failed"], 7, "failed", True),
+        (["succeeded", "failed"], 7, "failed", True),
+        (["succeeded"], 0, "succeeded", True),
+        (["succeeded"], 7, "failed", False),
+        (["failed"], 0, "succeeded", False),
+        (["failed"], 7, "failed", True),
     ],
 )
-def test_rendezvous_policy(cli, policy, persisted, exit_code, outcome, wakes):
+def test_legacy_sge_rendezvous_policy(cli, persisted, exit_code, outcome, wakes):
     Path("job.sh").write_text(f"exit {exit_code}\n")
-    selection = ["--wake-on", policy] if policy else []
-    submitted = cli("submit", *selection, "job.sh", "--", "-pe", "smp", "1")
-    [intent] = json.loads(Path("before").read_text())
-    assert intent["policy"] == persisted
+    submitted = legacy_sge_job(policy=persisted)
     finish_job(exit_code=exit_code)
     cli("monitor", "--once")
     [result] = cli("status")
@@ -306,7 +291,7 @@ def test_rendezvous_policy(cli, policy, persisted, exit_code, outcome, wakes):
 
 
 def test_only_matching_marker_creates_durable_wake_up(cli):
-    job = cli("submit", "job.sh")
+    job = legacy_sge_job()
     for number in ("414", "413"):
         finish_job(number)
         assert Path("artifact").read_text() == "result"
@@ -488,6 +473,46 @@ def test_local_command_records_output_and_applies_rendezvous_policy(
     else:
         assert turns == []
         assert delivered["wake_up"] is None
+    assert not Path("queue-checks").exists()
+
+
+def test_sge_run_wakes_when_remote_result_appears(cli):
+    policy = Path(__file__).resolve().parents[1] / "examples/check-crc-demo"
+    turns = []
+    with unix_serve(idle_daemon_responder(turns, "sge-turn"), "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        cli(
+            "run",
+            "--policy",
+            str(policy),
+            "--",
+            "ssh",
+            "bastion",
+            "qsub -terse -cwd -S /bin/bash -pe smp 1 -l h_rt=300 ./demo.sh",
+        )
+        deadline = time.monotonic() + 5
+        while True:
+            [launch] = cli("status")
+            if launch.get("exit_code") == 0:
+                break
+            assert time.monotonic() < deadline, "SGE launch result was not recorded"
+            time.sleep(0.02)
+
+        [waiting] = cli("monitor", "--once")
+        assert waiting["wake_up"] is None
+        assert "policy_error" not in waiting
+        assert turns == []
+
+        Path("walkaway-demo-413.txt").write_text("complete\n")
+        [delivered] = cli("monitor", "--once")
+        assert delivered["wake_up"]["turn_id"] == "sge-turn"
+        assert cli("monitor", "--once") == [delivered]
+
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    assert Path("submissions").read_text().splitlines() == [
+        "qsub -terse -cwd -S /bin/bash -pe smp 1 -l h_rt=300 ./demo.sh",
+    ]
     assert not Path("queue-checks").exists()
 
 
@@ -733,8 +758,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
 
     Path("job.sh").write_text(f"exit {exit_code}\n")
     if mode == "array":
-        Path("reply").write_text("413.1-2:1\n")
-        job = cli("submit", "job.sh", "--", "-t", "1-2")
+        job = legacy_sge_job(array_range="1-2")
         Path("queue").write_text("<job_info/>")
         for task in ("1", "2"):
             run = subprocess.run(
@@ -746,7 +770,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
             assert run.returncode == exit_code
             Path(job["stdout"].replace("$TASK_ID", task)).write_bytes(run.stdout)
     else:
-        submitted = cli("submit", "job.sh")
+        submitted = legacy_sge_job()
         with subprocess.Popen(["walkaway", "monitor"]) as monitor:
             try:
                 deadline = time.monotonic() + 5
@@ -765,8 +789,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
         [busy] = cli("monitor", "--once")
         assert not turns
         if mode == "array-log-error":
-            Path("reply").write_text("414.65\n")
-            cli("submit", "job.sh", "--", "-t", "65")
+            legacy_sge_job(array_range="65", scheduler_id="414")
             Path("fail-last-batch").touch()
         status = "idle"
         cli("monitor", "--once")
@@ -783,7 +806,7 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
 
 
 def test_legacy_wake_up_recovers_after_dedicated_server_restart(cli):
-    job = cli("submit", "job.sh")
+    job = legacy_sge_job()
     # Simulate a job persisted before backend selection existed.
     del job["codex_backend"]
     Path(f"{job['id']}.json").write_text(json.dumps(job))
@@ -868,7 +891,7 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
             pytest.fail("The local result was not saved while the monitor was down")
         assert saved["exit_code"] == 0
     else:
-        job = cli("submit", "job.sh")
+        job = legacy_sge_job()
         finish_job()
     [offline] = cli("monitor", "--once")
     wake_id = offline["wake_up"]["id"]
@@ -971,7 +994,7 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
 
 
 def test_stdout_tail_can_start_mid_character(cli):
-    cli("submit", "job.sh")
+    legacy_sge_job()
     finish_job(prefix=b"\x80")
     [job] = cli("monitor", "--once")
     assert job["state"] == "succeeded"
@@ -986,14 +1009,13 @@ def test_stdout_tail_can_start_mid_character(cli):
     ],
 )
 def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
-    Path("reply").write_text("413.2-6:2\n")
     Path("job.sh").write_text(f'if [ "$SGE_TASK_ID" = 6 ]; then exit {exit_code}; fi\n')
-    job = cli("submit", "--wake-on", policy, "job.sh", "--", "-t", "2-6:2")
-    [intent] = json.loads(Path("before").read_text())
-    assert intent["array_range"] == "2-6:2"
+    job = legacy_sge_job(
+        array_range="2-6:2",
+        policy=[{"success-only": "succeeded", "failure-only": "failed"}[policy]],
+    )
     assert list(job["tasks"]) == ["2", "4", "6"]
     assert job["scheduler_id"] == "413"
-    assert "-t 2-6:2" in Path("submissions").read_text()
     assert job["stdout"].endswith(".$TASK_ID")
 
     def queue(*rows):
@@ -1060,10 +1082,8 @@ def test_array_waits_for_every_task(cli, policy, exit_code, outcome, wakes):
 def test_cancel_whole_array_after_a_task_finishes(
     cli, last_exit, wake_on_cancel, outcome, wakes
 ):
-    Path("reply").write_text("413.1-5:1\n")
     Path("queue").write_text("<job_info/>")
-    selection = ["--wake-on-cancel"] if wake_on_cancel else []
-    job = cli("submit", *selection, "job.sh", "--", "-t", "1-5")
+    job = legacy_sge_job(array_range="1-5", wake_on_cancel=wake_on_cancel)
     first_log = Path(job["stdout"].replace("$TASK_ID", "1"))
     first_log.write_text(f"WALKAWAY {job['id']} 413 1 0\n")
     [partial] = cli("monitor", "--once")
@@ -1114,8 +1134,7 @@ def test_cancel_whole_array_after_a_task_finishes(
 
 @pytest.mark.parametrize("wake_on_cancel", [False, True])
 def test_matching_terminal_deletion_confirms_cancellation(cli, wake_on_cancel):
-    selection = ["--wake-on-cancel"] if wake_on_cancel else []
-    submitted = cli("submit", *selection, "job.sh")
+    submitted = legacy_sge_job(wake_on_cancel=wake_on_cancel)
     Path("deletion").write_text("owner has deleted job 413\n")
     result = cli("cancel", submitted["id"])
     [before] = json.loads(Path("before-delete").read_text())
@@ -1136,7 +1155,7 @@ def test_matching_terminal_deletion_confirms_cancellation(cli, wake_on_cancel):
     ["owner has registered the job 413 for deletion", "owner has deleted job 414"],
 )
 def test_unconfirmed_deletion_leaves_outcome_unresolved(cli, response):
-    submitted = cli("submit", "--wake-on-cancel", "job.sh")
+    submitted = legacy_sge_job(wake_on_cancel=True)
     Path("deletion").write_text(response + "\n")
     cli("cancel", submitted["id"])
     Path("queue").write_text(Path("queue").read_text().replace(">r<", ">dr<"))
@@ -1152,7 +1171,7 @@ def test_unconfirmed_deletion_leaves_outcome_unresolved(cli, response):
 
 
 def test_confirmed_completion_wins_cancellation_race(cli):
-    submitted = cli("submit", "--wake-on-cancel", "job.sh")
+    submitted = legacy_sge_job(wake_on_cancel=True)
     Path("deletion").write_text("owner has deleted job 413\n")
     cli("cancel", submitted["id"])
     finish_job()
@@ -1163,8 +1182,7 @@ def test_confirmed_completion_wins_cancellation_race(cli):
 
 
 def test_array_retains_completed_batches_after_ssh_failure(cli):
-    Path("reply").write_text("413.1-65:1\n")
-    job = cli("submit", "job.sh", "--", "-t", "1-65")
+    job = legacy_sge_job(array_range="1-65")
     Path("queue").write_text(
         "<job_info><job_list><JB_job_number>413</JB_job_number>"
         f"<JB_name>wa{job['id']}</JB_name><state>r</state><tasks>65</tasks>"
@@ -1195,14 +1213,11 @@ def test_array_retains_completed_batches_after_ssh_failure(cli):
 
 @pytest.mark.parametrize("legacy", [False, True])
 def test_range_mismatch_cannot_be_recovered_from_job_name(cli, legacy):
-    Path("reply").write_text("413.1-3:1\n")
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh", "--", "-t", "1-2")
-    [job] = cli("status")
-    assert job["reported_array_range"] == "1-3:1"
-    if legacy:
-        del job["reported_array_range"]
-        Path(f"{job['id']}.json").write_text(json.dumps(job))
+    job = legacy_sge_job(array_range="1-2", scheduler_id=None)
+    job["error"] = "qsub accepted an unexpected array range: 413.1-3:1"
+    if not legacy:
+        job["reported_array_range"] = "1-3:1"
+    Path(f"{job['id']}.json").write_text(json.dumps(job))
     Path("queue").write_text(
         "<job_info><job_list><JB_job_number>413</JB_job_number>"
         f"<JB_name>wa{job['id']}</JB_name>"
@@ -1211,14 +1226,11 @@ def test_range_mismatch_cannot_be_recovered_from_job_name(cli, legacy):
 
     [observed] = cli("monitor", "--once")
     assert observed == job
-    with pytest.raises(subprocess.CalledProcessError):
-        cli("submit", "job.sh", "--", "-t", "1-2")
-    assert len(Path("submissions").read_text().splitlines()) == 1
+    assert not Path("submissions").exists()
 
 
 def test_reused_job_number_does_not_hide_array_marker(cli):
-    Path("reply").write_text("413.1\n")
-    job = cli("submit", "job.sh", "--", "-t", "1")
+    job = legacy_sge_job(array_range="1")
     Path("queue").write_text(
         "<job_info><job_list><JB_job_number>413</JB_job_number>"
         "<JB_name>unrelated</JB_name><state>r</state><tasks>1</tasks>"
@@ -1233,9 +1245,8 @@ def test_reused_job_number_does_not_hide_array_marker(cli):
 
 
 def test_unreadable_array_log_does_not_hide_sibling_marker(cli):
-    Path("reply").write_text("413.1-2:1\n")
     Path("queue").write_text("<job_info/>")
-    job = cli("submit", "job.sh", "--", "-t", "1-2")
+    job = legacy_sge_job(array_range="1-2")
     tail = Path("tail")
     tail.write_text(
         '#!/bin/bash\nif [[ "${!#}" == *".out.1" ]]; then exit 1; fi\n'
@@ -1255,7 +1266,7 @@ def test_unreadable_array_log_does_not_hide_sibling_marker(cli):
 
 
 def test_ssh_outage_preserves_observation_and_recovers_same_job(cli):
-    submitted = cli("submit", "job.sh")
+    submitted = legacy_sge_job()
     [running] = cli("monitor", "--once")
     Path("offline").touch()
     cli("monitor", now=1000, continuous=True)
@@ -1287,7 +1298,7 @@ def test_ssh_outage_preserves_observation_and_recovers_same_job(cli):
     assert "crc_reachable" not in recovered
     assert recovered["state"] == "succeeded"
     assert recovered["wake_up"]["state"] == "pending"
-    assert len(Path("submissions").read_text().splitlines()) == 1
+    assert not Path("submissions").exists()
 
 
 @pytest.mark.parametrize(
@@ -1302,7 +1313,7 @@ def test_ssh_outage_preserves_observation_and_recovers_same_job(cli):
     ],
 )
 def test_reconcile_late_matching_evidence_after_grace_period(cli, log, reason):
-    job = cli("submit", "--wake-on", "failure-only", "job.sh")
+    job = legacy_sge_job(policy=["failed"])
     Path("queue").write_text("<job_info/>")
     Path("output").write_text(log.format(id=job["id"]))
     [awaiting] = cli("monitor", "--once", now=1000)

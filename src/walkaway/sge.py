@@ -12,12 +12,6 @@ TASK_ID_PLACEHOLDER = "$TASK_ID"
 ARRAY_RANGE_MISMATCH = "qsub accepted an unexpected array range: "
 
 
-class ArrayRangeMismatch(ValueError):
-    def __init__(self, job_id: str, reported_range: str):
-        self.reported_range = reported_range
-        super().__init__(f"{ARRAY_RANGE_MISMATCH}{job_id}.{reported_range}")
-
-
 def ssh(command: str, stdin: str = "") -> bytes:
     return subprocess.run(
         ["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=8", "bastion", command],
@@ -39,65 +33,8 @@ def task_ids(spec: str) -> range:
     return range(start, end + 1, stride)
 
 
-def validate(script: str, options: list[str]) -> str | None:
-    if re.search(r"(?m)^\s*#\$", script):
-        raise ValueError("Pass resource options on the command line")
-    remaining = iter(options)
-    array_range = None
-    for flag in remaining:
-        if flag not in {"-pe", "-l", "-q", "-P", "-A", "-t"}:
-            raise ValueError(f"Unsupported qsub option: {flag}")
-        for _ in range(2 if flag == "-pe" else 1):
-            value = next(remaining, "")
-            if not value or value.startswith("-"):
-                raise ValueError(f"Missing value for {flag}")
-        if flag == "-t":
-            if array_range is not None:
-                raise ValueError("Specify -t only once")
-            task_ids(value)
-            array_range = value
-    return array_range
-
-
 def job_name(job: dict) -> str:
     return "wa" + job["id"]
-
-
-def submit(job: dict) -> str:
-    command = shlex.join(
-        [
-            "qsub",
-            "-terse",
-            "-cwd",
-            "-S",
-            "/bin/bash",
-            "-N",
-            job_name(job),
-            "-o",
-            job["stdout"],
-            *job["options"],
-        ]
-    )
-    delimiter = "WALKAWAY_SCRIPT"
-    while delimiter in job["script"].splitlines():
-        delimiter += "_"
-    script = job["script"]
-    if not script.endswith("\n"):
-        script += "\n"
-    wrapper = f"#!/bin/bash\n/bin/bash -s <<'{delimiter}'\n{script}{delimiter}\n"
-    task_format = " %s" if job.get("array_range") else ""
-    task_arg = ' "$SGE_TASK_ID"' if task_format else ""
-    wrapper += f"""rc=$?
-printf '\\nWALKAWAY {job["id"]} %s{task_format} %s\\n' "$JOB_ID"{task_arg} "$rc"
-exit "$rc"
-"""
-    reply = ssh(command, wrapper).decode().strip()
-    match = re.fullmatch(r"([0-9]+)(?:\.([0-9:-]+))?", reply)
-    if not match or (match[2] and not job.get("array_range")):
-        raise ValueError(f"Unrecognized qsub response: {reply}")
-    if match[2] and task_ids(match[2]) != task_ids(job["array_range"]):
-        raise ArrayRangeMismatch(match[1], match[2])
-    return match[1]
 
 
 def cancel(job: dict) -> dict[str, str]:

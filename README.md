@@ -1,7 +1,7 @@
 # Walkaway
 
-Delegate a local command or a Notre Dame CRC SGE job from Codex CLI.
-Walkaway starts a new turn in the submitting thread on confirmed completion.
+Delegate work from Codex CLI and start a new turn in the originating
+conversation when the Rendezvous condition is met.
 
 ## Run locally
 
@@ -21,10 +21,7 @@ Setup starts or reuses Codex's local daemon and registers the Walkaway
 monitor with macOS launchd. You can rerun setup after moving the checkout or
 changing the monitor's environment. Keep the checkout and virtual environment
 at their configured paths between runs.
-Start Codex with plain `codex` and ask
-`$walkaway submit examples/demo.sh with -pe smp 1`.
-The agent reports the scheduler ID and ends the turn. Use
-`.venv/bin/walkaway status` for JSON job status. Setup prints the service
+Start Codex with plain `codex`. Use `.venv/bin/walkaway status` for JSON job status. Setup prints the service
 label and diagnostic log path, which defaults to `~/.walkaway/monitor.log`. To inspect the service, substitute the printed label:
 
 ```sh
@@ -36,12 +33,6 @@ the shared daemon hosts the originating thread. If your session uses a
 private server, exit and run the `codex resume <session-id>` command printed
 by Walkaway. A Wake-up can start in the same conversation after you close
 its terminal.
-
-Existing jobs submitted through the dedicated Walkaway server still
-deliver via `server.sock` in the Walkaway state directory. Keep that server available if any
-of those jobs still have Wake-ups pending. Stop any manually started
-monitor with Ctrl-C in its terminal before running setup. Use the same
-`WALKAWAY_HOME` so the background monitor continues watching existing jobs.
 
 ## Local commands
 
@@ -119,61 +110,56 @@ are unset. Status shows `watching` until the condition becomes true, then
 `condition-met` along with the Wake-up delivery state. The external operation
 can continue after the Wake-up.
 
-## SGE jobs
+## Launch an SGE job
 
-Inside the originating Codex thread, the command is
-`walkaway submit SCRIPT -- -pe smp 1 -l h_rt=300`. Supported flags are
-`-pe`, `-l`, `-q`, `-P`, `-A` and `-t`. Supply a local Bash script without embedded
-SGE directives. It runs via Bash in the remote SSH working directory.
-Use absolute CRC paths for dependencies. Wait for required outputs and
-return zero only when they are ready. The wrapper prints a final line with
-the submission ID, scheduler ID and exit code to the recorded stdout file.
-The demo leaves a small result file and scheduler logs there.
+Use your site's scheduler command as the launcher and an executable policy
+to check the workload. For example, from the originating Codex thread on a
+Mac with noninteractive access to Notre Dame CRC, run this from the checkout.
 
-For an array, pass a task range such as `walkaway submit SCRIPT -- -t 2-10:2`.
-Use `SGE_TASK_ID` in the script to select task inputs and keep outputs distinct.
-Status reports each task by ID in `tasks`. Each task writes a separate stdout
-log and its completion marker includes the task ID. The Rendezvous policy is
-evaluated after every expected task has a confirmed outcome. A failure takes
-precedence over cancellation, and cancellation takes precedence over success.
+```sh
+walkaway run --policy ./examples/check-crc-demo -- \
+  ssh -T -oBatchMode=yes bastion \
+  'qsub -terse -cwd -S /bin/bash -pe smp 1 -l h_rt=300 ./demo.sh'
+```
 
-By default, confirmed success and failure both trigger a Wake-up. To select
-one outcome, set the Rendezvous policy before the script path, for example
-`walkaway submit --wake-on failure-only SCRIPT -- -pe smp 1`.
-Use `--wake-on success-only` for success. Status records the policy and the
-confirmed result even when the outcome is excluded from Wake-ups.
+Place `examples/demo.sh` at `./demo.sh` in your remote SSH working directory
+before running the example. The policy reads the numeric job ID
+from launcher stdout and checks for `walkaway-demo-<job-id>.txt` in the same
+remote working directory. For your own jobs, adapt the policy to check
+scheduler accounting or validate an artifact, and put scheduler flags and the
+remote script path in the launch command. Use the scheduler directly for
+cancellation of new jobs.
 
-Use `walkaway cancel WALKAWAY_ID` to request deletion of a tracked single job
-or a whole tracked array.
-Use the job's `id` from `walkaway status`. Status records the request and
-scheduler reply separately from the job outcome. A running job can remain
-`awaiting evidence` after CRC registers it for deletion and it leaves the
-queue. Array tasks retain confirmed outcomes and need matching task evidence
-before the array can resolve. To receive a Wake-up for confirmed cancellation, add
-`--wake-on-cancel` before the script when submitting.
+`walkaway status` shows the launch attempt and the saved stdout and stderr
+paths. A successful `qsub` means SGE accepted the job. The policy determines
+when the workload warrants a Wake-up. If acceptance is unclear, check the
+scheduler before trying another launch. To follow up on a job you found,
+use `walkaway run --policy ./check-existing-job` with a policy that already
+knows its job reference.
 
-The monitor takes a nonblocking exclusive lock and checks every 30 seconds.
-It runs one user-filtered queue query per cycle and reads the last 4 KiB
-of stdout for absent jobs and array tasks. Each SSH invocation times out after 25 seconds.
-When SSH fails, status reports `crc_reachable: false` and keeps the last
-confirmed observation. Retries back off from one minute to five minutes.
-After a job leaves the queue, Walkaway allows two minutes for its completion
-marker to appear. Missing, mismatched, or conflicting evidence then produces
-an `unresolved` status with a reason. The monitor rechecks unresolved evidence
-every five minutes. A confirmed outcome selected by the Rendezvous policy
-creates one durable Wake-up. Delivery waits for an idle thread.
+### Upgrade existing SGE tracking
+
+1. Stop any manually started monitor with Ctrl-C in its terminal. Install the
+   new version and rerun `walkaway setup` with the same `WALKAWAY_HOME`.
+   You can use `walkaway status` before and after upgrading to check the IDs
+   and Wake-up delivery states.
+2. Keep the previous state directory, original Codex threads, CRC SSH route,
+   and remote stdout logs available. The new monitor continues reading the
+   saved SGE records and looking for matching scheduler and completion
+   evidence, including for arrays and uncertain submissions. Existing
+   outcome selection and `walkaway cancel WALKAWAY_ID` still apply to those
+   records. Leave active legacy jobs with the monitor to avoid duplicate
+   launches or Wake-ups.
+3. Keep the existing delivery backend available until pending Wake-ups are
+   delivered. Older jobs that use the dedicated server still connect to
+   `server.sock` in the state directory. Jobs recorded with the daemon
+   backend continue to use the shared daemon.
+4. Use `walkaway run --policy EXECUTABLE -- COMMAND [ARG ...]` for new
+   submissions. Move the resource flags into your scheduler command and
+   encode the desired Wake-up condition in the executable policy.
+
+Keep the state directory private because it contains scripts and thread IDs.
 Use `walkaway monitor --once` to check immediately while the monitor is stopped.
-
-Keep the state directory private. It stores scripts and thread IDs. Set
-`WALKAWAY_HOME` consistently during setup and use to change it. Restart the monitor with the same directory to resume.
-After a lost scheduler reply, status shows uncertain acceptance. The monitor
-and a repeated submit from the same thread with the same script contents
-and scheduler options look for the recorded job name in the user's SGE
-queue or a matching completion marker in the recorded stdout log. A retry
-returns the original job once identified and keeps its original Rendezvous
-policy. To intentionally submit another identical job after recovery, use
-`walkaway submit --new SCRIPT ...`. If neither source identifies the job,
-acceptance stays uncertain and resubmission is blocked.
 
 Pending Wake-ups survive monitor and Codex restarts. Walkaway reopens the
 original thread if needed and waits for it to go idle. A rejected turn start
