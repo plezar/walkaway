@@ -97,3 +97,26 @@ The output file was absent and `walkaway status` was empty. The agent launched
 the same local command directly, polled until it exited 0, and verified that
 it wrote exactly one line and left Walkaway status empty. The originating
 session stayed open. This smoke used a local command and no scheduler.
+
+## Runtime upgrade verification
+
+Run `uv run --no-editable pytest tests/test_upgrade.py -q`. The tests drive
+the deployment setup command with a simulated older CLI and a controlled
+launchd boundary. uv installs the built wheel into a persistent tool
+environment outside the checkout. The tests cover release mismatch,
+deferral for active or unresolved jobs, existing watches and pending or
+uncertain Wake-ups, compatible reuse, monitor activation, and restoration
+of the earlier CLI and monitor after activation failure. The updated
+installation reads saved jobs and stdout, runs a saved Rendezvous policy,
+and delivers one Wake-up through the controlled Codex service.
+
+After publishing a release matching the plugin's runtime declaration, use an
+isolated WALKAWAY_HOME on macOS to exercise the GitHub install target and
+real launchd. Install the preceding release, capture the public command and
+monitor interpreter, then create a watch that is waiting for a file. Run the
+new plugin's setup script and confirm `deferred` includes the watch ID and
+the public command and monitor interpreter are intact. Create the file and
+confirm the Wake-up is delivered. Rerun setup and confirm the CLI version,
+one launchd service pointing at its persistent interpreter, and saved
+job IDs and evidence. Run the originating-thread smoke procedure above with
+the updated installation.

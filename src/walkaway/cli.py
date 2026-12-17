@@ -7,12 +7,13 @@ import sys
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from websockets.exceptions import WebSocketException
 
-from . import codex, lifecycle, local, service, sge
+from . import codex, deployment, lifecycle, local, service, sge
 
 CHECK_INTERVAL = 30
 CODEX_ERRORS = (
@@ -336,6 +337,9 @@ def add_wake_on(policy_options):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--version", action="version", version=f"walkaway {version('walkaway')}"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     local_command = commands.add_parser(
         "run",
@@ -355,7 +359,14 @@ def main():
         help="Use an executable Rendezvous policy for new or existing work.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
-    commands.add_parser("setup")
+    setup = commands.add_parser("setup")
+    setup.add_argument("--deployment", type=Path, help="Plugin release declaration")
+    setup.add_argument("--bin-dir", type=Path, help="Public uv tool bin directory")
+    setup.add_argument(
+        "--repair",
+        action="store_true",
+        help="Align to the pinned release for compatibility repair",
+    )
     commands.add_parser("status")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
     commands.add_parser("monitor").add_argument("--once", action="store_true")
@@ -364,9 +375,21 @@ def main():
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "setup":
         try:
-            result = service.install(home.resolve())
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            raise SystemExit(f"Walkaway setup failed: {error}") from error
+            if args.deployment is not None:
+                if args.bin_dir is None:
+                    setup.error("--deployment requires --bin-dir")
+                result = deployment.deploy(
+                    home.resolve(), args.deployment, args.bin_dir, repair=args.repair
+                )
+            else:
+                if args.bin_dir is not None or args.repair:
+                    setup.error("--bin-dir and --repair require --deployment")
+                result = service.install(home.resolve())
+        except CODEX_ERRORS as error:
+            raise SystemExit(
+                f"Walkaway setup failed: {error}\n"
+                "Check the plugin release, uv installation, and monitor.log before retrying."
+            ) from error
     elif args.command == "run":
         if args.argv and (
             len(args.argv) < 2 or args.argv[0] != "--" or not args.argv[1]
@@ -381,7 +404,8 @@ def main():
                 )
             if not args.policy.is_file() or not os.access(args.policy, os.X_OK):
                 local_command.error("--policy must point to an executable file")
-        result = run_local(home.resolve(), args)
+        with service.setup_lock(home):
+            result = run_local(home.resolve(), args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

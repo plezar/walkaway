@@ -9,14 +9,28 @@ Supported host: macOS, Python 3.12+, uv, and authenticated Codex CLI with
 shared local app-server daemon support (tested with Codex 0.178.0).
 When asked to set up Walkaway, run `sh ../../../scripts/setup.sh`, resolving
 that path relative to this SKILL.md, not the user's project directory.
-The script installs the pinned GitHub release v0.1.0 in a persistent uv
-tool environment, adds the tool bin directory to shell startup configuration,
-and registers the background monitor. Apply the printed PATH export in the
-current agent shell; verify `command -v walkaway` and `walkaway status`.
-Report missing prerequisites with the script's installation instructions.
-Rerun `walkaway setup` to repair the monitor registration or its environment.
-Do not replace an installed runtime while jobs or Wake-ups remain outstanding;
-inspect `walkaway status` first. Do not upgrade Codex automatically.
+The script reads the plugin's [runtime declaration](../../../.codex-plugin/runtime.json)
+for compatible CLI releases and a pinned GitHub installation target. Apply the
+printed PATH export in the current agent shell and verify `command -v walkaway`,
+`walkaway --version`, and `walkaway status`.
+
+Use the same setup script after updating the plugin or to repair monitor
+registration and refresh its environment. Upgrade only for a plugin/CLI mismatch,
+or run the script with `--repair` if a compatibility diagnosis calls for the
+pinned CLI release. A newer Codex version or an available CLI release alone
+does not trigger an upgrade. Leave Codex upgrades to the user.
+
+If setup returns `deferred`, report the listed outstanding job IDs and follow
+the returned guidance. Reuse a compatible CLI when normal preflight passes.
+Otherwise run new work directly and poll it under the project's resource
+rules. Reconcile any uncertain handoff before starting that work. Retry
+setup once existing jobs, watches, and pending or uncertain Wake-ups clear.
+For migration from v0.1.0, coordinate with other agents using the same
+WALKAWAY_HOME so they pause new handoffs during setup.
+
+If setup fails, report the diagnostic. Check the pinned release, uv, launchd,
+and the state directory's `monitor.log` as indicated. Keep the state directory,
+old tool environment, and saved results available for recovery.
 
 ## Delegate work
 

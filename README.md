@@ -80,16 +80,16 @@ agent creates a fresh watch with an appropriate condition.
 Install the plugin from this GitHub repository in Codex CLI:
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.1.0
+codex plugin marketplace add plezar/walkaway --ref v0.2.0
 codex plugin add walkaway@walkaway
 ```
 
 Then ask: **“Use the Walkaway skill to set up Walkaway on this Mac.”**
-The plugin bundles both Walkaway and Rendezvous policy skills. The agent runs
-its setup script, which installs the specific compatible GitHub release
-`v0.1.0` with `uv tool install` into a persistent environment. No maintained
-checkout or source-path injection is needed. This is GitHub distribution;
-there is no PyPI publication or public marketplace listing.
+The plugin bundles both Walkaway and Rendezvous policy skills. Its setup
+script reads the [runtime declaration](.codex-plugin/runtime.json) and installs
+the pinned GitHub release into a persistent uv tool environment when needed.
+This is GitHub distribution. Public marketplace listing and PyPI distribution
+are outside the setup workflow.
 
 Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
 an authenticated Codex CLI supporting the shared local daemon. Tested Codex:
@@ -99,13 +99,19 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
 missing, run `uv python install 3.12`. Setup prints actionable prerequisite
 errors. Local jobs require no SSH or scheduler setup.
 
-Setup updates shell startup configuration for the tool bin directory and
-prints the PATH export needed by the current agent shell. It starts or reuses
-Codex's daemon and registers a single macOS launchd monitor against the
-installed interpreter. Run `walkaway setup` again to repair registration or
-refresh the environment. Keep the uv tool environment in place. Inspect
-`walkaway status` before replacing a runtime; defer replacement while jobs
-or Wake-ups remain outstanding.
+Setup prints the PATH export for the current agent shell. It starts or reuses
+Codex's daemon and registers one launchd monitor per WALKAWAY_HOME against the
+persistent interpreter. Setup stages an eligible replacement alongside the
+older installation, starts the monitor on the new interpreter, and then
+switches the public `walkaway` command. Keep the tool environments and
+WALKAWAY_HOME available for existing jobs and recovery.
+
+Rerun the installed plugin's `scripts/setup.sh` after updating the plugin or
+to repair monitor registration. Pass `--repair` when a compatibility diagnosis
+calls for the pinned CLI release. A new Codex version or an available CLI
+release alone does not trigger an upgrade. If setup reports `deferred`, wait
+for the listed jobs, watches, and Wake-ups to clear. Follow the returned
+guidance for new work. See the [Walkaway skill](.agents/skills/walkaway/SKILL.md).
 
 Use plain `walkaway status` for JSON job status. Setup prints the service
 label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
@@ -233,17 +239,11 @@ knows its job reference.
 
 ### Upgrade existing SGE tracking
 
-1. Stop any manually started monitor with Ctrl-C in its terminal. Install the
-   new version and rerun `walkaway setup` with the same `WALKAWAY_HOME` and
-   `CODEX_HOME`. Restart the launchd monitor so it loads the new code. Use
-   the monitor label printed by setup.
-
-   ```sh
-   launchctl kickstart -k "gui/$(id -u)/<monitor-label>"
-   ```
-
-   Use `walkaway status` before and after upgrading to check the IDs and
-   Wake-up delivery states.
+1. Run the installed plugin's setup script with the same `WALKAWAY_HOME`
+   and `CODEX_HOME`. Follow its deferral guidance while jobs or Wake-ups
+   remain outstanding. If setup reports an unregistered monitor and the
+   state is idle, stop that monitor in its terminal and rerun setup.
+   Use `walkaway status` before and after setup to check IDs and delivery states.
 2. Keep the previous state directory, original Codex threads, CRC SSH route,
    and remote stdout logs available. The new monitor continues reading the
    saved SGE records and looking for matching scheduler and completion

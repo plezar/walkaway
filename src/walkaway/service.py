@@ -4,9 +4,11 @@ import os
 import plistlib
 import subprocess
 import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
-from . import codex
+from . import codex, lifecycle
 
 
 def codex_home():
@@ -28,15 +30,56 @@ def monitor_running(home):
         return False
 
 
-def install(home):
-    if sys.platform != "darwin":
-        raise ValueError("Walkaway setup requires macOS")
+@contextmanager
+def setup_lock(home):
     with (home / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return _install(home)
+        yield
 
 
-def _install(home):
+class OutstandingWork(ValueError):
+    def __init__(self, job_ids: list[str]):
+        self.job_ids = job_ids
+        super().__init__(
+            f"Monitor replacement deferred for outstanding work: {', '.join(job_ids)}"
+        )
+
+
+def outstanding_work(home):
+    outstanding = []
+    for job in lifecycle.jobs(home):
+        wake = job.get("wake_up")
+        if (
+            (
+                job["state"] not in lifecycle.TERMINAL_OUTCOMES
+                and not (job["state"] == "condition-met" and wake)
+            )
+            or (wake and wake["state"] != "delivered")
+            or (job.get("policy_executable") and not wake)
+        ):
+            outstanding.append(job["id"])
+    return outstanding
+
+
+def wait_for_monitor(home, *, running):
+    deadline = time.monotonic() + 5
+    while monitor_running(home) != running:
+        if time.monotonic() >= deadline:
+            action = "start" if running else "stop"
+            raise ValueError(
+                f"Monitor did not {action}; inspect {home / 'monitor.log'}"
+            )
+        time.sleep(0.05)
+
+
+def install(home):
+    with setup_lock(home):
+        return align(home, sys.executable)
+
+
+def align(home, python, *, publish=None, wait=False):
+    if sys.platform != "darwin":
+        raise ValueError("Walkaway setup requires macOS")
     label, path = launch_agent(home)
     domain = f"gui/{os.getuid()}"
     launchctl = "/bin/launchctl"
@@ -50,8 +93,6 @@ def _install(home):
     if not loaded and monitor_running(home):
         raise ValueError("Stop the existing Walkaway monitor before running setup")
 
-    codex.daemon_socket(start=True)
-
     environment = {
         "PATH": os.getenv("PATH", os.defpath),
         "CODEX_HOME": codex_home(),
@@ -59,7 +100,7 @@ def _install(home):
     }
     agent = {
         "Label": label,
-        "ProgramArguments": [sys.executable, "-m", "walkaway", "monitor"],
+        "ProgramArguments": [str(python), "-I", "-m", "walkaway", "monitor"],
         "EnvironmentVariables": environment,
         "KeepAlive": True,
         "StandardOutPath": str(home / "monitor.log"),
@@ -69,28 +110,56 @@ def _install(home):
     data = plistlib.dumps(agent)
     previous = path.read_bytes() if path.exists() else None
     bootstrap = [launchctl, "bootstrap", domain, str(path)]
-    if previous != data:
+    if loaded and previous == data:
+        if wait and not monitor_running(home):
+            codex.daemon_socket(start=True)
+            subprocess.run([launchctl, "kickstart", target], check=True, timeout=15)
+            wait_for_monitor(home, running=True)
+        if publish is not None:
+            publish()
+    else:
+        if loaded and previous is None:
+            raise ValueError(
+                f"Restore the missing launchd configuration at {path} before setup"
+            )
+        codex.daemon_socket(start=True)
+        replacing = previous != data and (previous is not None or publish is not None)
+        if replacing and (outstanding := outstanding_work(home)):
+            raise OutstandingWork(outstanding)
         temporary = path.with_suffix(".tmp")
         temporary.write_bytes(data)
+        stopped = False
+        attempted_start = False
         try:
             if loaded:
                 subprocess.run([launchctl, "bootout", target], check=True, timeout=15)
-            try:
-                temporary.replace(path)
-                subprocess.run(bootstrap, check=True, timeout=15)
-            except (OSError, subprocess.SubprocessError):
+                stopped = True
+                if wait:
+                    wait_for_monitor(home, running=False)
+                if outstanding := outstanding_work(home):
+                    raise OutstandingWork(outstanding)
+            temporary.replace(path)
+            attempted_start = True
+            subprocess.run(bootstrap, check=True, timeout=15)
+            if wait:
+                wait_for_monitor(home, running=True)
+            if publish is not None:
+                publish()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            if attempted_start:
+                subprocess.run([launchctl, "bootout", target], check=False, timeout=15)
                 if previous is not None:
                     temporary.write_bytes(previous)
                     temporary.replace(path)
                 else:
                     path.unlink(missing_ok=True)
-                if loaded:
-                    subprocess.run(bootstrap, check=True, timeout=15)
-                raise
+            if stopped:
+                subprocess.run(bootstrap, check=True, timeout=15)
+                if wait:
+                    wait_for_monitor(home, running=True)
+            raise
         finally:
             temporary.unlink(missing_ok=True)
-    elif not loaded:
-        subprocess.run(bootstrap, check=True, timeout=15)
     return {"monitor": label, "log": agent["StandardErrorPath"]}
 
 
@@ -101,8 +170,16 @@ def require_monitor(home):
             "Run walkaway setup to enable Wake-ups from regular Codex sessions"
         )
     with path.open("rb") as config:
-        installed_home = plistlib.load(config)["EnvironmentVariables"]["CODEX_HOME"]
-    if installed_home != codex_home():
+        agent = plistlib.load(config)
+    arguments = agent.get("ProgramArguments")
+    if (
+        arguments
+        and Path(arguments[0]).parent.resolve() != Path(sys.executable).parent.resolve()
+    ):
+        raise ValueError(
+            "The monitor uses a different Walkaway environment. Run the plugin setup script"
+        )
+    if agent["EnvironmentVariables"]["CODEX_HOME"] != codex_home():
         raise ValueError("Run walkaway setup with the current CODEX_HOME")
     if not monitor_running(home):
         raise ValueError(
