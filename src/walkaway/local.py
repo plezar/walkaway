@@ -32,8 +32,7 @@ def policy_settings(executable: Path) -> dict:
 
 
 def watch(home: Path, thread: str, executable: Path) -> dict:
-    job = lifecycle.new_job(thread, [])
-    job.pop("stdout")
+    job = lifecycle.new_record(thread, [])
     job.update(
         kind="watch",
         state="watching",

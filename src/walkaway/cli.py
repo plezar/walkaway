@@ -83,7 +83,7 @@ def submit(home, args):
         matching = [
             job
             for job in lifecycle.jobs(home)
-            if job.get("kind") not in {"local", "watch"}
+            if lifecycle.is_sge_job(job)
             and (job["thread"], job["script"], job["options"])
             == (thread, script, args.options)
         ]
@@ -166,7 +166,7 @@ def cancel(home, job_id):
     with (directory / "cancel.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         job = next((job for job in lifecycle.jobs(home) if job["id"] == job_id), None)
-        if job is not None and job.get("kind") in {"local", "watch"}:
+        if job is not None and not lifecycle.is_sge_job(job):
             raise SystemExit("Cancellation is only supported for SGE jobs")
         if job is None or not job["scheduler_id"]:
             raise SystemExit("Specify the Walkaway ID of an accepted job")
@@ -192,7 +192,7 @@ def check(home, *, force=False):
         tracked = [
             job
             for job in lifecycle.jobs(home)
-            if job.get("kind") not in {"local", "watch"}
+            if lifecycle.is_sge_job(job)
             and job["state"] not in lifecycle.TERMINAL_OUTCOMES
             and (
                 force

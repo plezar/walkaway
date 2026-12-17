@@ -33,16 +33,25 @@ def reject_delivery(wake: WakeUp, error: str):
     wake.update(state="pending", error=error)
 
 
-def new_job(thread: str, policy: list[str]) -> dict:
-    key = uuid4().hex
+def new_record(thread: str, policy: list[str]) -> dict:
     return {
-        "id": key,
+        "id": uuid4().hex,
         "submitted_at_ns": time.time_ns(),
         "thread": thread,
-        "stdout": f"walkaway-{key}.out",
         "policy": policy,
         "wake_up": None,
     }
+
+
+def new_job(thread: str, policy: list[str]) -> dict:
+    job = new_record(thread, policy)
+    job["stdout"] = f"walkaway-{job['id']}.out"
+    return job
+
+
+def is_sge_job(job: dict) -> bool:
+    # Older SGE records have no kind field.
+    return job.get("kind") not in {"local", "watch"}
 
 
 def intent(thread: str, script: str, options: list[str], policy: list[str]) -> dict:
