@@ -62,3 +62,21 @@ symlink to `/private/tmp`). Reading the originating thread through the real
 Codex daemon found exactly one user message beginning with this Wake-up ID,
 in the same turn ID recorded by Walkaway. No SSH or scheduler configuration
 was needed. The full suite passed: 69 tests; ty and Ruff checks passed.
+
+## Compatibility fallback smoke procedure
+
+Use a Codex CLI release newer than the tested version listed in the installed
+Walkaway skill, with the shared daemon and originating conversation available.
+Run `walkaway run -- /bin/sh -c 'printf compatibility-smoke'` and confirm that
+preflight accepts it when the daemon and thread checks work. Being newer or
+untested must not trigger a CLI upgrade.
+
+To exercise fallback, use a controlled environment where the daemon is
+unavailable or the originating thread cannot be read. Confirm the agent reports
+the diagnostic, starts the command through ordinary execution, and continues
+polling under the project's scheduler and resource rules without restarting
+the Codex session. Confirm that no Walkaway job or scheduler submission was
+created by the refused handoff. These manual observations are separate from
+the deterministic CLI tests. If delivery is broken, an idle conversation
+cannot receive an immediate warning; inspect status when the conversation is
+next active.

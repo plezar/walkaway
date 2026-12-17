@@ -64,13 +64,33 @@ def daemon_socket(*, start=False):
 
 
 def thread_status(call, thread_id, *, resume=False):
-    thread = call("thread/read", threadId=thread_id)["thread"]
+    result = call("thread/read", threadId=thread_id)
+    if not isinstance(result, dict) or not isinstance(result.get("thread"), dict):
+        raise TypeError("Codex returned an invalid thread response")
+    thread = result["thread"]
+    if not isinstance(thread.get("id"), str):
+        raise TypeError("Codex returned an invalid thread ID")
     if thread["id"] != thread_id:
         raise ValueError("Codex returned a different thread")
+    status = thread.get("status")
+    if not isinstance(status, dict) or status.get("type") not in {
+        "active",
+        "idle",
+        "notLoaded",
+    }:
+        raise ValueError("Codex returned an invalid thread status")
     if resume and thread["status"]["type"] == "notLoaded":
-        thread = call("thread/resume", threadId=thread_id, excludeTurns=True)["thread"]
+        result = call("thread/resume", threadId=thread_id, excludeTurns=True)
+        if not isinstance(result, dict) or not isinstance(result.get("thread"), dict):
+            raise ValueError("Codex returned an invalid resumed thread response")
+        thread = result["thread"]
+        if not isinstance(thread.get("id"), str):
+            raise ValueError("Codex returned an invalid resumed thread ID")
         if thread["id"] != thread_id:
             raise ValueError("Codex resumed a different thread")
+        status = thread.get("status")
+        if not isinstance(status, dict) or status.get("type") not in {"active", "idle"}:
+            raise ValueError("Codex returned an invalid resumed thread status")
     return thread["status"]["type"]
 
 

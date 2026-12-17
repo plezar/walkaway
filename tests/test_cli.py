@@ -107,6 +107,7 @@ main()
         continuous=False,
         monitor="running",
         thread="active",
+        rpc_override=None,
         hangup=False,
     ):
         if args[0] != "run":
@@ -128,7 +129,7 @@ main()
                     case "initialized":
                         continue
                     case "initialize":
-                        result = {"userAgent": "codex"}
+                        result = {"userAgent": "codex/999.0.0"}
                     case "thread/read":
                         assert request["params"]["threadId"] == "original"
                         result = {
@@ -136,6 +137,8 @@ main()
                         }
                     case _:
                         pytest.fail(f"Unexpected preflight RPC: {request}")
+                if rpc_override:
+                    result = rpc_override(request, result)
                 connection.send(json.dumps({"id": request["id"], "result": result}))
 
         with Path("monitor.lock").open("a") as lock:
@@ -178,6 +181,45 @@ def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diag
     assert not Path("submissions").exists()
     assert not Path("queue-checks").exists()
     assert cli("status") == []
+
+
+@pytest.mark.parametrize(
+    ("override", "diagnostic"),
+    [
+        (
+            lambda request, result: (
+                None if request["method"] == "thread/read" else result
+            ),
+            "Codex returned an invalid thread response",
+        ),
+        (
+            lambda request, result: (
+                {"thread": {"id": "other", "status": {"type": "active"}}}
+                if request["method"] == "thread/read"
+                else result
+            ),
+            "Codex returned a different thread",
+        ),
+    ],
+)
+def test_malformed_preflight_refuses_before_scheduler_launch(
+    cli, capfd, override, diagnostic
+):
+    with socket.socket(socket.AF_UNIX) as legacy:
+        legacy.bind("server.sock")
+        with pytest.raises(subprocess.CalledProcessError):
+            cli("run", "--", "ssh", "bastion", "qsub job.sh", rpc_override=override)
+    assert diagnostic in capfd.readouterr().err
+    assert not Path("submissions").exists()
+    assert not Path("queue-checks").exists()
+    assert cli("status") == []
+
+
+def test_untested_codex_version_is_accepted_when_capabilities_work(cli):
+    with socket.socket(socket.AF_UNIX) as legacy:
+        legacy.bind("server.sock")
+        job = cli("run", "--", "echo", "work")
+    assert job["state"] == "running"
 
 
 def test_submit_is_retired(cli, capfd):
