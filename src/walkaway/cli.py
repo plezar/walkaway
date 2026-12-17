@@ -55,11 +55,12 @@ def verify_wake_up(home, thread):
         ) from error
 
 
-def run_local(home, command, policy):
+def run_local(home, command, policy, executable_policy):
     thread = originating_thread()
     verify_wake_up(home, thread)
     try:
-        return local.launch(home, thread, command, list(WAKE_POLICIES[policy]))
+        outcomes = list(WAKE_POLICIES[policy]) if executable_policy is None else []
+        return local.launch(home, thread, command, outcomes, executable_policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
 
@@ -203,6 +204,8 @@ def check(home, *, force=False):
                 check_jobs(home, tracked, queue, force=force)
 
     for job in lifecycle.jobs(home):
+        if job.get("policy_executable") and local.check_policy(job):
+            lifecycle.save(home, job)
         if job["wake_up"] and job["wake_up"]["state"] != "delivered":
             notify(home, job)
 
@@ -328,7 +331,9 @@ def notify(home, job):
             f"Local job {job['id']}"
             if job.get("kind") == "local"
             else f"CRC job {job['scheduler_id']}",
-            job["state"],
+            "Rendezvous condition met"
+            if job.get("policy_executable")
+            else job["state"],
             wake["id"],
             before_send,
             reconcile=wake["state"] == "uncertain",
@@ -360,17 +365,20 @@ def monitor(home, once):
             time.sleep(CHECK_INTERVAL)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    commands = parser.add_subparsers(dest="command", required=True)
-    policy_options = argparse.ArgumentParser(add_help=False)
+def add_wake_on(policy_options):
     policy_options.add_argument(
         "--wake-on",
         choices=WAKE_POLICIES,
         default="success-or-failure",
         help="Rendezvous policy (default: %(default)s). Place before the script or --.",
     )
-    batch = commands.add_parser("submit", parents=[policy_options])
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    commands = parser.add_subparsers(dest="command", required=True)
+    batch = commands.add_parser("submit")
+    add_wake_on(batch)
     batch.add_argument(
         "--new",
         action="store_true",
@@ -383,7 +391,15 @@ def main():
     )
     batch.add_argument("script", type=Path)
     batch.add_argument("options", nargs=argparse.REMAINDER)
-    local_command = commands.add_parser("run", parents=[policy_options])
+    local_command = commands.add_parser("run")
+    run_policy = local_command.add_mutually_exclusive_group()
+    add_wake_on(run_policy)
+    run_policy.add_argument(
+        "--policy",
+        type=Path,
+        metavar="EXECUTABLE",
+        help="Check an executable Rendezvous condition after launch.",
+    )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     commands.add_parser("setup")
     commands.add_parser("status")
@@ -404,7 +420,7 @@ def main():
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
-        result = run_local(home.resolve(), args.argv[1:], args.wake_on)
+        result = run_local(home.resolve(), args.argv[1:], args.wake_on, args.policy)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
     else:

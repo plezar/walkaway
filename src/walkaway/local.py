@@ -1,6 +1,8 @@
 import fcntl
+import os
 import subprocess
 import sys
+from contextlib import ExitStack
 from pathlib import Path
 
 from . import lifecycle
@@ -10,7 +12,16 @@ def worker_lock(home: Path, job: dict) -> Path:
     return home / f"{job['id']}.worker.lock"
 
 
-def launch(home: Path, thread: str, argv: list[str], policy: list[str]) -> dict:
+POLICY_TIMEOUT = 30
+
+
+def launch(
+    home: Path,
+    thread: str,
+    argv: list[str],
+    policy: list[str],
+    executable_policy: Path | None = None,
+) -> dict:
     job = lifecycle.new_job(thread, policy)
     job.update(
         kind="local",
@@ -19,10 +30,20 @@ def launch(home: Path, thread: str, argv: list[str], policy: list[str]) -> dict:
         state="running",
         codex_backend="daemon",
     )
-    with (
-        worker_lock(home, job).open("xb") as lock,
-        Path(job["stdout"]).open("xb") as output,
-    ):
+    if executable_policy is not None:
+        job.update(
+            policy_executable=str(executable_policy.absolute()),
+            policy_cwd=str(Path.cwd()),
+            stderr=str(home / f"walkaway-{job['id']}.err"),
+        )
+    with ExitStack() as stack:
+        lock = stack.enter_context(worker_lock(home, job).open("xb"))
+        output = stack.enter_context(Path(job["stdout"]).open("xb"))
+        stderr = (
+            stack.enter_context(Path(job["stderr"]).open("xb"))
+            if executable_policy is not None
+            else subprocess.STDOUT
+        )
         # The detached worker inherits the lock before the submitter closes it.
         # Its command does not inherit the descriptor.
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -39,7 +60,7 @@ def launch(home: Path, thread: str, argv: list[str], policy: list[str]) -> dict:
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
                 stdout=output,
-                stderr=subprocess.STDOUT,
+                stderr=stderr,
                 pass_fds=(lock.fileno(),),
             )
         except OSError as error:
@@ -87,6 +108,42 @@ def execute(record: Path):
         )
     # The monitor only writes local records after a Wake-up has been published.
     lifecycle.save(record.parent, job)
+
+
+def check_policy(job: dict) -> bool:
+    if job["wake_up"] or job["state"] not in lifecycle.TERMINAL_OUTCOMES:
+        return False
+
+    previous_error = job.pop("policy_error", None)
+    exit_code = job["exit_code"]
+    try:
+        check = subprocess.run(
+            [job["policy_executable"]],
+            cwd=job["policy_cwd"],
+            env={
+                **os.environ,
+                "WALKAWAY_LAUNCH_STDOUT": job["stdout"],
+                "WALKAWAY_LAUNCH_EXIT_CODE": ""
+                if exit_code is None
+                else str(exit_code),
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=POLICY_TIMEOUT,
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        job["policy_error"] = str(error)
+    else:
+        if check.returncode == 0:
+            lifecycle.request_wake_up(job)
+            return True
+        if check.returncode != 1:
+            detail = check.stderr[-4096:].decode(errors="replace").strip()
+            message = f"Rendezvous policy exited with status {check.returncode}"
+            job["policy_error"] = f"{message}: {detail}" if detail else message
+    return job.get("policy_error") != previous_error
 
 
 if __name__ == "__main__":

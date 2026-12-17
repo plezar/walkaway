@@ -485,6 +485,82 @@ def test_local_command_records_output_and_applies_rendezvous_policy(
     assert not Path("queue-checks").exists()
 
 
+def test_executable_rendezvous_policy_survives_monitor_restarts(cli):
+    turns = []
+
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    result = {"userAgent": "codex"}
+                case "thread/read":
+                    result = {"thread": {"id": "original", "status": {"type": "idle"}}}
+                case "turn/start":
+                    turns.append(request["params"])
+                    result = {"turn": {"id": "policy-turn"}}
+                case _:
+                    pytest.fail(f"Unexpected Codex RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    policy = Path("check-condition")
+    policy.write_text("""#!/bin/sh
+printf 'check\n' >> checks
+[ "$WALKAWAY_LAUNCH_EXIT_CODE" = 7 ] || exit 2
+[ "$(cat "$WALKAWAY_LAUNCH_STDOUT")" = 'remote:job/123' ] || exit 2
+[ ! -f offline ] || { echo 'service unavailable' >&2; exit 3; }
+test -f ready
+""")
+    policy.chmod(0o700)
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        submitted = cli(
+            "run",
+            "--policy",
+            "./check-condition",
+            "--",
+            "/bin/sh",
+            "-c",
+            "echo launched >> launches; echo remote:job/123; echo diagnostic >&2; exit 7",
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            [job] = cli("status")
+            if job.get("exit_code") == 7:
+                break
+            time.sleep(0.02)
+        else:
+            pytest.fail("Launcher result was not recorded")
+
+        [waiting] = cli("monitor", "--once")
+        assert waiting["wake_up"] is None
+        assert "policy_error" not in waiting
+        Path("offline").touch()
+        [errored] = cli("monitor", "--once")
+        assert errored["wake_up"] is None
+        assert "service unavailable" in errored["policy_error"]
+        assert cli("status") == [errored]
+        assert turns == []
+
+        Path("offline").unlink()
+        Path("ready").touch()
+        [delivered] = cli("monitor", "--once")
+        assert delivered["id"] == submitted["id"]
+        assert delivered["wake_up"]["turn_id"] == "policy-turn"
+        assert "policy_error" not in delivered
+        assert cli("monitor", "--once") == [delivered]
+
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    assert "Rendezvous condition met" in turn["input"][0]["text"]
+    assert Path("launches").read_text() == "launched\n"
+    assert Path("checks").read_text().splitlines() == ["check"] * 3
+    assert not Path("queue-checks").exists()
+
+
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize("mode", ["single", "array", "array-log-error"])
 def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):

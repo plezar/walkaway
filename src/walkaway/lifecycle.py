@@ -130,13 +130,17 @@ def observe(job: dict, state: str | None):
     )
 
 
+def request_wake_up(job: dict):
+    job["wake_up"] = WakeUp(id=uuid4().hex, state="pending")
+
+
 def confirm(job: dict, outcome: str, evidence: str | None = None):
     clear_evidence_wait(job)
     job["state"] = outcome
     if evidence is not None:
         job["evidence"] = evidence
     if outcome in job["policy"]:
-        job["wake_up"] = WakeUp(id=uuid4().hex, state="pending")
+        request_wake_up(job)
 
 
 def reconcile_array(job: dict):

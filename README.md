@@ -69,6 +69,29 @@ original execution attempt as-is.
 Local jobs submitted before worker tracking was added can show `unresolved`
 until their worker saves a result.
 
+## Executable Rendezvous policies
+
+```sh
+walkaway run --policy ./check-result -- ./launch-work
+```
+
+After the launch attempt finishes, the monitor runs the policy executable
+without arguments in the directory where you invoked `run`. The policy
+inherits the monitor's environment and receives two additional variables.
+
+- `WALKAWAY_LAUNCH_STDOUT` is the absolute path to the launcher's standard
+  output. The policy can read any job reference directly from that file.
+  Launcher standard error is recorded separately at the job's `stderr` path.
+- `WALKAWAY_LAUNCH_EXIT_CODE` is the launcher's exit status. It is negative
+  for a signal and empty if the command could not start.
+
+Exit 0 to trigger one Wake-up in the originating conversation, or exit 1 to
+keep watching. Other exits, invocation failures, and checks that exceed 30
+seconds are reported in `walkaway status` as `policy_error` and retried on a
+later monitor pass. Write diagnostic details to the policy's standard error.
+The job's `state` still describes the launch attempt. A restart resumes the
+watch from the saved launch result. Choose either `--policy` or `--wake-on`.
+
 ## SGE jobs
 
 Inside the originating Codex thread, the command is
