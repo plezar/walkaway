@@ -210,10 +210,16 @@ def check(home, *, force=False):
             notify(home, job)
 
     for job in jobs:
-        if not job.get("policy_executable") or not local.check_policy(job):
+        if not job.get("policy_executable") or job["wake_up"]:
+            continue
+        record = lifecycle.job_path(home, job["id"])
+        # Launch holds this lock until the worker is started or startup fails.
+        with local.policy_record_lock(home, job):
+            job = lifecycle.read_job(record)
+        if not local.check_policy(job):
             continue
         with local.policy_record_lock(home, job):
-            latest = lifecycle.read_job(lifecycle.job_path(home, job["id"]))
+            latest = lifecycle.read_job(record)
             latest["wake_up"] = job["wake_up"]
             latest.pop("policy_error", None)
             if "policy_error" in job:
