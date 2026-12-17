@@ -615,6 +615,20 @@ def test_run_requires_a_command_or_policy(cli):
     assert cli("status") == []
 
 
+@pytest.mark.parametrize("policy", ["missing", "non-executable", "."])
+def test_run_without_a_command_requires_an_executable_policy(cli, policy):
+    Path("non-executable").touch()
+    result = subprocess.run(
+        ["walkaway", "run", "--policy", policy],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 2
+    assert "--policy must point to an executable file" in result.stderr
+    assert cli("status") == []
+
+
 def test_saved_watch_delivers_pending_wake_up_after_upgrade(cli):
     # A watch saved by the retired CLI after its condition became true.
     saved = {
@@ -631,7 +645,9 @@ def test_saved_watch_delivers_pending_wake_up_after_upgrade(cli):
     }
     Path("legacy.json").write_text(json.dumps(saved))
     turns = []
-    with unix_serve(idle_daemon_responder(turns, "saved-turn"), "daemon.sock") as server:
+    with unix_serve(
+        idle_daemon_responder(turns, "saved-turn"), "daemon.sock"
+    ) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [delivered] = cli("monitor", "--once")
         assert cli("monitor", "--once") == [delivered]

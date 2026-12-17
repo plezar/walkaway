@@ -443,7 +443,7 @@ def main():
         "--policy",
         type=Path,
         metavar="EXECUTABLE",
-        help="Check an executable Rendezvous condition for new or existing work.",
+        help="Use an executable Rendezvous policy for new or existing work.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     commands.add_parser("setup")
@@ -467,8 +467,13 @@ def main():
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
-        if not args.argv and args.policy is None:
-            local_command.error("specify --policy EXECUTABLE or -- COMMAND [ARG ...]")
+        if not args.argv:
+            if args.policy is None:
+                local_command.error(
+                    "specify --policy EXECUTABLE or -- COMMAND [ARG ...]"
+                )
+            if not args.policy.is_file() or not os.access(args.policy, os.X_OK):
+                local_command.error("--policy must point to an executable file")
         result = run_local(home.resolve(), args)
     elif args.command == "cancel":
         result = cancel(home, args.job_id)
