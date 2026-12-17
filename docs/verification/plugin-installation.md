@@ -7,7 +7,8 @@ Platform: macOS 26.6.2 arm64. Codex CLI 0.178.0, uv 0.13.10.
 Run `uv run --no-editable pytest tests/test_package.py -q`.
 The test builds a wheel, installs it in an isolated environment, removes
 PYTHONPATH, and invokes the installed `walkaway` from a temporary directory.
-It checks setup failure diagnostics, empty status, local run acceptance,
+It checks setup failure diagnostics, successful repeated setup with an isolated
+launchd boundary (one bootstrap), empty status, local run acceptance,
 confirmed success, exit code, saved output, and the caller's working directory.
 Codex daemon preflight uses the existing CLI boundary fixture; it does not
 send real Wake-ups. The macOS launchd success path is checked below.

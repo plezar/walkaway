@@ -1,5 +1,6 @@
 """Exercise the wheel through its installed command, outside the source tree."""
 
+import json
 import os
 import subprocess
 import time
@@ -43,6 +44,43 @@ def test_installed_command(cli, tmp_path, monkeypatch):
     assert setup.returncode != 0
     assert "Walkaway setup failed" in setup.stderr
     (tmp_path / "codex").write_text(original_codex)
+    # Exercise successful setup with only the launchd OS boundary replaced.
+    launchctl = tmp_path / "launchctl"
+    launchctl.write_text("""#!/bin/sh
+case "$1" in
+  print) test -f loaded ;;
+  bootstrap) touch loaded; echo bootstrap >> service-events ;;
+  bootout) rm -f loaded; echo bootout >> service-events ;;
+esac
+""")
+    launchctl.chmod(0o700)
+    driver = """
+import subprocess
+import sys
+from walkaway.cli import main
+run = subprocess.run
+def platform_run(argv, **kwargs):
+    if argv[0] == '/bin/launchctl':
+        argv = [sys.argv[1], *argv[1:]]
+    return run(argv, **kwargs)
+subprocess.run = platform_run
+sys.platform = 'darwin'
+sys.argv = ['walkaway', 'setup']
+main()
+"""
+    setup_results = [
+        json.loads(
+            subprocess.check_output(
+                [str(environment / "bin/python"), "-c", driver, str(launchctl)],
+                text=True,
+            )
+        )
+        for _ in range(2)
+    ]
+    assert setup_results[0] == setup_results[1]
+    assert setup_results[0]["monitor"].startswith("io.walkaway.monitor.")
+    assert Path(setup_results[0]["log"]) == tmp_path / "monitor.log"
+    assert (tmp_path / "service-events").read_text() == "bootstrap\n"
     assert cli("status") == []
     job = cli("run", "--", "/bin/sh", "-c", "pwd; printf 'installed-output\\n'")
     deadline = time.monotonic() + 10
