@@ -68,11 +68,12 @@ was needed. The full suite passed: 69 tests; ty and Ruff checks passed.
 Use a Codex CLI release newer than the tested version listed in the installed
 Walkaway skill, with the shared daemon and originating conversation available.
 Run `walkaway run -- /bin/sh -c 'printf compatibility-smoke'` and confirm that
-preflight accepts it when the daemon and thread checks work. Being newer or
-untested must not trigger a CLI upgrade.
+preflight accepts it when the monitor, shared daemon, originating thread,
+Wake-up request, and recovery history checks pass. Being newer or untested
+must not trigger a CLI upgrade.
 
 To exercise fallback, use a controlled environment where the daemon is
-unavailable or the originating thread cannot be read. Confirm the agent reports
+unavailable or the originating thread or its turn history cannot be read. Confirm the agent reports
 the diagnostic, starts the command through ordinary execution, and continues
 polling under the project's scheduler and resource rules without restarting
 the Codex session. Confirm that no Walkaway job or scheduler submission was
@@ -80,3 +81,19 @@ created by the refused handoff. These manual observations are separate from
 the deterministic CLI tests. If delivery is broken, an idle conversation
 cannot receive an immediate warning; inspect status when the conversation is
 next active.
+
+### Compatibility smoke observations
+
+On December 17, 2026, the revised preflight passed against the originating
+conversation on the running Codex 0.178.0 shared daemon. In a separate Codex
+0.178.0 app server, a standard Wake-up payload with an empty thread ID returned
+`-32600` with an invalid-thread-ID diagnostic.
+
+For the fallback check, daemon discovery was directed to the isolated real
+server and the monitor lock was held in temporary Walkaway state. The test
+thread had no user messages, so Codex reported that its turn history was
+unavailable. The real Walkaway CLI reported that it had refused before launch.
+The output file was absent and `walkaway status` was empty. The agent launched
+the same local command directly, polled until it exited 0, and verified that
+it wrote exactly one line and left Walkaway status empty. The originating
+session stayed open. This smoke used a local command and no scheduler.

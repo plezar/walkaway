@@ -2,7 +2,6 @@ import argparse
 import fcntl
 import json
 import os
-import shlex
 import subprocess
 import sys
 import time
@@ -44,15 +43,11 @@ def originating_thread():
 def verify_wake_up(home, thread):
     try:
         service.require_monitor(home)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise SystemExit(str(error)) from error
-    try:
         codex.verify_thread(codex.daemon_socket(start=True), thread)
     except CODEX_ERRORS as error:
-        resume = shlex.join(["codex", "resume", thread])
         raise SystemExit(
-            f"Walkaway could not verify Wake-up delivery: {error}\n"
-            f"If this session is using a private server, exit it and run `{resume}`."
+            f"Walkaway preflight refused the handoff before launch: {error}\n"
+            "Continue with ordinary execution and polling under your project's resource rules."
         ) from error
 
 

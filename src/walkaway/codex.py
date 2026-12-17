@@ -63,49 +63,88 @@ def daemon_socket(*, start=False):
     return path
 
 
-def thread_status(call, thread_id, *, resume=False):
-    result = call("thread/read", threadId=thread_id)
+def read_thread_status(call, method, thread_id, **params):
+    result = call(method, threadId=thread_id, **params)
     if not isinstance(result, dict) or not isinstance(result.get("thread"), dict):
-        raise TypeError("Codex returned an invalid thread response")
+        raise TypeError(f"Codex returned an invalid thread response for {method}")
     thread = result["thread"]
     if not isinstance(thread.get("id"), str):
-        raise TypeError("Codex returned an invalid thread ID")
+        raise TypeError(f"Codex returned an invalid thread ID for {method}")
     if thread["id"] != thread_id:
-        raise ValueError("Codex returned a different thread")
+        raise ValueError(f"Codex returned a different thread for {method}")
     status = thread.get("status")
-    if not isinstance(status, dict) or status.get("type") not in {
+    kind = status.get("type") if isinstance(status, dict) else None
+    if not isinstance(kind, str) or kind not in {
         "active",
         "idle",
         "notLoaded",
+        "systemError",
     }:
-        raise ValueError("Codex returned an invalid thread status")
-    if resume and thread["status"]["type"] == "notLoaded":
-        result = call("thread/resume", threadId=thread_id, excludeTurns=True)
-        if not isinstance(result, dict) or not isinstance(result.get("thread"), dict):
-            raise ValueError("Codex returned an invalid resumed thread response")
-        thread = result["thread"]
-        if not isinstance(thread.get("id"), str):
-            raise ValueError("Codex returned an invalid resumed thread ID")
-        if thread["id"] != thread_id:
-            raise ValueError("Codex resumed a different thread")
-        status = thread.get("status")
-        if not isinstance(status, dict) or status.get("type") not in {"active", "idle"}:
-            raise ValueError("Codex returned an invalid resumed thread status")
-    return thread["status"]["type"]
+        raise ValueError(f"Codex returned an invalid thread status for {method}")
+    return kind
+
+
+def thread_status(call, thread_id, *, resume=False):
+    status = read_thread_status(call, "thread/read", thread_id)
+    if resume and status == "notLoaded":
+        status = read_thread_status(call, "thread/resume", thread_id, excludeTurns=True)
+        if status == "notLoaded":
+            raise ValueError("Codex did not load the resumed thread")
+    if status == "systemError":
+        raise ValueError("Codex reported a system error in the thread")
+    return status
+
+
+def start_turn(call, thread_id, message):
+    return call(
+        "turn/start",
+        threadId=thread_id,
+        input=[{"type": "text", "text": message, "text_elements": []}],
+    )
+
+
+def turn_page(call, thread_id, *, limit, cursor=None):
+    result = call(
+        "thread/turns/list",
+        threadId=thread_id,
+        itemsView="full",
+        limit=limit,
+        cursor=cursor,
+    )
+    if not isinstance(result, dict) or not isinstance(result.get("data"), list):
+        raise TypeError("Codex returned an invalid turn history response")
+    if result.get("nextCursor") is not None and not isinstance(
+        result["nextCursor"], str
+    ):
+        raise ValueError("Codex returned an invalid turn history cursor")
+    return result
 
 
 def verify_thread(path, thread_id):
     with connect(path) as call:
-        try:
-            # Omitting required params validates method support without starting a turn.
-            call("turn/start")
-        except RPCError as error:
-            if error.args[0].get("code") != -32602:
-                raise ValueError("Codex does not support Wake-up delivery") from error
-        else:
-            raise ValueError("Codex accepted an unsafe Wake-up capability probe")
         if thread_status(call, thread_id) not in {"active", "idle"}:
             raise ValueError("The current thread is not loaded on Codex's local daemon")
+        try:
+            turn_page(call, thread_id, limit=1)
+        except RPCError as error:
+            raise ValueError(
+                f"Codex could not read Wake-up recovery history: {error}"
+            ) from error
+        try:
+            # The delivery payload must parse, but an empty ID cannot target a thread.
+            start_turn(call, "", "Walkaway capability probe.")
+        except RPCError as error:
+            reply = error.args[0]
+            if reply["code"] not in {-32600, -32602} or not reply["message"].startswith(
+                "invalid thread id:"
+            ):
+                raise ValueError(
+                    f"Codex does not support Wake-up delivery: {error}"
+                ) from error
+        else:
+            raise ValueError(
+                "Codex unexpectedly accepted a turn with an empty thread ID"
+            )
 
 
 def deliver(path, thread_id, job_label, outcome, wake_id, before_send, *, reconcile):
@@ -118,11 +157,7 @@ def deliver(path, thread_id, job_label, outcome, wake_id, before_send, *, reconc
             return None
         before_send()
         try:
-            result = call(
-                "turn/start",
-                threadId=thread_id,
-                input=[{"type": "text", "text": message, "text_elements": []}],
-            )
+            result = start_turn(call, thread_id, message)
         except RPCError as error:
             raise TurnRejected(*error.args) from error
         return delivery_turn_id(result["turn"])
@@ -138,13 +173,7 @@ def delivery_turn_id(turn):
 def find_delivery(call, thread_id, marker):
     cursor = None
     while True:
-        page = call(
-            "thread/turns/list",
-            threadId=thread_id,
-            itemsView="full",
-            limit=10,
-            cursor=cursor,
-        )
+        page = turn_page(call, thread_id, limit=10, cursor=cursor)
         for turn in page["data"]:
             for item in turn["items"]:
                 if item["type"] == "userMessage" and any(

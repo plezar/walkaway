@@ -110,7 +110,7 @@ main()
         monitor="running",
         thread="active",
         rpc_override=None,
-        delivery_supported=True,
+        delivery_error=None,
         hangup=False,
     ):
         if args[0] != "run":
@@ -129,9 +129,11 @@ main()
             for raw in connection:
                 request = json.loads(raw)
                 if request["method"] == "turn/start":
-                    code = -32602 if delivery_supported else -32601
-                    message = (
-                        "Invalid params" if delivery_supported else "Method not found"
+                    assert request["params"]["threadId"] == ""
+                    assert request["params"]["input"][0]["type"] == "text"
+                    code, message = delivery_error or (
+                        -32600,
+                        "invalid thread id: empty",
                     )
                     connection.send(
                         json.dumps(
@@ -152,6 +154,8 @@ main()
                         result = {
                             "thread": {"id": "original", "status": {"type": thread}}
                         }
+                    case "thread/turns/list":
+                        result = {"data": [], "nextCursor": None}
                     case _:
                         pytest.fail(f"Unexpected preflight RPC: {request}")
                 if rpc_override:
@@ -178,7 +182,7 @@ main()
     [
         ("missing", "active", "Run walkaway setup"),
         ("offline", "active", "The Walkaway monitor is offline"),
-        ("running", "notLoaded", "`codex resume original`"),
+        ("running", "notLoaded", "The current thread is not loaded"),
     ],
 )
 def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diagnostic):
@@ -194,7 +198,9 @@ def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diag
                 monitor=monitor,
                 thread=thread,
             )
-    assert diagnostic in capfd.readouterr().err
+    error = capfd.readouterr().err
+    assert "preflight refused the handoff before launch" in error
+    assert diagnostic in error
     assert not Path("submissions").exists()
     assert not Path("queue-checks").exists()
     assert cli("status") == []
@@ -203,6 +209,12 @@ def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diag
 @pytest.mark.parametrize(
     ("override", "diagnostic"),
     [
+        (
+            lambda request, result: (
+                {"data": None} if request["method"] == "thread/turns/list" else result
+            ),
+            "Codex returned an invalid turn history response",
+        ),
         (
             lambda request, result: (
                 None if request["method"] == "thread/read" else result
@@ -226,7 +238,9 @@ def test_malformed_preflight_refuses_before_scheduler_launch(
         legacy.bind("server.sock")
         with pytest.raises(subprocess.CalledProcessError):
             cli("run", "--", "ssh", "bastion", "qsub job.sh", rpc_override=override)
-    assert diagnostic in capfd.readouterr().err
+    error = capfd.readouterr().err
+    assert "preflight refused the handoff before launch" in error
+    assert diagnostic in error
     assert not Path("submissions").exists()
     assert not Path("queue-checks").exists()
     assert cli("status") == []
@@ -239,7 +253,15 @@ def test_untested_codex_version_is_accepted_when_capabilities_work(cli):
     assert job["state"] == "running"
 
 
-def test_missing_delivery_capability_refuses_before_scheduler_launch(cli, capfd):
+@pytest.mark.parametrize(
+    "error",
+    [
+        (-32601, "Method not found"),
+        (-32600, "Invalid request: unknown variant `turn/start`"),
+        (-32602, "Invalid params: unsupported input type"),
+    ],
+)
+def test_missing_delivery_capability_refuses_before_scheduler_launch(cli, capfd, error):
     with socket.socket(socket.AF_UNIX) as legacy:
         legacy.bind("server.sock")
         with pytest.raises(subprocess.CalledProcessError):
@@ -249,7 +271,7 @@ def test_missing_delivery_capability_refuses_before_scheduler_launch(cli, capfd)
                 "ssh",
                 "bastion",
                 "qsub job.sh",
-                delivery_supported=False,
+                delivery_error=error,
             )
     assert "Codex does not support Wake-up delivery" in capfd.readouterr().err
     assert not Path("submissions").exists()
@@ -486,12 +508,18 @@ def idle_daemon_responder(turns, turn_id):
     def respond(connection):
         for raw in connection:
             request = json.loads(raw)
-            if request["method"] == "turn/start" and not request["params"]:
+            if (
+                request["method"] == "turn/start"
+                and request["params"]["threadId"] == ""
+            ):
                 connection.send(
                     json.dumps(
                         {
                             "id": request["id"],
-                            "error": {"code": -32602, "message": "Invalid params"},
+                            "error": {
+                                "code": -32600,
+                                "message": "invalid thread id: empty",
+                            },
                         }
                     )
                 )
@@ -504,6 +532,8 @@ def idle_daemon_responder(turns, turn_id):
                 case "thread/read":
                     assert request["params"]["threadId"] == "original"
                     result = {"thread": {"id": "original", "status": {"type": "idle"}}}
+                case "thread/turns/list":
+                    result = {"data": [], "nextCursor": None}
                 case "turn/start":
                     turns.append(request["params"])
                     result = {"turn": {"id": turn_id}}
