@@ -86,6 +86,22 @@ def jobs(home: Path):
     return [read_job(path) for path in sorted(home.glob("*.json"))]
 
 
+def outstanding_work(home: Path) -> list[str]:
+    outstanding = []
+    for job in jobs(home):
+        wake = job.get("wake_up")
+        if (
+            (
+                job["state"] not in TERMINAL_OUTCOMES
+                and not (job["state"] == "condition-met" and wake)
+            )
+            or (wake and wake["state"] != "delivered")
+            or (job.get("policy_executable") and not wake)
+        ):
+            outstanding.append(job["id"])
+    return outstanding
+
+
 def cancellation_dir(home: Path) -> Path:
     return home / "cancellations"
 

@@ -45,22 +45,6 @@ class OutstandingWork(ValueError):
         )
 
 
-def outstanding_work(home):
-    outstanding = []
-    for job in lifecycle.jobs(home):
-        wake = job.get("wake_up")
-        if (
-            (
-                job["state"] not in lifecycle.TERMINAL_OUTCOMES
-                and not (job["state"] == "condition-met" and wake)
-            )
-            or (wake and wake["state"] != "delivered")
-            or (job.get("policy_executable") and not wake)
-        ):
-            outstanding.append(job["id"])
-    return outstanding
-
-
 def wait_for_monitor(home, *, running):
     deadline = time.monotonic() + 5
     while monitor_running(home) != running:
@@ -124,7 +108,7 @@ def align(home, python, *, publish=None, wait=False):
             )
         codex.daemon_socket(start=True)
         replacing = previous != data and (previous is not None or publish is not None)
-        if replacing and (outstanding := outstanding_work(home)):
+        if replacing and (outstanding := lifecycle.outstanding_work(home)):
             raise OutstandingWork(outstanding)
         temporary = path.with_suffix(".tmp")
         temporary.write_bytes(data)
@@ -136,7 +120,7 @@ def align(home, python, *, publish=None, wait=False):
                 stopped = True
                 if wait:
                     wait_for_monitor(home, running=False)
-                if outstanding := outstanding_work(home):
+                if outstanding := lifecycle.outstanding_work(home):
                     raise OutstandingWork(outstanding)
             temporary.replace(path)
             attempted_start = True
@@ -145,22 +129,52 @@ def align(home, python, *, publish=None, wait=False):
                 wait_for_monitor(home, running=True)
             if publish is not None:
                 publish()
-        except (OSError, ValueError, subprocess.SubprocessError):
-            if attempted_start:
-                subprocess.run([launchctl, "bootout", target], check=False, timeout=15)
-                if previous is not None:
-                    temporary.write_bytes(previous)
-                    temporary.replace(path)
-                else:
-                    path.unlink(missing_ok=True)
-            if stopped:
-                subprocess.run(bootstrap, check=True, timeout=15)
-                if wait:
-                    wait_for_monitor(home, running=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            try:
+                if attempted_start:
+                    try:
+                        subprocess.run(
+                            [launchctl, "bootout", target], check=False, timeout=15
+                        )
+                    finally:
+                        if previous is not None:
+                            temporary.write_bytes(previous)
+                            temporary.replace(path)
+                        else:
+                            path.unlink(missing_ok=True)
+            except (OSError, subprocess.SubprocessError) as rollback_error:
+                raise ValueError(
+                    f"{error}. Could not stop the candidate monitor: {rollback_error}. "
+                    f"Inspect launchctl print {target} and rerun setup."
+                ) from rollback_error
+            finally:
+                if stopped:
+                    try:
+                        subprocess.run(bootstrap, check=True, timeout=15)
+                        if wait:
+                            wait_for_monitor(home, running=True)
+                    except (
+                        OSError,
+                        ValueError,
+                        subprocess.SubprocessError,
+                    ) as rollback_error:
+                        raise ValueError(
+                            f"{error}. Could not restart the previous monitor: {rollback_error}. "
+                            f"Inspect launchctl print {target} and rerun setup."
+                        ) from rollback_error
             raise
         finally:
             temporary.unlink(missing_ok=True)
     return {"monitor": label, "log": agent["StandardErrorPath"]}
+
+
+def registered_interpreter(home):
+    _, path = launch_agent(home)
+    if path.is_file():
+        arguments = plistlib.loads(path.read_bytes()).get("ProgramArguments")
+        if arguments:
+            return Path(arguments[0])
+    return None
 
 
 def require_monitor(home):

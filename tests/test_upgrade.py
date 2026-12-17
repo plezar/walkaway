@@ -274,10 +274,15 @@ with open('monitor.lock', 'a') as lock:
     Path("saved.json").write_text(json.dumps(job))
     turns = []
     with unix_serve(
-        idle_daemon_responder(turns, "recovered-turn"), "daemon.sock"
+        idle_daemon_responder(turns, "recovered-turn", drop_reply=True), "daemon.sock"
     ) as server:
         Thread(target=server.serve_forever, daemon=True).start()
+        [uncertain] = json.loads(
+            subprocess.check_output([command, "monitor", "--once"])
+        )
+        assert uncertain["wake_up"]["state"] == "uncertain"
         [saved] = json.loads(subprocess.check_output([command, "monitor", "--once"]))
+        assert saved["wake_up"]["id"] == uncertain["wake_up"]["id"]
         assert json.loads(subprocess.check_output([command, "monitor", "--once"])) == [
             saved
         ]
@@ -300,3 +305,35 @@ def test_failed_activation_restores_previous_monitor_and_command(
     assert plist.read_bytes() == previous
     assert Path("bin/walkaway").resolve() == Path("old-bin/walkaway").resolve()
     assert json.loads(deploy("0.1.0", "0.2.0").stdout) == initial
+
+
+def test_busy_home_can_reuse_its_monitor_runtime_when_public_command_has_changed(
+    deploy, controlled_services, tmp_path
+):
+    json.loads(deploy("0.1.0", "0.2.0").stdout)
+    command = tmp_path / "other-bin/walkaway"
+    command.parent.mkdir()
+    command.touch(mode=0o700)
+    interpreter = command.with_name("python")
+    interpreter.write_text("#!/bin/sh\nprintf '0.2.0\\n'\n")
+    interpreter.chmod(0o700)
+    public = Path("bin/walkaway")
+    public.unlink()
+    public.symlink_to(command)
+    Path("saved.json").write_text(
+        json.dumps(
+            {
+                "id": "saved",
+                "kind": "watch",
+                "state": "watching",
+                "wake_up": None,
+            }
+        )
+    )
+
+    result = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    assert result["status"] == "deferred"
+    assert result["outstanding"] == ["saved"]
+    assert result["installed_version"] == "0.1.0"
+    assert Path(result["installed_command"]) == tmp_path / "old-bin/walkaway"
+    assert public.resolve() == command

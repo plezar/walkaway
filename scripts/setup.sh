@@ -14,7 +14,10 @@ plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 manifest="$plugin/.codex-plugin/runtime.json"
 source=$("$python" -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["source"])' "$manifest")
 bin_dir=$(uv tool dir --bin)
-export PATH="$bin_dir:$PATH"
+case "$PATH" in
+  "$bin_dir"|"$bin_dir":*) ;;
+  *) export PATH="$bin_dir:$PATH" ;;
+esac
 
 align() {
   if [ "$("$bin_dir/walkaway" --version 2>/dev/null || true)" = "walkaway ${source##*@v}" ]; then

@@ -21,7 +21,8 @@ pinned CLI release. A newer Codex version or an available CLI release alone
 does not trigger an upgrade. Leave Codex upgrades to the user.
 
 If setup returns `deferred`, report the listed outstanding job IDs and follow
-the returned guidance. Reuse a compatible CLI when normal preflight passes.
+the returned guidance. Reuse the returned `installed_command` for this WALKAWAY_HOME when normal
+preflight passes.
 Otherwise run new work directly and poll it under the project's resource
 rules. Reconcile any uncertain handoff before starting that work. Retry
 setup once existing jobs, watches, and pending or uncertain Wake-ups clear.

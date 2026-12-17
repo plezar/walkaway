@@ -504,7 +504,7 @@ time.sleep(15)
     assert not Path("queue-checks").exists()
 
 
-def idle_daemon_responder(turns, turn_id):
+def idle_daemon_responder(turns, turn_id, *, drop_reply=False):
     def respond(connection):
         for raw in connection:
             request = json.loads(raw)
@@ -533,9 +533,19 @@ def idle_daemon_responder(turns, turn_id):
                     assert request["params"]["threadId"] == "original"
                     result = {"thread": {"id": "original", "status": {"type": "idle"}}}
                 case "thread/turns/list":
-                    result = {"data": [], "nextCursor": None}
+                    history = []
+                    if drop_reply and turns:
+                        history = [
+                            {
+                                "id": turn_id,
+                                "items": [{"type": "userMessage", "content": turns[0]["input"]}],
+                            }
+                        ]
+                    result = {"data": history, "nextCursor": None}
                 case "turn/start":
                     turns.append(request["params"])
+                    if drop_reply and len(turns) == 1:
+                        return
                     result = {"turn": {"id": turn_id}}
                 case _:
                     pytest.fail(f"Unexpected Codex RPC: {request}")
