@@ -77,34 +77,56 @@ agent creates a fresh watch with an appropriate condition.
 
 ## Setup
 
-On macOS, use Python 3.13, uv, a Codex CLI with a shared local app-server
-daemon. For SGE jobs, use an authenticated `ssh bastion` route, read the
-[CRC UGE guide](https://docs.crc.nd.edu/new_user/quick_start.html#job-submission-and-monitoring)
-and verify noninteractive access before submitting.
-
-Run this once from the checkout in a logged-in Mac session:
+Install the plugin from this GitHub repository in Codex CLI:
 
 ```sh
-uv sync --no-editable
-.venv/bin/walkaway setup
+codex plugin marketplace add plezar/walkaway --ref v0.1.0
+codex plugin add walkaway@walkaway
 ```
 
-Setup starts or reuses Codex's local daemon and registers the Walkaway
-monitor with macOS launchd. You can rerun setup after moving the checkout or
-changing the monitor's environment. Keep the checkout and virtual environment
-at their configured paths between runs.
-Start Codex with plain `codex`. Use `.venv/bin/walkaway status` for JSON job status. Setup prints the service
-label and diagnostic log path, which defaults to `~/.walkaway/monitor.log`. To inspect the service, substitute the printed label:
+Then ask: **“Use the Walkaway skill to set up Walkaway on this Mac.”**
+The plugin bundles both Walkaway and Rendezvous policy skills. The agent runs
+its setup script, which installs the specific compatible GitHub release
+`v0.1.0` with `uv tool install` into a persistent environment. No maintained
+checkout or source-path injection is needed. This is GitHub distribution;
+there is no PyPI publication or public marketplace listing.
+
+Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
+an authenticated Codex CLI supporting the shared local daemon. Tested Codex:
+0.178.0. Linux, native Windows, and other agent hosts are not supported.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+[Codex CLI](https://developers.openai.com/codex/cli/) if missing. If Python is
+missing, run `uv python install 3.12`. Setup prints actionable prerequisite
+errors. Local jobs require no SSH or scheduler setup.
+
+Setup updates shell startup configuration for the tool bin directory and
+prints the PATH export needed by the current agent shell. It starts or reuses
+Codex's daemon and registers a single macOS launchd monitor against the
+installed interpreter. Run `walkaway setup` again to repair registration or
+refresh the environment. Keep the uv tool environment in place. Inspect
+`walkaway status` before replacing a runtime; defer replacement while jobs
+or Wake-ups remain outstanding.
+
+Use plain `walkaway status` for JSON job status. Setup prints the service
+label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
 
 ```sh
 launchctl print "gui/$(id -u)/<monitor-label>"
 ```
 
-Before starting a Delegated job, Walkaway checks that the monitor is running and
-the shared daemon hosts the originating thread. If your session uses a
-private server, exit and run the `codex resume <session-id>` command printed
-by Walkaway. A Wake-up can start in the same conversation after you close
-its terminal.
+Before launching work, Walkaway verifies monitor and originating-thread
+access. If preflight fails, the agent should report the diagnostic and
+continue ordinary execution and polling under applicable resource rules.
+Reconcile an uncertain handoff before retrying to avoid duplicate work.
+Start Codex with plain `codex` for shared-daemon support.
+
+The plugin format and Git marketplace commands are documented in
+[OpenAI's plugin packaging guide](https://developers.openai.com/plugins/build/plugins)
+and [Codex's developer commands](https://learn.chatgpt.com/docs/developer-commands).
+See [installed-package verification](docs/verification/plugin-installation.md).
+
+For development only, use `uv sync --no-editable` from this checkout and
+`.venv/bin/walkaway setup`.
 
 ## Local commands
 

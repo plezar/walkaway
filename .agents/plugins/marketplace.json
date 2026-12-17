@@ -1,0 +1,10 @@
+{
+  "name": "walkaway",
+  "interface": {"displayName": "Walkaway"},
+  "plugins": [{
+    "name": "walkaway",
+    "source": {"source": "local", "path": "./"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Productivity"
+  }]
+}
