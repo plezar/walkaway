@@ -71,6 +71,9 @@ until their worker saves a result.
 
 ## Executable Rendezvous policies
 
+The [Rendezvous policy-writing skill](.agents/skills/rendezvous-policy/SKILL.md)
+includes scheduler and existing-work examples with local checks.
+
 ```sh
 walkaway run --policy ./check-result -- ./launch-work
 ```
