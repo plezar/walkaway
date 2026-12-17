@@ -97,7 +97,8 @@ an authenticated Codex CLI supporting the shared local daemon. Tested Codex:
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
 [Codex CLI](https://developers.openai.com/codex/cli/) if missing. If Python is
 missing, run `uv python install 3.12`. Setup prints actionable prerequisite
-errors. Local jobs require no SSH or scheduler setup.
+errors. Configure authenticated HTTPS Git access to the private GitHub
+repository before setup. Local jobs require no SSH or scheduler setup.
 
 Setup prints the PATH export for the current agent shell. It starts or reuses
 Codex's daemon and registers one launchd monitor per WALKAWAY_HOME against the

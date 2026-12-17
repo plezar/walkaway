@@ -120,3 +120,18 @@ confirm the Wake-up is delivered. Rerun setup and confirm the CLI version,
 one launchd service pointing at its persistent interpreter, and saved
 job IDs and evidence. Run the originating-thread smoke procedure above with
 the updated installation.
+
+### Observed v0.2.0 upgrade
+
+On December 17, 2026, the upgrade smoke used the published GitHub tags
+`v0.1.0` and `v0.2.0` on macOS with real launchd and a controlled Codex
+daemon. Setup returned `deferred` while a v0.1.0 watch was active. The
+v0.1.0 interpreter and public command stayed in service, and the watch
+delivered one Wake-up after its evidence appeared.
+
+The next eligible setup installed v0.2.0 from GitHub commit
+`9b7a6fc78d89443991b3f5882cb25c67681e080f`. The same launchd label pointed
+at the replacement interpreter and the public command reported v0.2.0.
+Repeated setup reused the runtime. The upgraded installation preserved the
+watch record and evidence, and a new local command completed successfully
+after the temporary copy of the plugin source was removed.
