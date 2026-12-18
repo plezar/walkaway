@@ -1,11 +1,17 @@
 """Read-only dashboard for Delegated jobs."""
 
+import os
+import select
 import shlex
+import sys
+import termios
+import tty
 import time
 from pathlib import Path
 
 from rich import box
 from rich.console import Console, Group
+from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -226,7 +232,7 @@ def render(
         )
     for index, job in enumerate(jobs):
         marker = Text()
-        marker.append("› " if index == selected else "  ", style=accent)
+        marker.append("❯ " if index == selected else "  ", style=accent)
         marker.append_text(job_title(job))
         row = [
             Text(job["id"][:8]),
@@ -242,8 +248,95 @@ def render(
     return Group(header, table, details(jobs[selected]), footer)
 
 
-def snapshot(home: Path):
+def dashboard(home: Path):
     console = Console()
     now_ns = time.time_ns()
     accent = "color(149)" if console.color_system == "256" else "#B5D334"
-    console.print(render(read_jobs(home, now_ns), console.width, now_ns, accent=accent))
+    if sys.stdout.isatty():
+        live_dashboard(home, console, accent)
+    else:
+        console.print(
+            render(read_jobs(home, now_ns), console.width, now_ns, accent=accent)
+        )
+
+
+def live_dashboard(home: Path, console: Console, accent: str):
+    input_fd = sys.stdin.fileno()
+    if not os.isatty(input_fd):
+        console.print(
+            render(
+                read_jobs(home, time.time_ns()),
+                console.width,
+                time.time_ns(),
+                accent=accent,
+            )
+        )
+        return
+    settings = termios.tcgetattr(input_fd)
+    show_all = False
+    selected = 0
+    jobs: list[dict] = []
+    next_read = 0.0
+    next_frame = 0.0
+    frame = 0
+    keys = b""
+    try:
+        tty.setcbreak(input_fd)
+        with Live(console=console, auto_refresh=False) as live:
+            while True:
+                now = time.monotonic()
+                if now >= next_read:
+                    selected_id = jobs[selected]["id"] if jobs else None
+                    jobs = read_jobs(home, time.time_ns(), show_all=show_all)
+                    selected = next(
+                        (i for i, job in enumerate(jobs) if job["id"] == selected_id),
+                        max(0, min(selected, len(jobs) - 1)),
+                    )
+                    next_read = now + 1
+                if now >= next_frame:
+                    live.update(
+                        render(
+                            jobs,
+                            console.width,
+                            time.time_ns(),
+                            accent=accent,
+                            selected=selected,
+                            show_all=show_all,
+                            spinner="◜◠◝◞◡◟"[frame % 6],
+                        ),
+                        refresh=True,
+                    )
+                    frame += 1
+                    next_frame = now + 0.125
+                if not select.select(
+                    [input_fd], [], [], max(0, next_frame - time.monotonic())
+                )[0]:
+                    continue
+                data = os.read(input_fd, 1024)
+                if not data:
+                    return
+                keys += data
+                while keys:
+                    if keys.startswith(b"\x1b"):
+                        if keys in (b"\x1b", b"\x1b[", b"\x1bO"):
+                            break
+                        if keys[:2] in (b"\x1b[", b"\x1bO"):
+                            key = {b"A": b"k", b"B": b"j"}.get(keys[2:3], b"")
+                            keys = keys[3:]
+                        else:
+                            key, keys = b"", keys[2:]
+                    else:
+                        key, keys = keys[:1], keys[1:]
+                    if key in (b"q", b"\x03"):
+                        return
+                    if key == b"j":
+                        selected = min(selected + 1, max(0, len(jobs) - 1))
+                    elif key == b"k":
+                        selected = max(0, selected - 1)
+                    elif key == b"a":
+                        show_all = not show_all
+                        next_read = 0
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(input_fd, termios.TCSAFLUSH, settings)

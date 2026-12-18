@@ -1879,3 +1879,80 @@ def test_top_wake_states_and_recent_finish(cli, monkeypatch):
     assert (
         output.index("sending1") < output.index("heldwake") < output.index("oldfinis")
     )
+
+
+@pytest.mark.parametrize("quit_key", ["q", "interrupt"])
+def test_top_live(cli, monkeypatch, quit_key):
+    import pty
+    import select
+    import termios
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("LINES", "40")
+    job = {
+        "id": "aaaa1111" * 4,
+        "submitted_at_ns": time.time_ns(),
+        "kind": "local",
+        "argv": ["echo", "first"],
+        "thread": "first-conversation",
+        "state": "running",
+        "policy": ["succeeded", "failed"],
+    }
+    path = Path(job["id"] + ".json")
+    path.write_text(json.dumps(job))
+    for identifier, age, state, conversation in [
+        ("bbbb2222" * 4, 10, "running", "second-conversation"),
+        ("cccc3333" * 4, 48 * 3600, "succeeded", "old-conversation"),
+    ]:
+        other = {
+            **job,
+            "id": identifier,
+            "submitted_at_ns": time.time_ns() - age * 10**9,
+            "state": state,
+            "thread": conversation,
+            "wake_up": {"state": "delivered"},
+        }
+        Path(identifier + ".json").write_text(json.dumps(other))
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    process = subprocess.Popen(
+        ["walkaway", "top"], stdin=slave, stdout=slave, stderr=slave
+    )
+
+    def wait_for(value):
+        output = b""
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if select.select([master], [], [], 0.1)[0]:
+                output += os.read(master, 65536)
+                if value.encode() in output:
+                    return output
+        pytest.fail(f"Missing {value!r} in {output!r}")
+
+    try:
+        wait_for("first-conversation")
+        job["label"] = "Updated label"
+        path.write_text(json.dumps(job))
+        wait_for("Updated label")
+        os.write(master, b"j")
+        wait_for("second-conversation")
+        os.write(master, b"\x1b[A")
+        wait_for("first-conversation")
+        os.write(master, b"a")
+        wait_for("cccc3333")
+        if quit_key == "q":
+            os.write(master, b"q")
+        else:
+            process.send_signal(signal.SIGINT)
+        output = wait_for("\x1b[?25h")
+        assert b"Traceback" not in output
+        assert process.wait(timeout=5) == 0
+        assert termios.tcgetattr(slave) == before
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        os.close(master)
+        os.close(slave)

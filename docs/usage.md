@@ -309,8 +309,12 @@ mkdir .venv.nosync && ln -s .venv.nosync .venv && uv sync
 Run `walkaway top` for a read-only dashboard of Delegated jobs. It lists
 outstanding jobs first, followed by jobs finished in the last 24 hours.
 Each row shows the short Walkaway ID, job Label or command, state and time,
-Wake-up state, and originating Conversation. The first row's detail panel
+Wake-up state, and originating Conversation. The selected row's detail panel
 includes the full ID, Rendezvous policy, output path and recorded errors.
+
+In an interactive terminal, the dashboard refreshes in place. Use ↑/↓ or
+`j`/`k` to select a job, `a` to toggle between the last 24 hours and all jobs,
+and `q` or Ctrl-C to quit and leave the final frame in scrollback.
 
 When stdout is piped or captured by an agent, the command prints one snapshot
 and exits. It uses a compact layout in narrow terminals and respects

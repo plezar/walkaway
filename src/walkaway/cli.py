@@ -456,7 +456,7 @@ def main():
     args = parser.parse_args()
     home = Path(os.getenv("WALKAWAY_HOME", "~/.walkaway")).expanduser()
     if args.command == "top":
-        return top.snapshot(home)
+        return top.dashboard(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "setup":
         try:
