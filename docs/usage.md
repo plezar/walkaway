@@ -193,15 +193,25 @@ Keep the state directory private because it contains scripts and thread IDs.
 Use `walkaway monitor --once` to check immediately while the monitor is stopped.
 
 Pending Wake-ups survive monitor and Codex restarts. Walkaway reopens the
-original thread if needed and waits for it to go idle. A rejected turn start
-is retried with the same Wake-up ID. If the reply is lost, Walkaway looks for
-the Wake-up in the original thread's history. Until it finds a match, status
-shows `uncertain` and the monitor leaves the send on hold.
+original thread if needed. An idle thread receives the Wake-up as a new turn
+(`turn/start`). A busy thread receives it inside the running turn
+(`turn/steer`), so the agent sees it at its next step instead of after the
+turn ends. Codex refuses to steer a review or compaction turn; that Wake-up
+stays pending and is retried. A rejected turn start or steer is retried with
+the same Wake-up ID. If the reply is lost, Walkaway looks for the Wake-up in
+the original thread's history, where a started and a steered Wake-up both
+appear as a user message. Until it finds a match, status shows `uncertain`
+and the monitor leaves the send on hold.
 
 Codex checks thread status and accepts the turn start in separate requests.
 If another turn starts in the original thread between those requests, Codex
 can add the Wake-up to that active turn. Walkaway then records it as delivered
 in the original thread, where it appears as part of the turn already underway.
+If the running turn ends before a steer arrives, Codex rejects the steer and
+the next pass starts a new turn. A turn waiting on an approval takes the
+steered Wake-up once it resumes. Codex holds steered input until the turn's
+next step. Walkaway has not yet verified against a live daemon what happens
+if the turn is interrupted before that step.
 [Codex App Server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/TurnStartParams.json)
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.

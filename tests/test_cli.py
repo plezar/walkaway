@@ -542,7 +542,12 @@ def idle_daemon_responder(turns, turn_id, *, drop_reply=False):
                         history = [
                             {
                                 "id": turn_id,
-                                "items": [{"type": "userMessage", "content": turns[0]["input"]}],
+                                "items": [
+                                    {
+                                        "type": "userMessage",
+                                        "content": turns[0]["input"],
+                                    }
+                                ],
                             }
                         ]
                     result = {"data": history, "nextCursor": None}
@@ -889,8 +894,11 @@ grep -qx ready "$WALKAWAY_LAUNCH_STDOUT"
 
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize("mode", ["single", "array", "array-log-error"])
-def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
+def test_wake_up_waits_for_idle_when_turn_cannot_be_steered(
+    cli, exit_code, outcome, mode
+):
     turns = []
+    steers = []
     status = "active"
 
     def respond(socket):
@@ -908,6 +916,15 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
                         "status": {"type": status},
                     }
                 }
+            elif method == "thread/turns/list":
+                turn = {"id": "review-turn", "status": "inProgress", "items": []}
+                result = {"data": [turn], "nextCursor": None}
+            elif method == "turn/steer":
+                # A review turn cannot be steered, so the Wake-up waits for idle.
+                steers.append(request["params"])
+                error = {"code": -32600, "message": "active turn is not steerable"}
+                socket.send(json.dumps({"id": request["id"], "error": error}))
+                continue
             else:
                 assert method == "turn/start"
                 turns.append(request["params"])
@@ -946,6 +963,9 @@ def test_wake_up_in_original_idle_thread_once(cli, exit_code, outcome, mode):
         Thread(target=server.serve_forever, daemon=True).start()
         [busy] = cli("monitor", "--once")
         assert not turns
+        assert [steer["expectedTurnId"] for steer in steers] == ["review-turn"]
+        assert busy["wake_up"]["state"] == "pending"
+        assert "not steerable" in busy["wake_up"]["error"]
         if mode == "array-log-error":
             legacy_sge_job(array_range="65", scheduler_id="414")
             Path("fail-last-batch").touch()
@@ -1149,6 +1169,83 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
     if kind == "local":
         assert f"Local job {job['id']} succeeded." in attempts[0][0]["text"]
         assert Path("executions").read_text() == "ran\n"
+
+
+def busy_daemon_responder(steers, *, drop_reply=False):
+    """A Codex daemon whose original thread is mid-turn in `active-turn`."""
+
+    def respond(socket):
+        for raw in socket:
+            request = json.loads(raw)
+            params = request.get("params", {})
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    result = {"userAgent": "codex"}
+                case "thread/read":
+                    assert params["threadId"] == "original"
+                    status = {"type": "active", "activeFlags": []}
+                    result = {"thread": {"id": "original", "status": status}}
+                case "thread/turns/list":
+                    assert params["threadId"] == "original"
+                    items = [{"type": "agentMessage", "text": "Working."}]
+                    items += [
+                        {"type": "userMessage", "content": steer["input"]}
+                        for steer in steers
+                    ]
+                    turn = {"id": "active-turn", "status": "inProgress", "items": items}
+                    result = {"data": [turn], "nextCursor": None}
+                case "turn/steer":
+                    assert params["threadId"] == "original"
+                    steers.append(params)
+                    if drop_reply and len(steers) == 1:
+                        return
+                    result = {"turnId": params["expectedTurnId"]}
+                case _:
+                    pytest.fail(f"Unexpected Codex RPC: {request}")
+            socket.send(json.dumps({"id": request["id"], "result": result}))
+
+    return respond
+
+
+def test_busy_thread_receives_wake_up_mid_turn(cli):
+    legacy_sge_job()
+    finish_job()
+    steers = []
+    with unix_serve(busy_daemon_responder(steers), "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [delivered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == [delivered]
+    [steer] = steers
+    assert steer["expectedTurnId"] == "active-turn"
+    wake_id = delivered["wake_up"]["id"]
+    assert steer["input"][0]["text"].startswith(f"Walkaway Wake-up {wake_id}.")
+    assert "CRC job 413 succeeded." in steer["input"][0]["text"]
+    assert delivered["wake_up"] == {
+        "id": wake_id,
+        "state": "delivered",
+        "turn_id": "active-turn",
+    }
+
+
+def test_dropped_steer_reply_is_reconciled_after_monitor_restart(cli):
+    legacy_sge_job()
+    finish_job()
+    steers = []
+    responder = busy_daemon_responder(steers, drop_reply=True)
+    with unix_serve(responder, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [uncertain] = cli("monitor", "--once")
+        assert uncertain["wake_up"]["state"] == "uncertain"
+        [recovered] = cli("monitor", "--once")
+        assert cli("monitor", "--once") == cli("status") == [recovered]
+    assert len(steers) == 1
+    assert recovered["wake_up"] == {
+        "id": uncertain["wake_up"]["id"],
+        "state": "delivered",
+        "turn_id": "active-turn",
+    }
 
 
 def test_stdout_tail_can_start_mid_character(cli):

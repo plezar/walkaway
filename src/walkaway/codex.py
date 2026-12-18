@@ -71,14 +71,21 @@ class Thread:
 
     def deliver(self, wake_id, message, before_send):
         with connect(self.socket()) as call:
+            # A busy conversation takes the Wake-up into its running turn.
+            running_turn_id = None
             if thread_status(call, self.thread_id, resume=True) != "idle":
-                return None
+                running_turn_id = active_turn_id(call, self.thread_id)
+                if running_turn_id is None:
+                    return None
             before_send()
             try:
-                result = start_turn(call, self.thread_id, message)
+                if running_turn_id is None:
+                    result = start_turn(call, self.thread_id, message)
+                    return delivery_turn_id(result["turn"]["id"])
+                result = steer_turn(call, self.thread_id, running_turn_id, message)
+                return delivery_turn_id(result["turnId"])
             except RPCError as error:
                 raise TurnRejected(*error.args) from error
-            return delivery_turn_id(result["turn"])
 
     def reconcile(self, wake_id):
         with connect(self.socket()) as call:
@@ -166,21 +173,46 @@ def thread_status(call, thread_id, *, resume=False):
     return status
 
 
+def text_input(message):
+    return [{"type": "text", "text": message, "text_elements": []}]
+
+
 def start_turn(call, thread_id, message):
+    return call("turn/start", threadId=thread_id, input=text_input(message))
+
+
+def steer_turn(call, thread_id, turn_id, message):
     return call(
-        "turn/start",
+        "turn/steer",
         threadId=thread_id,
-        input=[{"type": "text", "text": message, "text_elements": []}],
+        expectedTurnId=turn_id,
+        input=text_input(message),
     )
 
 
-def turn_page(call, thread_id, *, limit, cursor=None):
+def active_turn_id(call, thread_id):
+    """The thread's running turn, or None if it has just finished."""
+    page = turn_page(
+        call, thread_id, limit=1, items_view="notLoaded", sort_direction="desc"
+    )
+    for turn in page["data"]:
+        if turn["status"] not in {"completed", "interrupted", "failed", "inProgress"}:
+            raise ValueError("Codex returned an invalid turn status")
+        if turn["status"] == "inProgress":
+            return delivery_turn_id(turn["id"])
+    return None
+
+
+def turn_page(
+    call, thread_id, *, limit, cursor=None, items_view="full", sort_direction=None
+):
     result = call(
         "thread/turns/list",
         threadId=thread_id,
-        itemsView="full",
+        itemsView=items_view,
         limit=limit,
         cursor=cursor,
+        sortDirection=sort_direction,
     )
     if not isinstance(result, dict) or not isinstance(result.get("data"), list):
         raise TypeError("Codex returned an invalid turn history response")
@@ -218,8 +250,7 @@ def verify_thread(path, thread_id):
             )
 
 
-def delivery_turn_id(turn):
-    turn_id = turn["id"]
+def delivery_turn_id(turn_id):
     if not isinstance(turn_id, str) or not turn_id:
         raise ValueError("Invalid delivery turn ID")
     return turn_id
@@ -235,7 +266,7 @@ def find_delivery(call, thread_id, marker):
                     part["type"] == "text" and part["text"].startswith(marker)
                     for part in item["content"]
                 ):
-                    return delivery_turn_id(turn)
+                    return delivery_turn_id(turn["id"])
         cursor = page.get("nextCursor")
         if cursor is None:
             return None
