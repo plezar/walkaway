@@ -2,6 +2,7 @@
 
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -44,10 +45,46 @@ def test_skill_references_resolve_within_plugin(codex_plugin):
             assert resolved.is_relative_to(plugin), (path, target)
 
 
-def test_skills_do_not_name_an_agent_host(codex_plugin):
+def test_policy_skill_is_host_neutral(codex_plugin):
     _, skills = codex_plugin
-    for name in SKILL_LINKS:
+    for name in ("rendezvous-policy",):
         path = skills / name / "SKILL.md"
         # Link targets are file paths, not guidance.
         prose = re.sub(r"\]\([^)]*\)", "]", path.read_text())
         assert not re.search(r"codex|claude", prose, re.IGNORECASE), path
+
+
+def test_claude_plugin_resolves_shared_skills_and_hook(codex_plugin):
+    marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
+    (entry,) = marketplace["plugins"]
+    plugin = (ROOT / entry["source"]).resolve()
+    manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_text())
+    codex_manifest = json.loads((plugin / ".codex-plugin/plugin.json").read_text())
+    assert manifest["name"] == entry["name"] == codex_manifest["name"]
+    assert manifest["version"] == codex_manifest["version"]
+    assert plugin / "skills" == codex_plugin[1]
+    for name in SKILL_LINKS:
+        assert (plugin / "skills" / name / "SKILL.md").is_file()
+    configuration = json.loads((plugin / "hooks/hooks.json").read_text())
+    (event,) = configuration["hooks"]["SessionStart"]
+    (hook,) = event["hooks"]
+    assert hook["type"] == "command"
+    assert hook["command"] == 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/session-start.sh"'
+    assert (plugin / "scripts/session-start.sh").is_file()
+
+
+def test_session_start_hook_forwards_input_from_outside_plugin(tmp_path, monkeypatch):
+    command = tmp_path / "walkaway"
+    command.write_text('#!/bin/sh\n[ "$1" = session-start ] || exit 1\ncat\n')
+    command.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    payload = '{"session_id":"fixture","source":"resume"}'
+    result = subprocess.run(
+        ["sh", ROOT / "scripts/session-start.sh"],
+        cwd=tmp_path,
+        input=payload,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert result.stdout == payload

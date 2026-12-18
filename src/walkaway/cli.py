@@ -35,7 +35,7 @@ WAKE_POLICIES = {
 
 def verify_wake_up(home, conversation):
     try:
-        service.require_monitor(home)
+        service.require_monitor(home, conversation)
         conversation.preflight()
     except hosts.ERRORS as error:
         raise SystemExit(

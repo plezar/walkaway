@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import codex, lifecycle
+from . import claude, codex, lifecycle
 
 
 def codex_home():
@@ -77,9 +77,16 @@ def align(home, python, *, publish=None, wait=False):
     if not loaded and monitor_running(home):
         raise ValueError("Stop the existing Walkaway monitor before running setup")
 
+    previous = path.read_bytes() if path.exists() else None
+    previous_env = (
+        plistlib.loads(previous).get("EnvironmentVariables", {}) if previous else {}
+    )
+    claude_setup = claude.Session.detected()
     environment = {
         "PATH": os.getenv("PATH", os.defpath),
-        "CODEX_HOME": codex_home(),
+        "CODEX_HOME": previous_env.get("CODEX_HOME", codex_home())
+        if claude_setup
+        else codex_home(),
         "WALKAWAY_HOME": str(home),
     }
     agent = {
@@ -92,11 +99,11 @@ def align(home, python, *, publish=None, wait=False):
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     data = plistlib.dumps(agent)
-    previous = path.read_bytes() if path.exists() else None
     bootstrap = [launchctl, "bootstrap", domain, str(path)]
     if loaded and previous == data:
         if wait and not monitor_running(home):
-            codex.daemon_socket(start=True)
+            if not claude_setup:
+                codex.daemon_socket(start=True)
             subprocess.run([launchctl, "kickstart", target], check=True, timeout=15)
             wait_for_monitor(home, running=True)
         if publish is not None:
@@ -106,7 +113,8 @@ def align(home, python, *, publish=None, wait=False):
             raise ValueError(
                 f"Restore the missing launchd configuration at {path} before setup"
             )
-        codex.daemon_socket(start=True)
+        if not claude_setup:
+            codex.daemon_socket(start=True)
         replacing = previous != data and (previous is not None or publish is not None)
         if replacing and (outstanding := lifecycle.outstanding_work(home)):
             raise OutstandingWork(outstanding)
@@ -177,11 +185,11 @@ def registered_interpreter(home):
     return None
 
 
-def require_monitor(home):
+def require_monitor(home, conversation):
     _, path = launch_agent(home)
     if not path.is_file():
         raise ValueError(
-            "Run walkaway setup to enable Wake-ups from regular Codex sessions"
+            "Run walkaway setup to enable Wake-ups from Agent host sessions"
         )
     with path.open("rb") as config:
         agent = plistlib.load(config)
@@ -193,7 +201,10 @@ def require_monitor(home):
         raise ValueError(
             "The monitor uses a different Walkaway environment. Run the plugin setup script"
         )
-    if agent["EnvironmentVariables"]["CODEX_HOME"] != codex_home():
+    if (
+        isinstance(conversation, codex.Thread)
+        and agent["EnvironmentVariables"].get("CODEX_HOME") != codex_home()
+    ):
         raise ValueError("Run walkaway setup with the current CODEX_HOME")
     if not monitor_running(home):
         raise ValueError(

@@ -121,6 +121,18 @@ def test_installed_command(cli, installed_python, setup_installed_monitor, tmp_p
     assert_completed_job(cli, job, tmp_path)
 
 
+def test_claude_setup_without_codex_daemon(
+    cli, installed_python, setup_installed_monitor, tmp_path, monkeypatch
+):
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    (tmp_path / "codex").write_text("#!/bin/sh\nexit 1\n")
+    result = setup_installed_monitor()
+    assert result["monitor"].startswith("io.walkaway.monitor.")
+    assert (tmp_path / "service-events").read_text() == "bootstrap\n"
+    assert setup_installed_monitor() == result
+
+
 def installed_cli(*args):
     return json.loads(subprocess.check_output(["walkaway", *args], timeout=30))
 

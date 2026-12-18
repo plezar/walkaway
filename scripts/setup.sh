@@ -8,7 +8,9 @@ case "$#:${1-}" in
 esac
 [ "$(uname -s)" = Darwin ] || fail 'requires macOS with a logged-in graphical session.'
 command -v uv >/dev/null 2>&1 || fail 'install uv: https://docs.astral.sh/uv/getting-started/installation/ then retry.'
-command -v codex >/dev/null 2>&1 || fail 'install and authenticate Codex CLI: https://developers.openai.com/codex/cli/ then retry.'
+if [ -z "${CLAUDECODE:-}" ]; then
+  command -v codex >/dev/null 2>&1 || fail 'install and authenticate Codex CLI: https://developers.openai.com/codex/cli/ then retry.'
+fi
 python=$(uv python find --no-project '>=3.12') || fail 'Python 3.12+ is required; run uv python install 3.12, then retry.'
 plugin=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 manifest="$plugin/.codex-plugin/runtime.json"

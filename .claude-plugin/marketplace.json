@@ -1,0 +1,5 @@
+{
+  "name": "walkaway",
+  "owner": {"name": "plezar"},
+  "plugins": [{"name": "walkaway", "source": "./"}]
+}

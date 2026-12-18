@@ -34,7 +34,37 @@ If setup fails, report the diagnostic. Check the pinned release, uv, launchd,
 and the state directory's `monitor.log` as indicated. Keep the state directory,
 old tool environment, and saved results available for recovery.
 
+### Claude Code setup
+
+In Claude Code, check the current permission mode and ask the user whether
+they normally run with bypass permissions if that is unclear. Only users
+who run in bypass-permissions mode need to consider changing
+`crossSessionInbound`: Walkaway's messages can otherwise be held for
+approval and expire. Other users do not need to change this setting.
+
+Inspect effective settings before proposing a change, including managed
+(organization), project and project-local settings. If a project or
+organization sets `crossSessionInbound: "hold"`, warn the user that
+Wake-ups require approval and leave settings alone. If already accepted,
+leave the setting alone. Otherwise, for bypass-permissions users only,
+explain that setting `crossSessionInbound: "accept"` allows any program
+running as their user to start turns in such sessions. Ask explicitly
+whether they want to enable this. On affirmative consent alone, update
+the user-level settings file (`~/.claude/settings.json`, or
+`$CLAUDE_CONFIG_DIR/settings.json` when configured), preserving other
+settings. If they decline, leave settings unchanged and explain that
+Wake-ups may require approval.
+
 ## Delegate work
+
+In Claude Code, native background Bash, Monitor and /loop may be enough
+for work that only needs the current process. Walkaway adds value for
+scheduler jobs requiring submission reconciliation, custom Rendezvous
+policies, and work that needs to survive crashes, reboots or a closed
+conversation. The user's instructions determine which tool to use.
+On the first successful handoff in a Claude Code session, mention once
+that `/bg` lets the conversation act on the Wake-up while the user is
+away. Do not repeat that reminder on later handoffs in the same session.
 
 Run Walkaway from the originating conversation so it inherits that
 conversation's address from the environment. Never set, override, or unset

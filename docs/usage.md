@@ -9,6 +9,13 @@ codex plugin marketplace add plezar/walkaway --ref v0.2.0
 codex plugin add walkaway@walkaway
 ```
 
+Or install the Claude Code plugin:
+
+```sh
+claude plugin marketplace add plezar/walkaway
+claude plugin install walkaway@walkaway
+```
+
 Then ask: **“Use the Walkaway skill to set up Walkaway on this Mac.”**
 The plugin bundles both Walkaway and Rendezvous policy skills. Its setup
 script reads the [runtime declaration](../.codex-plugin/runtime.json) and installs
@@ -17,7 +24,7 @@ This is GitHub distribution. Public marketplace listing and PyPI distribution
 are outside the setup workflow.
 
 Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
-an authenticated Codex CLI supporting the shared local daemon. Linux, native
+an authenticated Codex CLI supporting the shared local daemon or Claude Code supporting cross-session messaging. Linux, native
 Windows, and other agent hosts are outside the supported scope. See the
 [compatibility results](verification/plugin-installation.md#codex-release-coverage)
 for tested combinations. An untested Codex version can delegate when its
@@ -28,8 +35,8 @@ missing, run `uv python install 3.12`. Setup prints actionable prerequisite
 errors. The Walkaway repository is public. Local jobs require no SSH or
 scheduler setup.
 
-Setup prints the PATH export for the current agent shell. It starts or reuses
-Codex's daemon and registers one launchd monitor per WALKAWAY_HOME against the
+Setup prints the PATH export for the current agent shell. For Codex it starts or reuses
+the shared daemon. For both hosts it registers one launchd monitor per WALKAWAY_HOME against the
 persistent interpreter. Setup stages an eligible replacement alongside the
 older installation, starts the monitor on the new interpreter, and then
 switches the public `walkaway` command. Keep the tool environments and
@@ -65,7 +72,7 @@ For development only, use `uv sync --no-editable` from this checkout and
 
 ## Local commands
 
-From the originating Codex thread, run a command with its arguments:
+From the originating agent conversation, run a command with its arguments:
 
 ```sh
 walkaway run -- python -m pytest -q
