@@ -4,10 +4,9 @@ Ran [issue #41](https://github.com/plezar/walkaway/issues/41) on December 18,
 2026 (UTC) on macOS arm64 with Claude Code 2.1.352. This note checks the
 Claude Code behaviour that
 [ADR 0002](../adr/0002-deliver-claude-code-wake-ups-through-cross-session-messaging.md)
-relies on. Rows marked **pending** need a person at a terminal and are not yet
-observed.
+relies on.
 
-The receiving session was a backgrounded Claude Code session
+For the wire-format probes, the receiving session was a backgrounded Claude Code session
 (`CLAUDE_CODE_SESSION_ATTENDED=0`, daemon backend) in auto mode, with no
 `crossSessionInbound` setting in user or project settings. A Python script
 connected to the session's `CLAUDE_CODE_MESSAGING_SOCKET` as a plain local
@@ -39,7 +38,7 @@ nothing is queued and nothing is returned.
 The socket sends no acknowledgement, hold notice or refusal. A sender
 can't tell accepted, held and dropped messages apart from the socket alone.
 
-In this session the token was not enforced. Claude Code identified the sender
+In every session tested, the token was not enforced. Claude Code identified the sender
 by its process ID: each delivered message is recorded with
 `"origin":{"kind":"peer","from":"unknown","verifiedPeerPid":<pid>}`.
 
@@ -60,19 +59,43 @@ Wake-up was delivered. This is the only delivery evidence found.
 
 ## Results
 
+The interactive checks ran on the same day in real `claude` processes
+driven through a pseudo-terminal, using a throwaway project whose
+SessionStart hook logged its input and environment. The person running
+#41 also repeated the dialog, accept and `/bg` checks by hand.
+
 | Scenario | Observation |
 | --- | --- |
 | Busy session | Three messages sent during a tool call were queued at once and shown to the agent with that tool call's result, as a `system-reminder` saying another Claude session sent a message. They arrived between tool calls; the turn kept running. |
-| Idle session | A detached process sent `Walkaway Wake-up probe-idle-41.` 30 seconds after the turn ended. It was queued and dequeued within 2 ms and started a new turn, with the message as that turn's user prompt. |
-| Backgrounded (`/bg`-style) session | The idle result above was in a backgrounded, unattended session. **Pending:** start an interactive session, run `/bg`, close its terminal, then send a message. |
-| Default `crossSessionInbound` | No approval dialog and no hold in this session. **Pending:** the same check in an interactive session that prompts for permissions. The binary says messages are held for review when the receiver bypasses permission prompts and the sender did not state its permission mode. It also says held messages are dropped after 5 minutes by default (`dialogExpiry`), and that non-interactive and desktop sessions cannot show the dialog. |
-| `crossSessionInbound: "accept"` | **Pending.** |
-| Resume | Headless `claude -p --session-id <id>`, then `claude -p --resume <id>`: same `CLAUDE_CODE_SESSION_ID`, new socket (`/tmp/cc-socks/<pid>.sock`, named after the new process). **Pending:** the same check with interactive `claude --resume`. |
+| Idle session | A message sent to an idle session started a new turn, with the message as that turn's user prompt. Seen in interactive sessions in manual and auto mode, and in a backgrounded session. |
+| Default `crossSessionInbound`, manual mode | No approval dialog. The interactive session started a new turn and replied straight away. Same in auto mode. |
+| `crossSessionInbound: "accept"` | No dialog; delivered and answered (manual check). |
+| Bypass-permissions receiver | **Not observed.** Starting a session in bypass mode first asks you to accept a risk warning, which may be saved to the user's config. The binary's text says such a session holds messages from senders that don't state a permission mode, as Walkaway's don't. A held message waits for a dialog and is dropped after 5 minutes by default (`dialogExpiry`). Non-interactive and desktop sessions can't show the dialog. |
+| Interactive `claude --resume <id>` | Same session ID, new process, new socket and token. SessionStart fired with `"source":"resume"`, the same `session_id`, and the new socket and token in its environment. A message to the new socket started a turn. |
+| Headless `claude -p --resume <id>` | Same session ID, new socket. |
+| `/bg`, then terminal closed | `/bg` hands the conversation to a pre-started `claude bg-spare` process and **forks it to a new session ID**. The original process exits and its socket is removed, so a send to the socket recorded at startup fails with `FileNotFoundError` (seen in the manual check). In the spare, SessionStart fires with `"source":"fork"`, the new `session_id`, and the spare's socket and token. With the terminal closed, a message to that socket started a new turn, and the agent replied. |
+
+### Following a `/bg` fork
+
+The SessionStart input for a fork contains only the new `session_id`, with no
+parent field. The link back to the original session is recorded in two
+undocumented places:
+
+- `~/.claude/jobs/<first 8 characters of the new session ID>/state.json`
+  has `"movedFromSessionId": "<original session ID>"`. It exists when the
+  fork's SessionStart hook runs.
+- The fork's transcript gets
+  `{"type":"derived-from","sessions":[{"id":"<original>","via":"fork"}]}`.
+  The transcript file isn't written until the forked session does something,
+  so this record is missing while the hook runs.
+
+The fork's transcript copies the original's history, including any earlier
+`Walkaway Wake-up <id>` messages.
 
 ## Contradictions with ADR 0002
 
-- The ADR and #40 treat the token as the socket's authentication. In this
-  session the token was ignored; Claude Code checked the sender's process ID.
+- The ADR and #40 treat the token as the socket's authentication. In these
+  runs the token was ignored; Claude Code checked the sender's process ID.
   Walkaway should still send the token, but it is not an access control here.
 - #40 expected acknowledgement semantics from the socket. There are none, so
   at-most-once delivery can't rely on the socket. Reconciliation must instead
@@ -81,6 +104,11 @@ Wake-up was delivered. This is the only delivery evidence found.
 - A Wake-up sent to a session that holds messages can be dropped after the
   dialog expires, and the sender is not told. Walkaway can't tell a held
   Wake-up from a delivered one until it shows up in the transcript.
+- The ADR keys a conversation by session ID and assumes a resumed or
+  backgrounded conversation keeps it. `/bg` breaks that: the conversation
+  continues under a new session ID, so a Wake-up recorded for the original ID
+  is never delivered unless Walkaway follows the fork link above. The only
+  link available when the hook runs is an internal state file.
 
 ## Reproduce
 
