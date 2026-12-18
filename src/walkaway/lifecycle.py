@@ -29,8 +29,8 @@ def wake_up_marker(wake_id: str) -> str:
     return f"Walkaway Wake-up {wake_id}."
 
 
-def wake_up_message(wake_id: str, label: str, outcome: str) -> str:
-    return f"{wake_up_marker(wake_id)} {label} {outcome}."
+def wake_up_message(wake_id: str, subject: str, outcome: str) -> str:
+    return f"{wake_up_marker(wake_id)} {subject} {outcome}."
 
 
 class WakeUp(TypedDict):

@@ -280,11 +280,11 @@ def deliver_wake_up(home, job):
 
     match job.get("kind"):
         case "local":
-            label = f"Local job {job['id']}"
+            subject = f"Local job {job['id']}"
         case "watch":
-            label = f"Watch {job['id']}"
+            subject = f"Watch {job['id']}"
         case _:
-            label = f"CRC job {job['scheduler_id']}"
+            subject = f"CRC job {job['scheduler_id']}"
     outcome = (
         "met its Rendezvous condition" if job.get("policy_executable") else job["state"]
     )
@@ -302,11 +302,11 @@ def deliver_wake_up(home, job):
                 post_notification(
                     wake,
                     "held",
-                    f"{label} {outcome}. Approve Walkaway's message in "
+                    f"{subject} {outcome}. Approve Walkaway's message in "
                     f"{conversation.describe()} to receive its Wake-up.",
                 )
         if should_send:
-            message = lifecycle.wake_up_message(wake["id"], label, outcome)
+            message = lifecycle.wake_up_message(wake["id"], subject, outcome)
             receipt = conversation.deliver(wake["id"], message, before_send)
         if receipt:
             lifecycle.acknowledge(wake, receipt)
@@ -317,7 +317,7 @@ def deliver_wake_up(home, job):
         lifecycle.reject_delivery(wake, str(error))
     except lifecycle.Unreachable as error:
         wake["error"] = str(error)
-        post_notification(wake, "unreachable", f"{label} {outcome}. {error}")
+        post_notification(wake, "unreachable", f"{subject} {outcome}. {error}")
     except hosts.ERRORS as error:
         wake["error"] = str(error)
     lifecycle.save(home, job)
