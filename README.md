@@ -6,7 +6,9 @@ Walk away from long-running work. When it finishes or meets a condition you set,
 
 These installation commands require the v0.3.0 release.
 
-You'll need macOS, an authenticated Codex or Claude Code CLI, uv, and Python 3.12 or newer. Run these commands in a terminal:
+You'll need macOS, an authenticated Codex or Claude Code CLI, uv, and Python 3.12 or newer. Install Python if needed, then choose the plugin for your Agent host.
+
+**Codex CLI**
 
 ```sh
 uv python install 3.12
@@ -14,16 +16,18 @@ codex plugin marketplace add plezar/walkaway --ref v0.3.0
 codex plugin add walkaway@walkaway
 ```
 
-For Claude Code, install the shared plugin using:
+**Claude Code CLI**
 
 ```sh
 claude plugin marketplace add plezar/walkaway
 claude plugin install walkaway@walkaway
 ```
 
-Open your agent in your project and ask:
+Open your agent in your project and ask (the same setup works for both hosts):
 
 > Use the Walkaway skill to set up Walkaway on this Mac.
+
+Claude Code needs cross-session messaging (introduced in v2.1.224). Use `/bg` before leaving if you want Claude to act on a Wake-up while you are away. If you close the conversation without backgrounding it, Walkaway keeps the Wake-up pending, posts a macOS notification, and delivers it when you resume.
 
 To try a Wake-up, ask your agent to use Walkaway to run a 30-second job that prints `walkaway-demo`, end its turn, and show you the output when it resumes.
 

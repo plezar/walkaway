@@ -29,10 +29,9 @@ Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
 an authenticated Codex CLI supporting the shared local daemon or Claude Code supporting cross-session messaging. Linux, native
 Windows, and other agent hosts are outside the supported scope. See the
 [compatibility results](verification/plugin-installation.md#codex-release-coverage)
-for tested combinations. An untested Codex version can delegate when its
-capability checks pass.
+for tested Codex combinations and [Claude Code messaging verification](verification/claude-code-cross-session-messaging.md) for Claude Code. An untested version of either host can delegate when its capability checks pass.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-[Codex CLI](https://developers.openai.com/codex/cli/) if missing. If Python is
+the [Codex CLI](https://developers.openai.com/codex/cli/) or Claude Code CLI if missing. If Python is
 missing, run `uv python install 3.12`. Setup prints actionable prerequisite
 errors. The Walkaway repository is public. Local jobs require no SSH or
 scheduler setup.
@@ -51,18 +50,70 @@ release alone does not trigger an upgrade. If setup reports `deferred`, wait
 for the listed jobs, watches, and Wake-ups to clear. Follow the returned
 guidance for new work. See the [Walkaway skill](../skills/walkaway/SKILL.md).
 
-Use plain `walkaway status` for JSON job status. Setup prints the service
+Use plain `walkaway status` for JSON job status, including each job's Agent host. Setup prints the service
 label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
 
 ```sh
 launchctl print "gui/$(id -u)/<monitor-label>"
 ```
 
-Before launching work, Walkaway verifies monitor and originating-thread
+Before launching work, Walkaway verifies monitor and originating-conversation
 access. If preflight fails, the agent should report the diagnostic and
 continue ordinary execution and polling under applicable resource rules.
 Reconcile an uncertain handoff before retrying to avoid duplicate work.
 Start Codex with plain `codex` for shared-daemon support.
+
+### Claude Code permissions and compatibility
+
+Claude Code must provide a reachable cross-session messaging socket and its
+token, as well as the originating session ID and transcript. Cross-session
+messaging was introduced in Claude Code v2.1.224. Walkaway checks the actual
+capabilities before launch, including on newer releases.
+
+For example, if the session has no messaging socket or token, the command
+reports:
+
+```text
+Walkaway preflight refused the handoff before launch: This Claude Code session has no cross-session messaging (CLAUDE_CODE_MESSAGING_SOCKET and CLAUDE_CODE_MESSAGING_TOKEN unset). Wake-ups need Claude Code v2.1.224 or later with cross-session messaging enabled
+Continue with ordinary execution and polling under your project's resource rules.
+```
+
+An unreachable socket produces a similar diagnostic naming the socket and
+connection error. The agent reports the error, runs the work directly and
+polls for its result, using the scheduler when required. You can continue
+the task in the current Claude Code conversation.
+
+During setup, the agent checks whether you use bypass-permissions mode.
+In that mode, incoming Walkaway messages can be held for approval and expire.
+You can opt in to `"crossSessionInbound": "accept"` in your user settings
+(`~/.claude/settings.json`, or `$CLAUDE_CONFIG_DIR/settings.json`).
+This lets any program running as your user start turns in such sessions.
+The agent asks for explicit consent before enabling it. If you decline,
+messages can still arrive and require your approval. When a project or
+organization sets `hold`, setup warns you and leaves that configuration
+alone. Other permission modes need no change.
+
+### Claude Code Wake-ups
+
+When your Rendezvous policy is satisfied, an open idle conversation receives
+a Wake-up as an incoming message. A busy conversation receives it between
+tool calls. On the first successful handoff in each session, the agent
+reminds you that `/bg` backgrounds Claude Code so the conversation can act
+on its Wake-up while you are away. Walkaway follows the backgrounded
+conversation through the plugin's SessionStart hook.
+
+If you close Claude Code without using `/bg`, Walkaway keeps the Wake-up
+pending and posts a macOS notification with the job outcome and a resume
+hint. Resume the originating conversation using Claude Code's resume
+command. The hook records the new process and delivers the pending Wake-up.
+It runs silently when there is nothing pending.
+
+If Claude holds a message for approval, Walkaway preserves the job evidence
+and watches for the Wake-up to appear in the conversation transcript. It
+posts a notification asking you to approve the message. If the held message
+expires or its process exits, the Wake-up can be sent again when you resume
+the conversation in a new process. Walkaway records delivery once the
+Wake-up marker appears in the transcript.
 
 The plugin format and Git marketplace commands are documented in
 [OpenAI's plugin packaging guide](https://developers.openai.com/plugins/build/plugins)
@@ -74,7 +125,7 @@ For development only, use `uv sync --no-editable` from this checkout and
 
 ## Local commands
 
-From the originating agent conversation, run a command with its arguments:
+From the originating agent conversation, run a command with its arguments. Walkaway detects the Agent host automatically. If Claude Code is running inside a Codex terminal and both hosts are detected, pass `--host claude` or `--host codex` before `--` to select the originating host.
 
 ```sh
 walkaway run -- python -m pytest -q
@@ -128,7 +179,7 @@ watch from the saved launch result. Choose either `--policy` or `--wake-on`.
 
 ### Watch existing work
 
-Use `run --policy` in the originating Codex thread if an operation is already
+Use `run --policy` in the originating conversation if an operation is already
 running or you are waiting for an artifact. Save this example as `check-report`
 and make it executable with `chmod +x check-report`.
 
@@ -151,7 +202,7 @@ can continue after the Wake-up.
 ## Launch an SGE job
 
 Use your site's scheduler command as the launcher and an executable policy
-to check the workload. For example, from the originating Codex thread on a
+to check the workload. For example, from the originating conversation on a
 Mac with noninteractive access to Notre Dame CRC, run this from the checkout.
 
 ```sh
