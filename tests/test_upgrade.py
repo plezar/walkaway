@@ -16,6 +16,11 @@ from websockets.sync.server import unix_serve
 
 pytest_plugins = ["test_cli"]
 
+RELEASE = json.loads(
+    (Path(__file__).resolve().parents[1] / ".codex-plugin/runtime.json").read_text()
+)
+TARGET_VERSION = RELEASE["version"]
+
 
 @pytest.fixture
 def deploy(cli, tmp_path):
@@ -56,8 +61,8 @@ fi
     def setup(*compatible, repair=False, check=True):
         manifest = {
             "compatible": list(compatible),
-            "version": "0.2.0",
-            "source": "git+https://github.com/plezar/walkaway.git@v0.2.0",
+            "version": TARGET_VERSION,
+            "source": RELEASE["source"],
         }
         Path("bin/release.json").write_text(json.dumps(manifest))
         result = subprocess.run(
@@ -96,11 +101,13 @@ def test_busy_runtime_defers_upgrade(deploy, cli, compatible, action):
     }
     Path("watch.json").write_text(json.dumps(job))
     result = json.loads(
-        deploy("0.2.0", *(["0.1.0"] if compatible else []), repair=compatible).stdout
+        deploy(
+            TARGET_VERSION, *(["0.1.0"] if compatible else []), repair=compatible
+        ).stdout
     )
     assert result["status"] == "deferred"
     assert result["installed_version"] == "0.1.0"
-    assert result["target_version"] == "0.2.0"
+    assert result["target_version"] == TARGET_VERSION
     assert result["outstanding"] == ["watch"]
     assert action in result["guidance"]
     assert cli("status") == [job]
@@ -127,7 +134,7 @@ def test_other_outstanding_work_also_defers_upgrade(deploy, state, wake, policy)
     if policy:
         job["policy_executable"] = "/old-project/rendezvous"
     Path("saved.json").write_text(json.dumps(job))
-    result = json.loads(deploy("0.2.0").stdout)
+    result = json.loads(deploy(TARGET_VERSION).stdout)
     assert result["status"] == "deferred"
     assert result["outstanding"] == ["saved"]
     assert json.loads(Path("saved.json").read_text()) == job
@@ -158,7 +165,7 @@ def controlled_services(deploy, release_wheel, tmp_path, monkeypatch):
     (tmp_path / "uv").write_text(
         f"""#!/bin/sh
 set -eu
-test "$*" = 'tool install --python >=3.12 --from git+https://github.com/plezar/walkaway.git@v0.2.0 walkaway'
+test "$*" = 'tool install --python >=3.12 --from {RELEASE["source"]} walkaway'
 exec {uv} tool install --python '>=3.12' --from {wheel} walkaway
 """
     )
@@ -204,9 +211,9 @@ pid.write_text(str(process.pid))
 
 
 def test_compatible_cli_is_retained_without_repair(deploy, controlled_services):
-    initial = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    initial = json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     pid = Path("monitor.pid").read_text()
-    repeated = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    repeated = json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     assert initial == repeated
     assert initial["status"] == "reused"
     assert initial["installed_version"] == "0.1.0"
@@ -217,7 +224,7 @@ def test_compatible_cli_is_retained_without_repair(deploy, controlled_services):
 def test_eligible_upgrade_aligns_installed_command_and_monitor(
     deploy, controlled_services, tmp_path
 ):
-    initial = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    initial = json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     previous_pid = Path("monitor.pid").read_text()
     policy = tmp_path / "old-policy"
     policy.write_text("#!/bin/sh\ntest -s evidence.txt\n")
@@ -238,9 +245,9 @@ def test_eligible_upgrade_aligns_installed_command_and_monitor(
         "wake_up": {"id": "original-wake", "state": "delivered", "turn_id": "old-turn"},
     }
     Path("saved.json").write_text(json.dumps(job))
-    result = json.loads(deploy("0.2.0").stdout)
+    result = json.loads(deploy(TARGET_VERSION).stdout)
     assert result["status"] == "aligned"
-    assert result["installed_version"] == "0.2.0"
+    assert result["installed_version"] == TARGET_VERSION
     assert result["monitor"] == initial["monitor"]
     pid = Path("monitor.pid").read_text()
     assert pid != previous_pid
@@ -252,7 +259,7 @@ def test_eligible_upgrade_aligns_installed_command_and_monitor(
     assert agent["EnvironmentVariables"]["CODEX_HOME"] == os.environ["CODEX_HOME"]
     assert json.loads(subprocess.check_output([command, "status"])) == [job]
     assert Path(job["stdout"]).read_text() == "saved result\n"
-    assert json.loads(deploy("0.2.0").stdout)["status"] == "reused"
+    assert json.loads(deploy(TARGET_VERSION).stdout)["status"] == "reused"
     assert Path("monitor.pid").read_text() == pid
 
     # Resume a saved policy and deliver its Wake-up with the installed CLI.
@@ -294,28 +301,28 @@ with open('monitor.lock', 'a') as lock:
 def test_failed_activation_restores_previous_monitor_and_command(
     deploy, controlled_services
 ):
-    initial = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    initial = json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     (plist,) = Path("Library/LaunchAgents").glob("*.plist")
     previous = plist.read_bytes()
     Path("fail-start").touch()
-    result = deploy("0.2.0", check=False)
+    result = deploy(TARGET_VERSION, check=False)
     assert result.returncode != 0
     assert "Walkaway setup failed" in result.stderr
     assert "monitor.log" in result.stderr
     assert plist.read_bytes() == previous
     assert Path("bin/walkaway").resolve() == Path("old-bin/walkaway").resolve()
-    assert json.loads(deploy("0.1.0", "0.2.0").stdout) == initial
+    assert json.loads(deploy("0.1.0", TARGET_VERSION).stdout) == initial
 
 
 def test_busy_home_can_reuse_its_monitor_runtime_when_public_command_has_changed(
     deploy, controlled_services, tmp_path
 ):
-    json.loads(deploy("0.1.0", "0.2.0").stdout)
+    json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     command = tmp_path / "other-bin/walkaway"
     command.parent.mkdir()
     command.touch(mode=0o700)
     interpreter = command.with_name("python")
-    interpreter.write_text("#!/bin/sh\nprintf '0.2.0\\n'\n")
+    interpreter.write_text(f"#!/bin/sh\nprintf '{TARGET_VERSION}\\n'\n")
     interpreter.chmod(0o700)
     public = Path("bin/walkaway")
     public.unlink()
@@ -331,7 +338,7 @@ def test_busy_home_can_reuse_its_monitor_runtime_when_public_command_has_changed
         )
     )
 
-    result = json.loads(deploy("0.1.0", "0.2.0").stdout)
+    result = json.loads(deploy("0.1.0", TARGET_VERSION).stdout)
     assert result["status"] == "deferred"
     assert result["outstanding"] == ["saved"]
     assert result["installed_version"] == "0.1.0"

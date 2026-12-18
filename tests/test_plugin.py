@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -61,7 +62,18 @@ def test_claude_plugin_resolves_shared_skills_and_hook(codex_plugin):
     manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_text())
     codex_manifest = json.loads((plugin / ".codex-plugin/plugin.json").read_text())
     assert manifest["name"] == entry["name"] == codex_manifest["name"]
-    assert manifest["version"] == codex_manifest["version"]
+    runtime = json.loads((plugin / ".codex-plugin/runtime.json").read_text())
+    version = tomllib.loads((plugin / "pyproject.toml").read_text())["project"][
+        "version"
+    ]
+    assert (
+        manifest["version"]
+        == codex_manifest["version"]
+        == runtime["version"]
+        == version
+    )
+    assert runtime["source"].endswith(f"@v{version}")
+    assert runtime["compatible"] == [version]
     assert plugin / "skills" == codex_plugin[1]
     for name in SKILL_LINKS:
         assert (plugin / "skills" / name / "SKILL.md").is_file()

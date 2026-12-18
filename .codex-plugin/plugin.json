@@ -1,6 +1,6 @@
 {
   "name": "walkaway",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Delegate local work and resume the originating Codex CLI conversation on macOS.",
   "author": {"name": "plezar"},
   "repository": "https://github.com/plezar/walkaway",
