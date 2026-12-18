@@ -87,7 +87,9 @@ def test_claude_plugin_resolves_shared_skills_and_hook(codex_plugin):
 
 def test_session_start_hook_forwards_input_from_outside_plugin(tmp_path, monkeypatch):
     command = tmp_path / "walkaway"
-    command.write_text('#!/bin/sh\n[ "$1" = session-start ] || exit 1\ncat\n')
+    command.write_text(
+        '#!/bin/sh\n[ "$1" = session-start ] || exit 1\n[ "$2" = --help ] && exit 0\ncat\n'
+    )
     command.chmod(0o700)
     monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
     payload = '{"session_id":"fixture","source":"resume"}'
@@ -100,3 +102,20 @@ def test_session_start_hook_forwards_input_from_outside_plugin(tmp_path, monkeyp
         check=True,
     )
     assert result.stdout == payload
+
+
+@pytest.mark.parametrize("old_runtime", [False, True])
+def test_unconfigured_hook_is_silent(tmp_path, monkeypatch, old_runtime):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    if old_runtime:
+        command = tmp_path / "walkaway"
+        command.write_text("#!/bin/sh\necho unknown-command >&2\nexit 2\n")
+        command.chmod(0o700)
+    result = subprocess.run(
+        ["/bin/sh", ROOT / "scripts/session-start.sh"],
+        input="{}",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert (result.stdout, result.stderr) == ("", "")
