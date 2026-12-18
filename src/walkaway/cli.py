@@ -11,20 +11,9 @@ from importlib.metadata import version
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from websockets.exceptions import WebSocketException
-
-from . import codex, deployment, lifecycle, local, service, sge
+from . import codex, deployment, hosts, lifecycle, local, service, sge
 
 CHECK_INTERVAL = 30
-CODEX_ERRORS = (
-    OSError,
-    WebSocketException,
-    ValueError,
-    KeyError,
-    TypeError,
-    AttributeError,
-    subprocess.SubprocessError,
-)
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
 
 WAKE_POLICIES = {
@@ -34,18 +23,11 @@ WAKE_POLICIES = {
 }
 
 
-def originating_thread():
-    thread = os.getenv("CODEX_THREAD_ID")
-    if not thread:
-        raise SystemExit("Run inside the originating Codex CLI thread")
-    return thread
-
-
-def verify_wake_up(home, thread):
+def verify_wake_up(home, conversation):
     try:
         service.require_monitor(home)
-        codex.verify_thread(codex.daemon_socket(start=True), thread)
-    except CODEX_ERRORS as error:
+        conversation.preflight()
+    except hosts.ERRORS as error:
         raise SystemExit(
             f"Walkaway preflight refused the handoff before launch: {error}\n"
             "Continue with ordinary execution and polling under your project's resource rules."
@@ -53,13 +35,13 @@ def verify_wake_up(home, thread):
 
 
 def run_local(home, args):
-    thread = originating_thread()
-    verify_wake_up(home, thread)
+    conversation, origin = hosts.originating(home)
+    verify_wake_up(home, conversation)
     if not args.argv:
-        return local.watch(home, thread, args.policy)
+        return local.watch(home, origin, args.policy)
     try:
         outcomes = [] if args.policy else list(WAKE_POLICIES[args.wake_on])
-        return local.launch(home, thread, args.argv[1:], outcomes, args.policy)
+        return local.launch(home, origin, args.argv[1:], outcomes, args.policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
 
@@ -283,30 +265,25 @@ def deliver_wake_up(home, job):
             label = f"CRC job {job['scheduler_id']}"
 
     try:
-        path = (
-            codex.daemon_socket(start=True)
-            if job.get("codex_backend") == "daemon"
-            else home / "server.sock"
-        )
-        turn_id = codex.deliver(
-            path,
-            job["thread"],
-            label,
-            "met its Rendezvous condition"
-            if job.get("policy_executable")
-            else job["state"],
-            wake["id"],
-            before_send,
-            reconcile=wake["state"] == "uncertain",
-        )
-        if turn_id:
-            lifecycle.acknowledge(wake, turn_id)
+        conversation = hosts.conversation_of(home, job)
+        if wake["state"] == "uncertain":
+            receipt = conversation.reconcile(wake["id"])
+        else:
+            outcome = (
+                "met its Rendezvous condition"
+                if job.get("policy_executable")
+                else job["state"]
+            )
+            message = lifecycle.wake_up_message(wake["id"], label, outcome)
+            receipt = conversation.deliver(wake["id"], message, before_send)
+        if receipt:
+            lifecycle.acknowledge(wake, receipt)
             wake.pop("error", None)
         elif wake["state"] == "pending":
             wake.pop("error", None)
-    except codex.TurnRejected as error:
+    except lifecycle.DeliveryRejected as error:
         lifecycle.reject_delivery(wake, str(error))
-    except CODEX_ERRORS as error:
+    except hosts.ERRORS as error:
         wake["error"] = str(error)
     lifecycle.save(home, job)
 
@@ -385,7 +362,7 @@ def main():
                 if args.bin_dir is not None or args.repair:
                     setup.error("--bin-dir and --repair require --deployment")
                 result = service.install(home.resolve())
-        except CODEX_ERRORS as error:
+        except codex.ERRORS as error:
             raise SystemExit(
                 f"Walkaway setup failed: {error}\n"
                 "Check the plugin release, uv installation, and monitor.log before retrying."

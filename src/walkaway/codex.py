@@ -1,19 +1,86 @@
 import json
+import os
 import subprocess
 from contextlib import contextmanager
+from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 from time import monotonic
 
+from websockets.exceptions import WebSocketException
 from websockets.sync.client import unix_connect
+
+from . import lifecycle
+
+NAME = "codex"
+ERRORS = (
+    OSError,
+    WebSocketException,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+    subprocess.SubprocessError,
+)
 
 
 class RPCError(ValueError):
     pass
 
 
-class TurnRejected(RPCError):
+class TurnRejected(RPCError, lifecycle.DeliveryRejected):
     pass
+
+
+@dataclass(frozen=True)
+class Thread:
+    # Jobs saved before the shared daemon wake through the dedicated server.
+
+    home: Path
+    thread_id: str
+    backend: str | None = "daemon"
+
+    @classmethod
+    def originating(cls, home):
+        thread_id = os.getenv("CODEX_THREAD_ID")
+        if not thread_id:
+            raise SystemExit("Run inside the originating Codex CLI thread")
+        return cls(home, thread_id)
+
+    @classmethod
+    def from_record(cls, home, job):
+        return cls(home, job["thread"], job.get("codex_backend"))
+
+    def address(self):
+        address = {"thread": self.thread_id}
+        if self.backend is not None:
+            address["codex_backend"] = self.backend
+        return address
+
+    def socket(self):
+        if self.backend == "daemon":
+            return daemon_socket(start=True)
+        return self.home / "server.sock"
+
+    def preflight(self):
+        verify_thread(self.socket(), self.thread_id)
+
+    def deliver(self, wake_id, message, before_send):
+        with connect(self.socket()) as call:
+            if thread_status(call, self.thread_id, resume=True) != "idle":
+                return None
+            before_send()
+            try:
+                result = start_turn(call, self.thread_id, message)
+            except RPCError as error:
+                raise TurnRejected(*error.args) from error
+            return delivery_turn_id(result["turn"])
+
+    def reconcile(self, wake_id):
+        with connect(self.socket()) as call:
+            return find_delivery(
+                call, self.thread_id, lifecycle.wake_up_marker(wake_id)
+            )
 
 
 @contextmanager
@@ -145,22 +212,6 @@ def verify_thread(path, thread_id):
             raise ValueError(
                 "Codex unexpectedly accepted a turn with an empty thread ID"
             )
-
-
-def deliver(path, thread_id, job_label, outcome, wake_id, before_send, *, reconcile):
-    marker = f"Walkaway Wake-up {wake_id}."
-    message = f"{marker} {job_label} {outcome}."
-    with connect(path) as call:
-        if reconcile:
-            return find_delivery(call, thread_id, marker)
-        if thread_status(call, thread_id, resume=True) != "idle":
-            return None
-        before_send()
-        try:
-            result = start_turn(call, thread_id, message)
-        except RPCError as error:
-            raise TurnRejected(*error.args) from error
-        return delivery_turn_id(result["turn"])
 
 
 def delivery_turn_id(turn):

@@ -796,6 +796,18 @@ def test_run_without_a_command_requires_an_executable_policy(cli, policy):
     assert cli("status") == []
 
 
+def test_new_jobs_record_their_agent_host(cli):
+    policy = Path("check-condition")
+    policy.write_text("#!/bin/sh\nexit 1\n")
+    policy.chmod(0o700)
+
+    launched = cli("run", "--", "true")
+    watching = cli("run", "--policy", "./check-condition")
+
+    assert launched["host"] == watching["host"] == "codex"
+    assert {job["host"] for job in cli("status")} == {"codex"}
+
+
 def test_saved_watch_delivers_pending_wake_up_after_upgrade(cli):
     # A watch saved by the retired CLI after its condition became true.
     saved = {

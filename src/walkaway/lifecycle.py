@@ -11,6 +11,18 @@ EVIDENCE_GRACE = 120
 UNRESOLVED_INTERVAL = 300
 
 
+class DeliveryRejected(Exception):
+    """The Agent host refused the Wake-up, so it was not delivered."""
+
+
+def wake_up_marker(wake_id: str) -> str:
+    return f"Walkaway Wake-up {wake_id}."
+
+
+def wake_up_message(wake_id: str, label: str, outcome: str) -> str:
+    return f"{wake_up_marker(wake_id)} {label} {outcome}."
+
+
 class WakeUp(TypedDict):
     id: str
     state: Literal["pending", "uncertain", "delivered"]
@@ -33,18 +45,18 @@ def reject_delivery(wake: WakeUp, error: str):
     wake.update(state="pending", error=error)
 
 
-def new_record(thread: str, policy: list[str]) -> dict:
+def new_record(origin: dict, policy: list[str]) -> dict:
     return {
         "id": uuid4().hex,
         "submitted_at_ns": time.time_ns(),
-        "thread": thread,
+        **origin,
         "policy": policy,
         "wake_up": None,
     }
 
 
-def new_job(thread: str, policy: list[str]) -> dict:
-    job = new_record(thread, policy)
+def new_job(origin: dict, policy: list[str]) -> dict:
+    job = new_record(origin, policy)
     job["stdout"] = f"walkaway-{job['id']}.out"
     return job
 

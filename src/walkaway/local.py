@@ -31,12 +31,11 @@ def policy_settings(executable: Path) -> dict:
     }
 
 
-def watch(home: Path, thread: str, executable: Path) -> dict:
-    job = lifecycle.new_record(thread, [])
+def watch(home: Path, origin: dict, executable: Path) -> dict:
+    job = lifecycle.new_record(origin, [])
     job.update(
         kind="watch",
         state="watching",
-        codex_backend="daemon",
         **policy_settings(executable),
     )
     lifecycle.save(home, job)
@@ -45,18 +44,17 @@ def watch(home: Path, thread: str, executable: Path) -> dict:
 
 def launch(
     home: Path,
-    thread: str,
+    origin: dict,
     argv: list[str],
     policy: list[str],
     executable_policy: Path | None = None,
 ) -> dict:
-    job = lifecycle.new_job(thread, policy)
+    job = lifecycle.new_job(origin, policy)
     job.update(
         kind="local",
         argv=argv,
         stdout=str(home / job["stdout"]),
         state="running",
-        codex_backend="daemon",
     )
     if executable_policy is not None:
         job.update(
