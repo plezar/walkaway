@@ -92,7 +92,9 @@ def state_text(
         "cancelled": ("–", ""),
         "active": (spinner, accent),
     }.get(state, ("?", "dim"))
-    text = Text(f"{glyph} {state.replace('-', ' ')}", style=style)
+    text = Text()
+    text.append(glyph, style=style)
+    text.append(f" {state.replace('-', ' ')}", style="" if style == accent else style)
     if show_time:
         if state in lifecycle.TERMINAL_OUTCOMES | {"condition-met"}:
             end = job.get("finished_at_ns")
