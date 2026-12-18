@@ -303,3 +303,17 @@ the first sync:
 ```sh
 mkdir .venv.nosync && ln -s .venv.nosync .venv && uv sync
 ```
+
+## Job dashboard
+
+Run `walkaway top` for a read-only dashboard of Delegated jobs. It lists
+outstanding jobs first, followed by jobs finished in the last 24 hours.
+Each row shows the short Walkaway ID, job Label or command, state and time,
+Wake-up state, and originating Conversation. The first row's detail panel
+includes the full ID, Rendezvous policy, output path and recorded errors.
+
+When stdout is piped or captured by an agent, the command prints one snapshot
+and exits. It uses a compact layout in narrow terminals and respects
+`NO_COLOR`. Use `walkaway status` for JSON, including the recorded
+`finished_at_ns` timestamp (wall-clock nanoseconds) after an outcome is
+confirmed. Older records may omit this timestamp.

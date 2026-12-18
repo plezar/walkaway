@@ -3,6 +3,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -189,6 +190,7 @@ def check_policy(job: dict) -> bool:
         job["policy_error"] = str(error)
     else:
         if status == 0:
+            job.setdefault("finished_at_ns", time.time_ns())
             lifecycle.request_wake_up(job)
             return True
         if status != 1:

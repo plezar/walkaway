@@ -128,20 +128,20 @@ def jobs(home: Path):
     return [read_job(path) for path in sorted(home.glob("*.json"))]
 
 
+def is_outstanding(job: dict) -> bool:
+    wake = job.get("wake_up")
+    return bool(
+        (
+            job["state"] not in TERMINAL_OUTCOMES
+            and not (job["state"] == "condition-met" and wake)
+        )
+        or (wake and wake["state"] != "delivered")
+        or (job.get("policy_executable") and not wake)
+    )
+
+
 def outstanding_work(home: Path) -> list[str]:
-    outstanding = []
-    for job in jobs(home):
-        wake = job.get("wake_up")
-        if (
-            (
-                job["state"] not in TERMINAL_OUTCOMES
-                and not (job["state"] == "condition-met" and wake)
-            )
-            or (wake and wake["state"] != "delivered")
-            or (job.get("policy_executable") and not wake)
-        ):
-            outstanding.append(job["id"])
-    return outstanding
+    return [job["id"] for job in jobs(home) if is_outstanding(job)]
 
 
 def cancellation_dir(home: Path) -> Path:
@@ -194,6 +194,7 @@ def request_wake_up(job: dict):
 def confirm(job: dict, outcome: str, evidence: str | None = None):
     clear_evidence_wait(job)
     job["state"] = outcome
+    job.setdefault("finished_at_ns", time.time_ns())
     if evidence is not None:
         job["evidence"] = evidence
     if outcome in job["policy"]:

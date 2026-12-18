@@ -22,6 +22,7 @@ from . import (
     notification,
     service,
     sge,
+    top,
 )
 
 CHECK_INTERVAL = 30
@@ -142,6 +143,8 @@ def check(home, *, force=False):
         with local.policy_record_lock(home, job):
             latest = lifecycle.read_job(record)
             latest["wake_up"] = job["wake_up"]
+            if "finished_at_ns" in job:
+                latest.setdefault("finished_at_ns", job["finished_at_ns"])
             if latest.get("kind") == "watch" and latest["wake_up"]:
                 latest["state"] = "condition-met"
             latest.pop("policy_error", None)
@@ -453,10 +456,13 @@ def main():
         "its pending Wake-ups. Reads the hook input on stdin.",
     )
     commands.add_parser("status")
+    commands.add_parser("top", help="Show a read-only job dashboard.")
     commands.add_parser("cancel").add_argument("job_id", metavar="WALKAWAY_ID")
     commands.add_parser("monitor").add_argument("--once", action="store_true")
     args = parser.parse_args()
     home = Path(os.getenv("WALKAWAY_HOME", "~/.walkaway")).expanduser()
+    if args.command == "top":
+        return top.snapshot(home)
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     if args.command == "setup":
         try:

@@ -614,6 +614,8 @@ def test_local_command_records_output_and_applies_rendezvous_policy(
         repr([str(exit_code), "two words", "--", ""]),
     }
     assert delivered["state"] == outcome
+    assert submitted["submitted_at_ns"] <= done["finished_at_ns"] <= time.time_ns()
+    assert delivered["finished_at_ns"] == done["finished_at_ns"]
     assert set(delivered["policy"]) == wake_outcomes
     assert cli("status") == [delivered]
     if outcome in wake_outcomes:
@@ -888,6 +890,8 @@ grep -qx ready "$WALKAWAY_LAUNCH_STDOUT"
             assert time.monotonic() < deadline, "Local command result was not recorded"
             time.sleep(0.02)
         assert cli("monitor", "--once") == [done]
+    assert job["submitted_at_ns"] <= active["finished_at_ns"] <= time.time_ns()
+    assert done["finished_at_ns"] == active["finished_at_ns"]
     assert done["wake_up"] == active["wake_up"]
     assert len(turns) == 1
 
@@ -1693,3 +1697,102 @@ def test_invalid_label_refuses_handoff(cli, label, mode):
     assert not Path("checked").exists()
     assert not Path("submissions").exists()
     assert not list(Path(".").glob("*.worker.lock"))
+
+
+def test_top_empty(cli, monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert subprocess.check_output(["walkaway", "top"], text=True).strip() == (
+        "no jobs · walkaway run -- <command>"
+    )
+
+
+def test_top_snapshot(cli, monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "120")
+    now = time.time_ns()
+    hour = 3600 * 10**9
+    records = [
+        {
+            "id": "aaaa1111" * 4,
+            "kind": "local",
+            "label": "Train model",
+            "argv": ["/bin/sh", "-c", "echo training"],
+            "state": "running",
+        },
+        {
+            "id": "bbbb2222" * 4,
+            "kind": "watch",
+            "policy_executable": "/tmp/check",
+            "policy": [],
+            "state": "watching",
+            "policy_error": "bad condition",
+        },
+        {
+            "id": "cccc3333" * 4,
+            "state": "failed",
+            "finished_at_ns": now - hour,
+            "wake_up": {"state": "pending", "error": "offline"},
+        },
+        {"id": "dddd4444" * 4, "state": "succeeded", "wake_up": {"state": "delivered"}},
+        {
+            "id": "eeee5555" * 4,
+            "state": "succeeded",
+            "submitted_at_ns": now - 48 * hour,
+            "wake_up": {"state": "delivered"},
+        },
+    ]
+    for i, data in enumerate(records):
+        job: dict = {
+            "submitted_at_ns": now - (i + 1) * hour,
+            "thread": "12345678-original",
+            "state": "accepted",
+            "scheduler_id": "413",
+            "script": "echo CRC",
+            "policy": ["succeeded", "failed"],
+            "stdout": "output.txt",
+            "wake_up": None,
+        }
+        job.update(data)
+        Path(job["id"] + ".json").write_text(json.dumps(job))
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in Path().glob("*.json")}
+    output = subprocess.check_output(["walkaway", "top"], text=True, timeout=5)
+    for value in (
+        "walkaway",
+        "last 24h",
+        "ID",
+        "JOB",
+        "STATE",
+        "WAKE-UP",
+        "CONVERSATION",
+        "Train model",
+        "◠ running",
+        "⌁ check",
+        "✗ failed",
+        "! unreachable",
+        "✓ delivered",
+        "—",
+        "CRC 413",
+        "aaaa1111" * 4,
+        "12345678-original",
+        "echo training",
+        "success-or-failure",
+        "output.txt",
+    ):
+        assert value in output
+    assert (
+        output.index("aaaa1111")
+        < output.index("bbbb2222")
+        < output.index("cccc3333")
+        < output.index("dddd4444")
+    )
+    assert "eeee5555" not in output
+    assert before == {
+        p: (p.read_bytes(), p.stat().st_mtime_ns) for p in Path().glob("*.json")
+    }
+    assert not Path("queue-checks").exists()
+    monkeypatch.setenv("COLUMNS", "60")
+    narrow = subprocess.check_output(["walkaway", "top"], text=True, timeout=5)
+    for value in ("ID", "JOB", "STATE", "WAKE-UP", "◠ running"):
+        assert value in narrow
+    assert "CONVERSATION" not in narrow
+    assert "1h" not in narrow
