@@ -8,13 +8,18 @@ host-neutral and lives in `lifecycle`.
 
 from typing import Protocol, Self
 
-from . import codex
+from . import claude, codex
 
 # Records saved before Agent hosts existed belong to Codex.
 DEFAULT = codex.NAME
 
 
 class Conversation(Protocol):
+    @staticmethod
+    def detected() -> bool:
+        """Whether this process inherited the host's session variables."""
+        ...
+
     @classmethod
     def originating(cls, home) -> Self:
         """The conversation that launched this process, or SystemExit."""
@@ -45,15 +50,48 @@ class Conversation(Protocol):
         ...
 
 
-HOSTS: dict[str, type[Conversation]] = {codex.NAME: codex.Thread}
+HOSTS: dict[str, type[Conversation]] = {
+    codex.NAME: codex.Thread,
+    claude.NAME: claude.Session,
+}
 # Failures that leave a Wake-up's delivery to be retried.
 ERRORS = codex.ERRORS
 
 
-def originating(home) -> tuple[Conversation, dict]:
+def present() -> list[str]:
+    """The Agent hosts whose session variables this process inherited."""
+    return [name for name, host in HOSTS.items() if host.detected()]
+
+
+def detect(requested: str | None = None) -> str:
+    """The launching Agent host. `requested` only breaks a tie."""
+    found = present()
+    if not found:
+        raise SystemExit(
+            "Walkaway found no Agent host: run it from a Codex or Claude Code "
+            "agent session (CODEX_THREAD_ID or CLAUDECODE unset)"
+        )
+    if requested is not None:
+        if requested not in found:
+            raise SystemExit(
+                f"--host {requested} does not match this environment, "
+                f"which belongs to {' and '.join(found)}"
+            )
+        return requested
+    if len(found) > 1:
+        raise SystemExit(
+            "Both Codex and Claude Code session variables are present, so the "
+            "originating Conversation is ambiguous. Pass --host codex or "
+            "--host claude to name the Agent host you are running in"
+        )
+    return found[0]
+
+
+def originating(home, requested: str | None = None) -> tuple[Conversation, dict]:
     """The launching conversation and the origin fields a new job records."""
-    conversation = HOSTS[DEFAULT].originating(home)
-    return conversation, {"host": DEFAULT, **conversation.address()}
+    host = detect(requested)
+    conversation = HOSTS[host].originating(home)
+    return conversation, {"host": host, **conversation.address()}
 
 
 def conversation_of(home, job: dict) -> Conversation:

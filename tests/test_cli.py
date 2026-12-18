@@ -20,6 +20,10 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CODEX_THREAD_ID", "original")
+    # The suite may itself run inside a Claude Code session.
+    for name in list(os.environ):
+        if name == "CLAUDECODE" or name.startswith(("CLAUDE_CODE_", "CLAUDE_CONFIG")):
+            monkeypatch.delenv(name)
     monkeypatch.setenv("WALKAWAY_HOME", ".")
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     Path("ssh").write_text("""#!/bin/bash

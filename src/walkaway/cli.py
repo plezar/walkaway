@@ -35,7 +35,7 @@ def verify_wake_up(home, conversation):
 
 
 def run_local(home, args):
-    conversation, origin = hosts.originating(home)
+    conversation, origin = hosts.originating(home, args.host)
     verify_wake_up(home, conversation)
     if not args.argv:
         return local.watch(home, origin, args.policy)
@@ -334,6 +334,12 @@ def main():
         type=Path,
         metavar="EXECUTABLE",
         help="Use an executable Rendezvous policy for new or existing work.",
+    )
+    local_command.add_argument(
+        "--host",
+        choices=hosts.HOSTS,
+        help="Agent host to wake, needed only when both Codex and Claude Code "
+        "session variables are present. Place before --.",
     )
     local_command.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
     setup = commands.add_parser("setup")

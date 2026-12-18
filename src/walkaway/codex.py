@@ -40,6 +40,10 @@ class Thread:
     thread_id: str
     backend: str | None = "daemon"
 
+    @staticmethod
+    def detected():
+        return bool(os.getenv("CODEX_THREAD_ID"))
+
     @classmethod
     def originating(cls, home):
         thread_id = os.getenv("CODEX_THREAD_ID")
