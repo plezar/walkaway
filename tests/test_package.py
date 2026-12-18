@@ -331,7 +331,7 @@ def test_installed_command_with_stable_claude_code(
 HELD_WINDOW = 15
 
 
-def confirmed(session, marker):
+def walkaway_confirms(session, marker):
     """Whether Walkaway would count the message as delivered."""
     return session.transcript.exists() and claude.transcript_has(
         session.transcript, marker
@@ -344,7 +344,7 @@ def watch_held(session, marker):
         if marker_entries(session, marker)[1]:
             return "delivered"
         time.sleep(0.2)
-    return "enqueued, not delivered" if confirmed(session, marker) else "held"
+    return "enqueued, not delivered" if walkaway_confirms(session, marker) else "held"
 
 
 @needs_claude
@@ -397,13 +397,13 @@ def test_held_message_writes_no_enqueue_entry(
                 15,
                 lambda: f"No hold dialog:\n{session.screen()}",
             )
-            session.type(b"\x1b[B")
+            session.press(b"\x1b[B")
             time.sleep(0.5)
-            session.type(b"\r")
+            session.press(b"\r")
             after = watch_held(session, marker)
             observation += (
                 "; approved, then enqueued and delivered"
-                if after == "delivered" and confirmed(session, marker)
+                if after == "delivered" and walkaway_confirms(session, marker)
                 else f"; approved, then {after}"
             )
         observation = f"{receiver} receiver: {observation}"
@@ -415,6 +415,11 @@ def test_held_message_writes_no_enqueue_entry(
             "Claude Code records a held message as enqueued before it is "
             "approved. Confirm Wake-ups from a later transcript entry instead."
         )
+        if before == "held" and interactive:
+            assert after == "delivered" and walkaway_confirms(session, marker), (
+                "An approved Wake-up was not confirmed from the transcript:\n"
+                + session.screen()
+            )
         if settings:
             assert before == "held", session.screen()
     finally:

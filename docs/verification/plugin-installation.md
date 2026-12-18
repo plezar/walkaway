@@ -54,9 +54,12 @@ Walkaway decides whether it can delegate using capability preflight.
 ## Claude Code release coverage
 
 The [Claude Code compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/claude-code-compatibility.yml)
-covers stable Claude Code releases (GitHub releases of `anthropics/claude-code`
-tagged `vX.Y.Z`) with the same discovery rules, platform, Python series and
-dispatch input as the Codex workflow above, for example `v2.1.352`. A new
+covers stable Claude Code releases: GitHub releases of `anthropics/claude-code`
+tagged `vX.Y.Z` that are not prereleases. These are Claude Code's `latest`
+channel, which includes every version that later reaches its slower
+`stable` update channel. It uses the same discovery rules, platform and
+Python series as the Codex workflow above, and can be dispatched with a tag
+such as `v2.1.352`. A new
 Claude Code release does not by itself require a Walkaway release. The
 download is checked against the release's `SHASUMS256.txt`.
 
@@ -72,7 +75,7 @@ versions.
 | Evidence | Scope |
 | --- | --- |
 | Preflight and real Wake-up | Installs a Walkaway wheel outside the checkout and starts a headless session (`claude -p` with stream-json input) that takes one turn and then waits idle. Run from that session's environment, the installed CLI passes preflight and runs a small Delegated job. `walkaway monitor --once` sends the Wake-up over the socket and confirms it from the transcript's `enqueue` entry. The session then starts a model turn with the Wake-up, and a later monitor pass does not resend it. The test controls the launchd boundary. |
-| Held message | Sends a Wake-up with Walkaway's own sender to an interactive session started with `--dangerously-skip-permissions` in a pseudo-terminal, and to a headless session with `crossSessionInbound: "hold"`. Records whether Walkaway's `enqueue` check would pass while the message is held. If the bypass session shows its hold dialog, the test approves the message and records what follows. Fails if a held message is recorded as enqueued, because delivery confirmation would then need a later transcript entry. A standing hold must also hold. |
+| Held message | Sends a Wake-up with Walkaway's own sender to an interactive session started with `--dangerously-skip-permissions` in a pseudo-terminal, and to a headless session with `crossSessionInbound: "hold"`. Records whether Walkaway's `enqueue` check would pass while the message is held. If the bypass session holds the message, the test approves it in the hold dialog and requires Walkaway's check to pass afterwards. Fails if a held message is recorded as enqueued, because delivery confirmation would then need a later transcript entry. A standing hold must also hold. |
 | Deterministic regression suite | The same simulated suite as the Codex workflow, including the fake-socket Claude Code delivery tests. |
 
 On December 18, 2026 (UTC), both checks passed locally for all four

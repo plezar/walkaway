@@ -286,7 +286,7 @@ os.replace({str(self.record_path)!r} + ".tmp", {str(self.record_path)!r})
                 continue
         return events
 
-    def type(self, keys: bytes):
+    def press(self, keys: bytes):
         """Press keys in the interactive session."""
         os.write(self._terminal, keys)
 
