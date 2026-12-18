@@ -7,6 +7,11 @@ from uuid import uuid4
 
 ARRAY_OUTCOME_PRECEDENCE = ("failed", "cancelled", "succeeded")
 TERMINAL_OUTCOMES = frozenset(ARRAY_OUTCOME_PRECEDENCE)
+WAKE_POLICIES = {
+    "success-or-failure": ("succeeded", "failed"),
+    "success-only": ("succeeded",),
+    "failure-only": ("failed",),
+}
 EVIDENCE_GRACE = 120
 UNRESOLVED_INTERVAL = 300
 # How long an unconfirmed send may take to show up before the user is asked

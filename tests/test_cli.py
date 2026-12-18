@@ -400,6 +400,7 @@ def test_legacy_sge_rendezvous_policy(cli, persisted, exit_code, outcome, wakes)
     [result] = cli("status")
     assert result["policy"] == persisted
     assert result["state"] == outcome
+    assert submitted["submitted_at_ns"] <= result["finished_at_ns"] <= time.time_ns()
     assert result["evidence"] == f"WALKAWAY {submitted['id']} 413 {exit_code}"
     assert (result["wake_up"] is not None) == wakes
 
@@ -769,6 +770,11 @@ test -f report.ready
             [delivered] = cli("monitor", "--once")
             assert delivered["id"] == submitted["id"]
             assert delivered["state"] == "condition-met"
+            assert (
+                submitted["submitted_at_ns"]
+                <= delivered["finished_at_ns"]
+                <= time.time_ns()
+            )
             assert delivered["wake_up"]["turn_id"] == "watch-turn"
             assert external.poll() is None
             assert cli("monitor", "--once") == [delivered]
@@ -1413,6 +1419,7 @@ def test_matching_terminal_deletion_confirms_cancellation(cli, wake_on_cancel):
     Path("output").write_bytes(b"")
     [confirmed] = cli("monitor", "--once")
     assert confirmed["state"] == "cancelled"
+    assert submitted["submitted_at_ns"] <= confirmed["finished_at_ns"] <= time.time_ns()
     assert confirmed["evidence"] == "owner has deleted job 413"
     assert bool(confirmed["wake_up"]) is wake_on_cancel
     assert cli("monitor", "--once") == [confirmed]
@@ -1796,3 +1803,79 @@ def test_top_snapshot(cli, monkeypatch):
         assert value in narrow
     assert "CONVERSATION" not in narrow
     assert "1h" not in narrow
+    monkeypatch.setenv("COLUMNS", "40")
+    compact = subprocess.check_output(["walkaway", "top"], text=True, timeout=5)
+    for value in ("ID", "JOB", "STATE", "WAKE-UP", "aaaa1111"):
+        assert value in compact
+
+
+def test_top_wake_states_and_recent_finish(cli, monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "110")
+    now = time.time_ns()
+    hour = 3600 * 10**9
+    shared = {
+        "host": "claude",
+        "session": "abcdef01-full-session",
+        "kind": "local",
+        "argv": ["/bin/sh", "-c", "echo fallback"],
+        "stdout": "local.out",
+        "policy": ["succeeded", "failed"],
+    }
+    records = [
+        {
+            "id": "sending1" * 4,
+            "state": "queued",
+            "submitted_at_ns": now - hour,
+            "wake_up": {
+                "state": "uncertain",
+                "notified": ["held"],
+                "sent_to": "new-process",
+                "sent_at": time.time(),
+            },
+        },
+        {
+            "id": "heldwake" * 4,
+            "state": "succeeded",
+            "submitted_at_ns": now - 2 * hour,
+            "wake_up": {
+                "state": "uncertain",
+                "sent_to": "old-process",
+                "sent_at": time.time() - 20,
+            },
+        },
+        {
+            "id": "oldfinis" * 4,
+            "state": "failed",
+            "submitted_at_ns": now - 48 * hour,
+            "finished_at_ns": now - hour,
+            "policy": ["succeeded"],
+            "wake_up": None,
+            "label": "Long label " * 7,
+        },
+    ]
+    for record in records:
+        Path(f"{record['id']}.json").write_text(json.dumps({**shared, **record}))
+    cancellation = Path("cancellations")
+    cancellation.mkdir()
+    (cancellation / f"{records[0]['id']}.json").write_text(
+        json.dumps({"status": "accepted"})
+    )
+    output = subprocess.check_output(["walkaway", "top"], text=True, timeout=5)
+    for value in (
+        "echo fallback",
+        "· queued",
+        "↻ sending",
+        "! held",
+        "oldfinis",
+        "⌁ Long label",
+        "…",
+        "claude abcdef01",
+        "abcdef01-full-session",
+        "Cancellation  accepted",
+    ):
+        assert value in output
+    assert "· waiting" not in output
+    assert (
+        output.index("sending1") < output.index("heldwake") < output.index("oldfinis")
+    )

@@ -13,11 +13,8 @@ from rich.text import Text
 from . import hosts, lifecycle
 
 DAY_NS = 24 * 60 * 60 * 10**9
-DEFAULT_POLICY = {"succeeded", "failed"}
 POLICY_NAMES = {
-    frozenset(DEFAULT_POLICY): "success-or-failure",
-    frozenset({"succeeded"}): "success-only",
-    frozenset({"failed"}): "failure-only",
+    frozenset(outcomes): name for name, outcomes in lifecycle.WAKE_POLICIES.items()
 }
 
 
@@ -61,7 +58,10 @@ def job_title(job: dict) -> Text:
     if policy_name(job) != "success-or-failure" and (
         label or job.get("kind") != "watch"
     ):
-        title.append(" ⌁", style="dim")
+        marked = Text()
+        marked.append("⌁ ", style="dim")
+        marked.append_text(title)
+        return marked
     return title
 
 
@@ -119,13 +119,13 @@ def wake_text(job: dict, accent: str) -> Text:
     if wake:
         if wake["state"] == "delivered":
             return Text("✓ delivered", style=accent)
-        if wake.get("error") or "held" in wake.get("notified", []):
-            held = (
-                "held" in wake.get("notified", [])
-                or "held" in wake.get("error", "").lower()
+        if error := wake.get("error"):
+            return Text(
+                "! held" if "held" in error.lower() else "! unreachable", style="red"
             )
-            return Text("! held" if held else "! unreachable", style="red")
         if wake["state"] == "uncertain":
+            if lifecycle.awaits_approval(wake):
+                return Text("! held", style="red")
             return Text("↻ sending")
     elif (
         job["state"] in lifecycle.TERMINAL_OUTCOMES
@@ -204,17 +204,27 @@ def render(
     header.append(f"  {running} running · {waiting} waiting · ")
     header.append(f"{failed} failed", style="red" if failed else "")
     header.append("  ·  " + ("all" if show_all else "last 24h"), style="dim")
-    table = Table(box=None, expand=True, padding=(0, 1), header_style="dim")
-    table.add_column("ID", width=8, style="dim", no_wrap=True)
-    table.add_column("JOB", ratio=1, overflow="ellipsis", no_wrap=True)
-    table.add_column("STATE", no_wrap=True, min_width=13)
-    table.add_column("WAKE-UP", no_wrap=True, min_width=13)
+    table = Table(
+        box=None,
+        expand=True,
+        padding=(0, 1) if width >= 50 else (0, 0),
+        header_style="dim",
+    )
+    table.add_column("ID", width=8, min_width=8, style="dim", no_wrap=True)
+    table.add_column("JOB", ratio=1, min_width=3, overflow="ellipsis", no_wrap=True)
+    table.add_column(
+        "STATE", no_wrap=True, min_width=5, max_width=13 if width < 50 else None
+    )
+    table.add_column(
+        "WAKE-UP", no_wrap=True, min_width=7, max_width=13 if width < 50 else None
+    )
     if width >= 80:
         table.add_column(
             "CONVERSATION", no_wrap=True, overflow="ellipsis", max_width=22
         )
     for index, job in enumerate(jobs):
-        marker = Text("› " if index == selected else "  ", style=accent)
+        marker = Text()
+        marker.append("› " if index == selected else "  ", style=accent)
         marker.append_text(job_title(job))
         row = [
             Text(job["id"][:8]),

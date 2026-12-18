@@ -28,12 +28,6 @@ from . import (
 CHECK_INTERVAL = 30
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
 
-WAKE_POLICIES = {
-    "success-or-failure": ("succeeded", "failed"),
-    "success-only": ("succeeded",),
-    "failure-only": ("failed",),
-}
-
 
 def verify_wake_up(home, conversation):
     try:
@@ -54,7 +48,7 @@ def run_local(home, args):
     if not args.argv:
         return local.watch(home, origin, args.policy)
     try:
-        outcomes = [] if args.policy else list(WAKE_POLICIES[args.wake_on])
+        outcomes = [] if args.policy else list(lifecycle.WAKE_POLICIES[args.wake_on])
         return local.launch(home, origin, args.argv[1:], outcomes, args.policy)
     except OSError as error:
         raise SystemExit(f"Could not start local job: {error}") from error
@@ -388,7 +382,7 @@ def monitor(home, once):
 def add_wake_on(policy_options):
     policy_options.add_argument(
         "--wake-on",
-        choices=WAKE_POLICIES,
+        choices=lifecycle.WAKE_POLICIES,
         default="success-or-failure",
         help="Rendezvous policy (default: %(default)s). Place before --.",
     )
