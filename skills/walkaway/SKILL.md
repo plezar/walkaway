@@ -1,15 +1,15 @@
 ---
 name: walkaway
-description: Set up Walkaway on macOS, delegate a local command or watch existing work, and resume the originating Codex CLI conversation when a Rendezvous condition is met.
+description: Set up Walkaway on macOS, delegate a local command or watch existing work, and resume the originating agent conversation when a Rendezvous condition is met.
 ---
 
 ## Agent-led setup
 
-Supported host: macOS, Python 3.12+, uv, and authenticated Codex CLI with
-shared local app-server daemon support (tested with Codex 0.178.0).
-When asked to set up Walkaway, run `sh ../../../scripts/setup.sh`, resolving
+Requirements: macOS, Python 3.12+, uv, and an authenticated agent host that
+Walkaway supports. Setup reports any missing host prerequisite.
+When asked to set up Walkaway, run `sh ../../scripts/setup.sh`, resolving
 that path relative to this SKILL.md, not the user's project directory.
-The script reads the plugin's [runtime declaration](../../../.codex-plugin/runtime.json)
+The script reads the plugin's [runtime declaration](../../.codex-plugin/runtime.json)
 for compatible CLI releases and a pinned GitHub installation target. Apply the
 printed PATH export in the current agent shell and verify `command -v walkaway`,
 `walkaway --version`, and `walkaway status`.
@@ -17,8 +17,8 @@ printed PATH export in the current agent shell and verify `command -v walkaway`,
 Use the same setup script after updating the plugin or to repair monitor
 registration and refresh its environment. Upgrade only for a plugin/CLI mismatch,
 or run the script with `--repair` if a compatibility diagnosis calls for the
-pinned CLI release. A newer Codex version or an available CLI release alone
-does not trigger an upgrade. Leave Codex upgrades to the user.
+pinned CLI release. A newer agent host version or an available CLI release
+alone does not trigger an upgrade. Leave agent host upgrades to the user.
 
 If setup returns `deferred`, report the listed outstanding job IDs and follow
 the returned guidance. Reuse the returned `installed_command` for this WALKAWAY_HOME when normal
@@ -35,11 +35,12 @@ old tool environment, and saved results available for recovery.
 
 ## Delegate work
 
-Use the inherited CODEX_THREAD_ID in the originating Codex CLI conversation.
-Never substitute another thread ID. Run `walkaway run -- COMMAND [ARG ...]`
+Run Walkaway from the originating conversation so it inherits that
+conversation's address from the environment. Never substitute another
+conversation's address. Run `walkaway run -- COMMAND [ARG ...]`
 in the intended project working directory. Local delegation needs no SSH or
-scheduler configuration. Walkaway checks monitor and thread access before
-launch. On a preflight error, report the diagnostic and continue ordinary
+scheduler configuration. Walkaway checks monitor and conversation access
+before launch. On a preflight error, report the diagnostic and continue ordinary
 execution and polling under the user's resource rules. Do not require a
 session restart to continue their task. If acceptance is uncertain, inspect
 `walkaway status` and reconcile before retrying or falling back.

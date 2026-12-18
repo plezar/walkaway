@@ -1,12 +1,12 @@
 ---
 name: rendezvous-policy
-description: Write and test an executable Walkaway Rendezvous policy that wakes the originating Codex conversation when launched or existing work meets a condition.
+description: Write and test an executable Walkaway Rendezvous policy that wakes the originating agent conversation when launched or existing work meets a condition.
 ---
 
 Use `walkaway run --policy ./check-condition -- COMMAND [ARG ...]` to launch
 work once and watch it. Use `walkaway run --policy ./check-condition` to
 watch an operation that already exists. Run either command from the
-originating Codex conversation with the Walkaway monitor running. Give
+originating conversation with the Walkaway monitor running. Give
 the policy a shebang and executable permissions.
 
 The monitor runs the policy without arguments or terminal input in the
