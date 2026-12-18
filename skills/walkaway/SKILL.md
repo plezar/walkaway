@@ -5,8 +5,9 @@ description: Set up Walkaway on macOS, delegate a local command or watch existin
 
 ## Agent-led setup
 
-Requirements: macOS, Python 3.12+, uv, and an authenticated agent host that
-Walkaway supports. Setup reports any missing host prerequisite.
+Requirements: macOS, Python 3.12+, uv, and an authenticated Agent host that
+Walkaway supports, with the local services it needs. Setup reports any missing
+Agent host prerequisite.
 When asked to set up Walkaway, run `sh ../../scripts/setup.sh`, resolving
 that path relative to this SKILL.md, not the user's project directory.
 The script reads the plugin's [runtime declaration](../../.codex-plugin/runtime.json)
@@ -17,8 +18,8 @@ printed PATH export in the current agent shell and verify `command -v walkaway`,
 Use the same setup script after updating the plugin or to repair monitor
 registration and refresh its environment. Upgrade only for a plugin/CLI mismatch,
 or run the script with `--repair` if a compatibility diagnosis calls for the
-pinned CLI release. A newer agent host version or an available CLI release
-alone does not trigger an upgrade. Leave agent host upgrades to the user.
+pinned CLI release. A newer Agent host version or an available CLI release
+alone does not trigger an upgrade. Leave Agent host upgrades to the user.
 
 If setup returns `deferred`, report the listed outstanding job IDs and follow
 the returned guidance. Reuse the returned `installed_command` for this WALKAWAY_HOME when normal
@@ -36,8 +37,9 @@ old tool environment, and saved results available for recovery.
 ## Delegate work
 
 Run Walkaway from the originating conversation so it inherits that
-conversation's address from the environment. Never substitute another
-conversation's address. Run `walkaway run -- COMMAND [ARG ...]`
+conversation's address from the environment. Never set, override, or unset
+the environment variables that identify the conversation, and never
+substitute another conversation's address. Run `walkaway run -- COMMAND [ARG ...]`
 in the intended project working directory. Local delegation needs no SSH or
 scheduler configuration. Walkaway checks monitor and conversation access
 before launch. On a preflight error, report the diagnostic and continue ordinary

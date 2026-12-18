@@ -68,9 +68,9 @@ in the interactive procedure below.
 
 Run `uv run pytest tests/test_plugin.py -q`. The test follows the marketplace
 entry to the plugin root and the Codex manifest to the root `skills/` folder,
-which future host plugins share. It checks that both skills are present,
+which future Agent host plugins share. It checks that both skills are present,
 that their setup script and links resolve inside the plugin root, and that
-the skill text names no agent host.
+the skill text names no Agent host.
 
 On December 17, 2026, Codex CLI 0.178.0 with an isolated `CODEX_HOME` added
 this checkout as a local marketplace and installed `walkaway@walkaway`.
