@@ -4,5 +4,5 @@
   "description": "Delegate local work and resume the originating Codex CLI conversation on macOS.",
   "author": {"name": "plezar"},
   "repository": "https://github.com/plezar/walkaway",
-  "skills": "./.agents/skills/"
+  "skills": "./skills/"
 }

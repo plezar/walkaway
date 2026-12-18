@@ -64,6 +64,19 @@ send real Wake-ups. The CLI test also checks the registered monitor points
 at the wheel environment's Python. The real macOS launchd path is exercised
 in the interactive procedure below.
 
+## Plugin layout check
+
+Run `uv run pytest tests/test_plugin.py -q`. The test follows the marketplace
+entry to the plugin root and the Codex manifest to the root `skills/` folder,
+which future host plugins share. It checks that both skills are present,
+that their setup script and links resolve inside the plugin root, and that
+the skill text names no agent host.
+
+On December 17, 2026, Codex CLI 0.178.0 with an isolated `CODEX_HOME` added
+this checkout as a local marketplace and installed `walkaway@walkaway`.
+The app server's `skills/list` reported `walkaway:walkaway` and
+`walkaway:rendezvous-policy` from the installed plugin's `skills/` folder.
+
 ## Real macOS and Codex smoke procedure
 
 1. Install the GitHub marketplace and plugin using the README commands.

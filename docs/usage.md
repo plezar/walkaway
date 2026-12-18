@@ -40,7 +40,7 @@ to repair monitor registration. Pass `--repair` when a compatibility diagnosis
 calls for the pinned CLI release. A new Codex version or an available CLI
 release alone does not trigger an upgrade. If setup reports `deferred`, wait
 for the listed jobs, watches, and Wake-ups to clear. Follow the returned
-guidance for new work. See the [Walkaway skill](../.agents/skills/walkaway/SKILL.md).
+guidance for new work. See the [Walkaway skill](../skills/walkaway/SKILL.md).
 
 Use plain `walkaway status` for JSON job status. Setup prints the service
 label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
@@ -91,7 +91,7 @@ until their worker saves a result.
 
 ## Executable Rendezvous policies
 
-The [Rendezvous policy-writing skill](../.agents/skills/rendezvous-policy/SKILL.md)
+The [Rendezvous policy-writing skill](../skills/rendezvous-policy/SKILL.md)
 includes scheduler and existing-work examples with local checks.
 
 ```sh
