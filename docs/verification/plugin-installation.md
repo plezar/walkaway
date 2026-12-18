@@ -51,6 +51,66 @@ Set `--python 3.13` for the other workflow Python series. Use an absolute
 release binary path. Versions outside the recorded coverage are untested.
 Walkaway decides whether it can delegate using capability preflight.
 
+## Claude Code release coverage
+
+The [Claude Code compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/claude-code-compatibility.yml)
+covers stable Claude Code releases (GitHub releases of `anthropics/claude-code`
+tagged `vX.Y.Z`) with the same discovery rules, platform, Python series and
+dispatch input as the Codex workflow above, for example `v2.1.352`. A new
+Claude Code release does not by itself require a Walkaway release. The
+download is checked against the release's `SHASUMS256.txt`.
+
+Delivery relies on an undocumented transcript format
+([ADR 0002](../adr/0002-deliver-claude-code-wake-ups-through-cross-session-messaging.md)),
+so each job runs real Claude Code sessions. They use an isolated home and a
+loopback model endpoint that answers every turn, so no account is needed. A
+project SessionStart hook records each session's ID, transcript, messaging
+socket and token. The job summary records the outcomes and the held-message
+observations below. The job log records the exact Python and Claude Code
+versions.
+
+| Evidence | Scope |
+| --- | --- |
+| Preflight and real Wake-up | Installs a Walkaway wheel outside the checkout and starts a headless session (`claude -p` with stream-json input) that takes one turn and then waits idle. Run from that session's environment, the installed CLI passes preflight and runs a small Delegated job. `walkaway monitor --once` sends the Wake-up over the socket and confirms it from the transcript's `enqueue` entry. The session then starts a model turn with the Wake-up, and a later monitor pass does not resend it. The test controls the launchd boundary. |
+| Held message | Sends a Wake-up with Walkaway's own sender to an interactive session started with `--dangerously-skip-permissions` in a pseudo-terminal, and to a headless session with `crossSessionInbound: "hold"`. Records whether Walkaway's `enqueue` check would pass while the message is held. If the bypass session shows its hold dialog, the test approves the message and records what follows. Fails if a held message is recorded as enqueued, because delivery confirmation would then need a later transcript entry. A standing hold must also hold. |
+| Deterministic regression suite | The same simulated suite as the Codex workflow, including the fake-socket Claude Code delivery tests. |
+
+On December 18, 2026 (UTC), both checks passed locally for all four
+combinations below with the issue #48 source tree on macOS 26.5.1 arm64 and
+uv 0.13.10.
+
+| Claude Code | Python 3.12.2 | Python 3.13.9 |
+| --- | --- | --- |
+| 2.1.351 | Passed | Passed |
+| 2.1.352 | Passed | Passed |
+
+Both releases showed the same held-message behaviour. The bypass-permissions
+session held the Wake-up for approval ("The sender did not attest its
+permission mode, and this session bypasses permission prompts"). Its
+transcript got only a `system` `informational` entry previewing the text, and
+no `enqueue` entry. After approval it wrote `enqueue`, started a turn, and
+Walkaway's check passed. The standing hold wrote no `enqueue` entry either.
+Delivery confirmation can therefore keep using `enqueue`.
+
+Reproduce on an Apple Silicon Mac with gh and uv:
+
+```sh
+tag=v2.1.352
+release_dir=$(mktemp -d)
+gh release download "$tag" --repo anthropics/claude-code \
+  --pattern claude-darwin-arm64.tar.gz --pattern SHASUMS256.txt --dir "$release_dir"
+(cd "$release_dir" && grep ' claude-darwin-arm64.tar.gz$' SHASUMS256.txt | shasum -a 256 -c -)
+tar -xzf "$release_dir/claude-darwin-arm64.tar.gz" -C "$release_dir"
+WALKAWAY_TEST_CLAUDE="$release_dir/claude" uv run --locked --no-editable --python 3.12 \
+  pytest -v -s tests/test_package.py -k 'stable_claude_code or held_message'
+```
+
+Earlier manual probes for #48, sent to bypass-permissions sessions whose
+state lived in a `CLAUDE_CONFIG_DIR`, were delivered without a hold, both
+headless and interactive. The cause was not established. Claude Code does not
+document when it holds a message, so the workflow records the observation for
+each release.
+
 ## Automated wheel check
 
 Run `uv run --no-editable pytest tests/test_package.py -q`.

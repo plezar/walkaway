@@ -13,7 +13,9 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 import pytest
+from real_claude import ClaudeCode, LoopbackAnthropic, wait_until
 
+from walkaway import claude, lifecycle
 from walkaway.codex import connect
 
 pytest_plugins = ["test_cli"]
@@ -230,3 +232,190 @@ stream_max_retries = 0
                 assert_completed_job(installed_cli, job, tmp_path)
         finally:
             subprocess.run([*daemon, "stop"], timeout=30, check=True)
+
+
+@pytest.fixture
+def claude_release():
+    binary = Path(os.environ["WALKAWAY_TEST_CLAUDE"])
+    assert binary.is_absolute() and binary.name == "claude" and binary.is_file()
+    version = subprocess.check_output([binary, "--version"], text=True).split()[0]
+    print(f"Claude Code {version}")
+    return binary
+
+
+@pytest.fixture
+def loopback_anthropic():
+    api = LoopbackAnthropic()
+    try:
+        yield api
+    finally:
+        api.close()
+
+
+def marker_entries(session, marker):
+    """The transcript entries carrying the marker, by kind."""
+    enqueued, delivered = [], []
+    for entry in session.entries():
+        if (
+            entry.get("type") == "queue-operation"
+            and entry.get("operation") == "enqueue"
+            and str(entry.get("content", "")).startswith(marker)
+        ):
+            enqueued.append(entry)
+        # An idle session starts a turn with it, a busy one attaches it.
+        elif entry.get("type") in ("user", "attachment") and marker in json.dumps(
+            entry
+        ):
+            delivered.append(entry)
+    return enqueued, delivered
+
+
+needs_claude = pytest.mark.skipif(
+    not os.environ.get("WALKAWAY_TEST_CLAUDE"),
+    reason="Set WALKAWAY_TEST_CLAUDE to an absolute Claude Code release binary",
+)
+
+
+@needs_claude
+def test_installed_command_with_stable_claude_code(
+    cli,
+    installed_python,
+    setup_installed_monitor,
+    tmp_path,
+    monkeypatch,
+    claude_release,
+    loopback_anthropic,
+):
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    setup_installed_monitor()
+    # Keep Claude Code's state out of Walkaway's home, where job records live.
+    home = tmp_path / "claude-home"
+    home.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    session = ClaudeCode(claude_release, home, tmp_path / "project", loopback_anthropic)
+    try:
+        # A session hands off work after it has taken a turn.
+        session.prompt("Walkaway fixture")
+        for name, value in session.environment().items():
+            monkeypatch.setenv(name, value)
+        # Hold the monitor lock as in the CLI fixture; the test sends the
+        # Wake-up itself below, in place of launchd's monitor.
+        with (tmp_path / "monitor.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = installed_cli(
+                "run", "--", "/bin/sh", "-c", "pwd; printf 'installed-output\\n'"
+            )
+            assert (job["host"], job["session"]) == ("claude", session.session_id)
+            assert_completed_job(installed_cli, job, tmp_path)
+
+        def delivered():
+            [checked] = installed_cli("monitor", "--once")
+            return checked if checked["wake_up"]["state"] == "delivered" else None
+
+        woken = wait_until(delivered, 30, lambda: session.screen())
+        marker = lifecycle.wake_up_marker(woken["wake_up"]["id"])
+        enqueued, _ = marker_entries(session, marker)
+        assert len(enqueued) == 1
+        assert enqueued[0]["content"] == (f"{marker} Local job {job['id']} succeeded.")
+        wait_until(
+            lambda: loopback_anthropic.saw(marker),
+            30,
+            "The session did not start a turn with the Wake-up",
+        )
+        assert installed_cli("monitor", "--once") == [woken]
+        assert len(marker_entries(session, marker)[0]) == 1
+    finally:
+        session.close()
+
+
+HELD_WINDOW = 15
+
+
+def confirmed(session, marker):
+    """Whether Walkaway would count the message as delivered."""
+    return session.transcript.exists() and claude.transcript_has(
+        session.transcript, marker
+    )
+
+
+def watch_held(session, marker):
+    deadline = time.monotonic() + HELD_WINDOW
+    while time.monotonic() < deadline:
+        if marker_entries(session, marker)[1]:
+            return "delivered"
+        time.sleep(0.2)
+    return "enqueued, not delivered" if confirmed(session, marker) else "held"
+
+
+@needs_claude
+@pytest.mark.parametrize(
+    ("receiver", "interactive", "args", "settings"),
+    [
+        ("bypass-permissions", True, ["--dangerously-skip-permissions"], None),
+        ("standing hold", False, [], {"crossSessionInbound": "hold"}),
+    ],
+)
+def test_held_message_writes_no_enqueue_entry(
+    tmp_path, claude_release, loopback_anthropic, receiver, interactive, args, settings
+):
+    """Whether a held Wake-up reaches the transcript as enqueue before approval.
+
+    Walkaway confirms delivery from the enqueue entry (ADR 0002). If Claude
+    Code wrote it for a message it still holds, confirmation would have to
+    look for a later entry instead.
+    """
+    home = tmp_path / "home"
+    home.mkdir()
+    session = ClaudeCode(
+        claude_release,
+        home,
+        tmp_path / "project",
+        loopback_anthropic,
+        args=args,
+        interactive=interactive,
+        settings=settings,
+    )
+    try:
+        wake_id = "compatibility-probe"
+        marker = lifecycle.wake_up_marker(wake_id)
+        with claude.connect(session.socket) as connection:
+            claude.send(
+                connection,
+                session.token,
+                lifecycle.wake_up_message(wake_id, "Local job probe", "succeeded"),
+            )
+        before = watch_held(session, marker)
+        observation = {
+            "delivered": "not held; delivered at once",
+            "held": "held, with no enqueue entry",
+            "enqueued, not delivered": "held AFTER writing enqueue",
+        }[before]
+        if before == "held" and interactive:
+            # Choose "Deliver this message to Claude" in the hold dialog.
+            wait_until(
+                lambda: b"Deliver" in session.output,
+                15,
+                lambda: f"No hold dialog:\n{session.screen()}",
+            )
+            session.type(b"\x1b[B")
+            time.sleep(0.5)
+            session.type(b"\r")
+            after = watch_held(session, marker)
+            observation += (
+                "; approved, then enqueued and delivered"
+                if after == "delivered" and confirmed(session, marker)
+                else f"; approved, then {after}"
+            )
+        observation = f"{receiver} receiver: {observation}"
+        print(observation)
+        if path := os.environ.get("WALKAWAY_CLAUDE_OBSERVATIONS"):
+            with open(path, "a") as out:
+                out.write(f"- {observation}\n")
+        assert before != "enqueued, not delivered", (
+            "Claude Code records a held message as enqueued before it is "
+            "approved. Confirm Wake-ups from a later transcript entry instead."
+        )
+        if settings:
+            assert before == "held", session.screen()
+    finally:
+        session.close()

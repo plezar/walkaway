@@ -54,8 +54,11 @@ records each received message with its full text:
 - Idle session: `{"operation":"dequeue"}`, then a `user` message beginning
   `Another Claude session sent a message:` followed by the text.
 
-Searching the transcript for `Walkaway Wake-up <id>` therefore confirms that a
-Wake-up was delivered. This is the only delivery evidence found.
+A held message gets no `enqueue` entry until it is approved; the transcript
+gets only a `system` `informational` entry whose preview contains the text.
+Searching the transcript's `enqueue` entries for `Walkaway Wake-up <id>`
+therefore confirms that a Wake-up was delivered. This is the only delivery
+evidence found.
 
 ## Results
 
@@ -70,7 +73,7 @@ SessionStart hook logged its input and environment. The person running
 | Idle session | A message sent to an idle session started a new turn, with the message as that turn's user prompt. Seen in interactive sessions in manual and auto mode, and in a backgrounded session. |
 | Default `crossSessionInbound`, manual mode | No approval dialog. The interactive session started a new turn and replied straight away. Same in auto mode. |
 | `crossSessionInbound: "accept"` | No dialog; delivered and answered (manual check). |
-| Bypass-permissions receiver | **Not observed.** Starting a session in bypass mode first asks you to accept a risk warning, which may be saved to the user's config. The binary's text says such a session holds messages from senders that don't state a permission mode, as Walkaway's don't. A held message waits for a dialog and is dropped after 5 minutes by default (`dialogExpiry`). Non-interactive and desktop sessions can't show the dialog. |
+| Bypass-permissions receiver | **Observed in #48** (2.1.351 and 2.1.352, by the compatibility tests). An interactive session started with `--dangerously-skip-permissions` held a Wake-up from Walkaway's sender and showed a dialog: "The sender did not attest its permission mode, and this session bypasses permission prompts", with Deny preselected. While held, the transcript got only a `system` `informational` entry (`Held peer message … preview: «<text>»`) and no `enqueue`. After "Deliver this message to Claude", it wrote `enqueue` and started a turn. Earlier manual probes for #48, using a `CLAUDE_CONFIG_DIR`, were delivered without a hold, both headless and interactive; the cause wasn't established. A held message is dropped after 5 minutes by default (`dialogExpiry`). |
 | Interactive `claude --resume <id>` | Same session ID, new process, new socket and token. SessionStart fired with `"source":"resume"`, the same `session_id`, and the new socket and token in its environment. A message to the new socket started a turn. |
 | Headless `claude -p --resume <id>` | Same session ID, new socket. |
 | `/bg`, then terminal closed | `/bg` hands the conversation to a pre-started `claude bg-spare` process and **forks it to a new session ID**. The original process exits and its socket is removed, so a send to the socket recorded at startup fails with `FileNotFoundError` (seen in the manual check). In the spare, SessionStart fires with `"source":"fork"`, the new `session_id`, and the spare's socket and token. With the terminal closed, a message to that socket started a new turn, and the agent replied. |

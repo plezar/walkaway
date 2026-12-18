@@ -1,0 +1,143 @@
+name: Claude Code compatibility
+
+on:
+  schedule:
+    - cron: '41 10 * * *'
+  workflow_dispatch:
+    inputs:
+      claude_tag:
+        description: 'Stable Claude Code release tag to retest (blank uses scheduled release discovery)'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  releases:
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    outputs:
+      tags: ${{ steps.discover.outputs.tags }}
+    steps:
+      - name: Discover stable Claude Code releases
+        id: discover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.claude_tag }}
+        run: |
+          set -euo pipefail
+          stable_filter='select(.draft == false and .prerelease == false and
+                                (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))'
+          if [[ -n "$REQUESTED_TAG" ]]; then
+            if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Expected a stable Claude Code tag such as v2.1.352"
+              exit 1
+            fi
+            tags=$(gh api "repos/anthropics/claude-code/releases/tags/$REQUESTED_TAG" |
+              jq -ce "[$stable_filter | .tag_name] | select(length == 1)")
+          else
+            last_success=$(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/claude-code-compatibility.yml/runs?event=schedule&status=success&per_page=1" \
+              --jq '.workflow_runs[0].created_at // empty')
+            tags=$(gh release list --repo anthropics/claude-code --exclude-drafts --exclude-pre-releases \
+              --limit 100 --json tagName,publishedAt |
+              jq -ce --arg last_success "$last_success" 'length as $fetched | [.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] |
+                      sort_by(.publishedAt) | reverse |
+                      if length < 2 then error("Expected at least two stable Claude Code releases") else . end |
+                      ($last_success | if . == "" then (now - 259200 | todateiso8601) else . end) as $since |
+                      if $fetched == 100 and .[-1].publishedAt > $since
+                      then error("Release history exceeds the discovery window. Retest omitted tags individually.")
+                      else (.[:2] + map(select(.publishedAt >= $since))) | unique_by(.tagName) | map(.tagName)
+                      end')
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "Selected stable Claude Code tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+
+  compatibility:
+    needs: releases
+    runs-on: macos-15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        claude: ${{ fromJSON(needs.releases.outputs.tags) }}
+        python: ['3.12', '3.13']
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Download published Claude Code binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLAUDE_TAG: ${{ matrix.claude }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          release_dir="$RUNNER_TEMP/claude-release"
+          mkdir -p "$release_dir"
+          asset=claude-darwin-arm64.tar.gz
+          gh release download "$CLAUDE_TAG" --repo anthropics/claude-code \
+            --pattern "$asset" --pattern SHASUMS256.txt --dir "$release_dir"
+          (cd "$release_dir" && grep " $asset\$" SHASUMS256.txt | shasum -a 256 -c -)
+          tar -xzf "$release_dir/$asset" -C "$release_dir"
+          claude="$release_dir/claude"
+          test "$("$claude" --version)" = "${CLAUDE_TAG#v} (Claude Code)"
+          echo "WALKAWAY_TEST_CLAUDE=$claude" >> "$GITHUB_ENV"
+
+      - name: Installed wheel preflight and Wake-up into a real session
+        id: release_check
+        run: |
+          uv run --locked --no-editable python --version
+          uv run --locked --no-editable pytest -v -s \
+            tests/test_package.py::test_installed_command_with_stable_claude_code
+
+      - name: Held message in bypass-permissions and holding sessions
+        id: held
+        if: ${{ !cancelled() }}
+        env:
+          WALKAWAY_CLAUDE_OBSERVATIONS: ${{ runner.temp }}/claude-observations.md
+        run: |
+          uv run --locked --no-editable pytest -v -s \
+            tests/test_package.py::test_held_message_writes_no_enqueue_entry
+
+      - name: Simulated messaging and lifecycle regressions
+        id: simulated
+        if: ${{ !cancelled() }}
+        run: |
+          env -u WALKAWAY_TEST_CLAUDE uv run --locked --no-editable pytest -q
+
+      - name: Record compatibility coverage
+        if: ${{ always() }}
+        env:
+          CLAUDE_TAG: ${{ matrix.claude }}
+          RELEASE_RESULT: ${{ steps.release_check.outcome }}
+          HELD_RESULT: ${{ steps.held.outcome }}
+          SIMULATED_RESULT: ${{ steps.simulated.outcome }}
+          PYTHON_SERIES: ${{ matrix.python }}
+          OBSERVATIONS: ${{ runner.temp }}/claude-observations.md
+        run: |
+          {
+            echo '### Installed Walkaway compatibility with Claude Code'
+            echo
+            echo "- Walkaway revision: $GITHUB_SHA"
+            echo "- Runner: macOS $(sw_vers -productVersion) $(uname -m)"
+            echo "- Python series: $PYTHON_SERIES (exact version in the job log)"
+            echo "- Published Claude Code $CLAUDE_TAG, preflight and Wake-up into a real session: $RELEASE_RESULT"
+            echo "- Held messages write no enqueue entry before approval: $HELD_RESULT"
+            echo "- Simulated messaging and lifecycle suite: $SIMULATED_RESULT"
+            echo '- Real launchd and a logged-in Claude Code session: interactive smoke procedure'
+            if [[ -s "$OBSERVATIONS" ]]; then
+              echo
+              echo 'Held-message observations:'
+              echo
+              cat "$OBSERVATIONS"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
