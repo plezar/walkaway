@@ -16,6 +16,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+from test_cli import idle_daemon_responder
+from websockets.sync.server import unix_serve
+
+from walkaway.codex import daemon_socket
 
 SESSION = "5e5510n0-0000-4000-8000-000000000001"
 TOKEN = "messaging-token"
@@ -668,3 +672,27 @@ def test_transcript_link_survives_loss_of_fork_history(cli, claude):
         assert len(fork.messages) == 1
     finally:
         fork.close()
+
+
+def test_one_monitor_delivers_wake_ups_for_both_agent_hosts(cli, claude, monkeypatch):
+    claude_job = cli("run", "--", "true")
+    monkeypatch.setenv("CODEX_THREAD_ID", "original")
+    codex_job = cli("run", "--host", "codex", "--", "true")
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if all(job["state"] == "succeeded" for job in cli("status")):
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("Both jobs did not succeed")
+
+    turns = []
+    socket_path = daemon_socket()
+    with unix_serve(
+        idle_daemon_responder(turns, "codex-turn"), str(socket_path)
+    ) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        delivered = {job["id"]: job for job in cli("monitor", "--once")}
+    assert delivered[codex_job["id"]]["wake_up"]["state"] == "delivered"
+    assert delivered[claude_job["id"]]["wake_up"]["state"] == "delivered"
+    assert len(turns) == len(claude.messages) == 1

@@ -133,6 +133,24 @@ def test_claude_setup_without_codex_daemon(
     assert setup_installed_monitor() == result
 
 
+def test_claude_setup_preserves_existing_codex_environment(
+    cli, installed_python, setup_installed_monitor, tmp_path, monkeypatch
+):
+    initial = setup_installed_monitor()
+    (config,) = (tmp_path / "Library/LaunchAgents").glob("*.plist")
+    old_env = plistlib.loads(config.read_bytes())["EnvironmentVariables"]
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "other"))
+    monkeypatch.setenv("PATH", str(tmp_path / "claude-bin"))
+    assert setup_installed_monitor() == initial
+    new_env = plistlib.loads(config.read_bytes())["EnvironmentVariables"]
+    assert new_env["CODEX_HOME"] == old_env["CODEX_HOME"]
+    assert set(old_env["PATH"].split(os.pathsep)) <= set(
+        new_env["PATH"].split(os.pathsep)
+    )
+
+
 def installed_cli(*args):
     return json.loads(subprocess.check_output(["walkaway", *args], timeout=30))
 

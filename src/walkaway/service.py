@@ -82,8 +82,13 @@ def align(home, python, *, publish=None, wait=False):
         plistlib.loads(previous).get("EnvironmentVariables", {}) if previous else {}
     )
     claude_setup = claude.Session.detected()
+    # Either host may have been launched with a different executable search
+    # path. Keep earlier directories available to the shared monitor.
+    search_path = os.getenv("PATH", os.defpath).split(os.pathsep)
+    if previous_path := previous_env.get("PATH"):
+        search_path.extend(previous_path.split(os.pathsep))
     environment = {
-        "PATH": os.getenv("PATH", os.defpath),
+        "PATH": os.pathsep.join(dict.fromkeys(search_path)),
         "CODEX_HOME": previous_env.get("CODEX_HOME", codex_home())
         if claude_setup
         else codex_home(),

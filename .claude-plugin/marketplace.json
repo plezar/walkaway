@@ -1,5 +1,6 @@
 {
   "name": "walkaway",
+  "description": "Delegate work and resume the originating agent conversation.",
   "owner": {"name": "plezar"},
   "plugins": [{"name": "walkaway", "source": "./"}]
 }
