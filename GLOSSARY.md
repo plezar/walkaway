@@ -7,6 +7,9 @@ Walkaway monitors delegated jobs and wakes the original agent conversation when 
 **Delegated job**:
 A unit of background work explicitly handed to Walkaway by an agent for evaluation under a **Rendezvous policy**.
 
+**Label**:
+A one-line description, written by the agent at handoff, of what a **Delegated job** is for. It names the job to the user and to the agent that receives its **Wake-up**.
+
 **Rendezvous policy**:
 The condition that warrants a **Wake-up**. The submitter can select confirmed local exit outcomes or supply an executable that evaluates evidence during or after a **Delegated job**.
 

@@ -1046,12 +1046,15 @@ def test_legacy_wake_up_recovers_after_dedicated_server_restart(cli):
         ("malformed-error", "sge"),
         ("invalid-history-id", "sge"),
         ("in-history", "local"),
+        ("in-history", "labelled-local"),
     ],
 )
 def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
-    if kind == "local":
+    if kind in {"local", "labelled-local"}:
+        label = ["--label", "Recover training"] if kind == "labelled-local" else []
         job = cli(
             "run",
+            *label,
             "--wake-on",
             "success-only",
             "--",
@@ -1166,8 +1169,14 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
         else:
             assert recovered["wake_up"]["turn_id"] == "accepted-turn"
             assert len(attempts) == 1
-    if kind == "local":
-        assert f"Local job {job['id']} succeeded." in attempts[0][0]["text"]
+    if kind in {"local", "labelled-local"}:
+        subject = f"Local job {job['id']}"
+        if kind == "labelled-local":
+            subject += ' "Recover training"'
+        assert (
+            attempts[0][0]["text"]
+            == f"Walkaway Wake-up {wake_id}. {subject} succeeded."
+        )
         assert Path("executions").read_text() == "ran\n"
 
 
@@ -1592,3 +1601,95 @@ def test_reconcile_late_matching_evidence_after_grace_period(cli, log, reason):
     assert done["state"] == "failed"
     assert "unresolved_reason" not in done
     assert done["wake_up"]["state"] == "pending"
+
+
+def test_label_is_saved_and_included_in_local_wake_up(cli):
+    turns = []
+    with unix_serve(
+        idle_daemon_responder(turns, "label-turn"), "daemon.sock"
+    ) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        submitted = cli("run", "--label", "Train ResNet-50, 4 epochs", "--", "true")
+        deadline = time.monotonic() + 5
+        while True:
+            [job] = cli("status")
+            if job["state"] == "succeeded":
+                break
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        [delivered] = cli("monitor", "--once")
+    assert (
+        submitted["label"]
+        == job["label"]
+        == delivered["label"]
+        == "Train ResNet-50, 4 epochs"
+    )
+    [turn] = turns
+    assert turn["input"][0]["text"] == (
+        f"Walkaway Wake-up {delivered['wake_up']['id']}. "
+        f'Local job {job["id"]} "Train ResNet-50, 4 epochs" succeeded.'
+    )
+
+
+@pytest.mark.parametrize("launch", [False, True])
+def test_label_with_executable_policy(cli, launch):
+    policy = Path("check-condition")
+    policy.write_text("#!/bin/sh\nexit 0\n")
+    policy.chmod(0o700)
+    command = ["--", "ssh", "bastion", "qsub -terse ./job.sh"] if launch else []
+    turns = []
+    with unix_serve(
+        idle_daemon_responder(turns, "policy-label"), "daemon.sock"
+    ) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        submitted = cli(
+            "run", "--policy", "./check-condition", "--label", "Check results", *command
+        )
+        if launch:
+            deadline = time.monotonic() + 5
+            while True:
+                [job] = cli("status")
+                if job.get("exit_code") == 0:
+                    break
+                assert time.monotonic() < deadline
+                time.sleep(0.02)
+            assert Path("submissions").read_text() == "qsub -terse ./job.sh\n"
+        [delivered] = cli("monitor", "--once")
+        assert cli("status") == [delivered]
+    assert submitted["label"] == delivered["label"] == "Check results"
+    [turn] = turns
+    subject = "Local job" if launch else "Watch"
+    assert turn["input"][0]["text"] == (
+        f"Walkaway Wake-up {delivered['wake_up']['id']}. "
+        f'{subject} {submitted["id"]} "Check results" met its Rendezvous condition.'
+    )
+
+
+@pytest.mark.parametrize(
+    "label", ["", "   ", "a" * 81, "a\nb", "\ta", "a\x7fb", "a\u0085b", "a\u2028b"]
+)
+@pytest.mark.parametrize("mode", ["local", "watch", "crc"])
+def test_invalid_label_refuses_handoff(cli, label, mode):
+    policy = Path("check-condition")
+    policy.write_text("#!/bin/sh\ntouch checked\n")
+    policy.chmod(0o700)
+    args = {
+        "local": ["--", "touch", "launched"],
+        "watch": ["--policy", "./check-condition"],
+        "crc": [
+            "--policy",
+            "./check-condition",
+            "--",
+            "ssh",
+            "bastion",
+            "qsub ./job.sh",
+        ],
+    }[mode]
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        cli("run", "--label", label, *args)
+    assert error.value.returncode == 2
+    assert cli("status") == []
+    assert not Path("launched").exists()
+    assert not Path("checked").exists()
+    assert not Path("submissions").exists()
+    assert not list(Path(".").glob("*.worker.lock"))

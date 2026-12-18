@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+import unicodedata
 from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from importlib.metadata import version
@@ -47,6 +48,8 @@ def verify_wake_up(home, conversation):
 def run_local(home, args):
     conversation, origin = hosts.originating(home, args.host)
     verify_wake_up(home, conversation)
+    if args.label is not None:
+        origin["label"] = args.label
     if not args.argv:
         return local.watch(home, origin, args.policy)
     try:
@@ -285,6 +288,8 @@ def deliver_wake_up(home, job):
             subject = f"Watch {job['id']}"
         case _:
             subject = f"CRC job {job['scheduler_id']}"
+    if job.get("label"):
+        subject += f' "{job["label"]}"'
     outcome = (
         "met its Rendezvous condition" if job.get("policy_executable") else job["state"]
     )
@@ -386,6 +391,18 @@ def add_wake_on(policy_options):
     )
 
 
+def job_label(text: str) -> str:
+    if (
+        not text.strip()
+        or len(text) > 80
+        or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in text)
+    ):
+        raise argparse.ArgumentTypeError(
+            "label must be 1–80 characters, non-blank, without newlines or control characters"
+        )
+    return text.strip()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -408,6 +425,12 @@ def main():
         type=Path,
         metavar="EXECUTABLE",
         help="Use an executable Rendezvous policy for new or existing work.",
+    )
+    local_command.add_argument(
+        "--label",
+        type=job_label,
+        metavar="TEXT",
+        help="Short description of the Delegated job (up to 80 characters). Place before --.",
     )
     local_command.add_argument(
         "--host",

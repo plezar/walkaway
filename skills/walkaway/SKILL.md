@@ -69,8 +69,9 @@ away. Do not repeat that reminder on later handoffs in the same session.
 Run Walkaway from the originating conversation so it inherits that
 conversation's address from the environment. Never set, override, or unset
 the environment variables that identify the conversation, and never
-substitute another conversation's address. Run `walkaway run -- COMMAND [ARG ...]`
-in the intended project working directory. Local delegation needs no SSH or
+substitute another conversation's address. Run `walkaway run --label "Describe the job" -- COMMAND [ARG ...]`
+in the intended project working directory. Always pass a short `--label`
+describing the job’s purpose (one line, at most 80 characters). Local delegation needs no SSH or
 scheduler configuration. Walkaway checks monitor and conversation access
 before launch. On a preflight error, report the diagnostic and continue ordinary
 execution and polling under the user's resource rules. Do not require a
@@ -83,10 +84,10 @@ end the turn so Walkaway can wake the conversation. On Wake-up, inspect
 original task. A Wake-up alone does not prove success.
 
 For scheduler work, follow the site's access and resource rules and read its
-scheduler guide. Use `walkaway run --policy ./check-result -- COMMAND [ARG ...]`
+scheduler guide. Use `walkaway run --label "Describe the job" --policy ./check-result -- COMMAND [ARG ...]`
 with the scheduler command or SSH launcher. Use the existing
 [policy-writing skill](../rendezvous-policy/SKILL.md) to check workload evidence
 and encode the requested condition. Scheduler acceptance alone does not prove
 workload completion. For already submitted work, use
-`walkaway run --policy ./check-result` with its saved reference; do not submit
+`walkaway run --label "Describe the job" --policy ./check-result` with its saved reference; do not submit
 it again. Scheduler integration does not add a separate approval process.

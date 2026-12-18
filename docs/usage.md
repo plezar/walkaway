@@ -139,8 +139,14 @@ inside a Codex terminal and both hosts are detected, pass `--host claude` or
 `--host codex` before `--` to select the originating host.
 
 ```sh
-walkaway run -- python -m pytest -q
+walkaway run --label "Run test suite" -- python -m pytest -q
 ```
+
+Pass an optional `--label TEXT` before `--` to describe the job’s purpose.
+Labels work with commands, executable policies, watches, and scheduler launches.
+They must be non-blank after trimming, at most 80 characters, and contain no
+newlines or control characters. Invalid labels are rejected before launch.
+Walkaway includes the Label in `walkaway status` and quotes it in the Wake-up.
 
 Walkaway returns a job record with a stable `id`. The command inherits the
 working directory and environment, runs without terminal input, and continues

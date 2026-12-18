@@ -3,11 +3,12 @@ name: rendezvous-policy
 description: Write and test an executable Walkaway Rendezvous policy that wakes the originating agent conversation when launched or existing work meets a condition.
 ---
 
-Use `walkaway run --policy ./check-condition -- COMMAND [ARG ...]` to launch
-work once and watch it. Use `walkaway run --policy ./check-condition` to
+Use `walkaway run --label "Describe the job" --policy ./check-condition -- COMMAND [ARG ...]` to launch
+work once and watch it. Use `walkaway run --label "Describe the job" --policy ./check-condition` to
 watch an operation that already exists. Run either command from the
 originating conversation with the Walkaway monitor running. Give
-the policy a shebang and executable permissions.
+the policy a shebang and executable permissions. Always pass a short
+`--label` describing the job’s purpose (one line, at most 80 characters).
 
 The monitor runs the policy without arguments or terminal input in the
 directory where you invoked `run`, using the monitor's environment.
@@ -41,7 +42,7 @@ to retry and avoid launching work from within the policy.
 Each watch ends when it records one Wake-up. After resuming, inspect the
 evidence and follow the user's instructions. To stop monitoring, leave
 the completed watch as it is. To continue, hand off the same operation
-with a fresh `run --policy` watch. Reuse the condition if it can detect a
+with a fresh `run --label "Describe the job" --policy` watch. Reuse the condition if it can detect a
 new observation, or choose a new condition. For example, use a new progress
 threshold to avoid waking immediately on the previous result. Save any reference from the original launch that the
 new watch needs.
@@ -73,7 +74,7 @@ test -s result.tsv
 
 ```sh
 chmod +x check-sge-result
-walkaway run --policy ./check-sge-result -- qsub -terse -cwd ./job.sh
+walkaway run --label "Generate result.tsv" --policy ./check-sge-result -- qsub -terse -cwd ./job.sh
 ```
 
 Use your normal scheduler access for the launch command. If the monitor
@@ -98,7 +99,7 @@ test -s results/report.csv
 
 ```sh
 chmod +x check-report
-walkaway run --policy ./check-report
+walkaway run --label "Wait for report.csv" --policy ./check-report
 ```
 
 ## Check the conditions locally
