@@ -6,12 +6,17 @@ Walk away from long-running work. When it finishes or meets a condition you set,
 
 These installation commands require the v0.3.0 release.
 
-You'll need macOS, an authenticated Codex or Claude Code CLI, uv, and Python 3.12 or newer. Install Python if needed, then choose the plugin for your Agent host.
+You'll need macOS, an authenticated Codex or Claude Code CLI, uv, and Python 3.12 or newer. Install Python if needed:
+
+```sh
+uv python install 3.12
+```
+
+Then choose the plugin for your Agent host.
 
 **Codex CLI**
 
 ```sh
-uv python install 3.12
 codex plugin marketplace add plezar/walkaway --ref v0.3.0
 codex plugin add walkaway@walkaway
 ```
@@ -23,7 +28,7 @@ claude plugin marketplace add plezar/walkaway
 claude plugin install walkaway@walkaway
 ```
 
-Open your agent in your project and ask (the same setup works for both hosts):
+Open your agent in your project and ask:
 
 > Use the Walkaway skill to set up Walkaway on this Mac.
 

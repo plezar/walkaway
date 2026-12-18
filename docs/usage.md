@@ -26,13 +26,16 @@ This is GitHub distribution. Public marketplace listing and PyPI distribution
 are outside the setup workflow.
 
 Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
-an authenticated Codex CLI supporting the shared local daemon or Claude Code supporting cross-session messaging. Linux, native
+an authenticated Codex CLI supporting the shared local daemon or Claude Code
+CLI supporting cross-session messaging. Linux, native
 Windows, and other agent hosts are outside the supported scope. See the
 [compatibility results](verification/plugin-installation.md#codex-release-coverage)
-for tested Codex combinations and [Claude Code messaging verification](verification/claude-code-cross-session-messaging.md) for Claude Code. An untested version of either host can delegate when its capability checks pass.
+for tested Codex combinations and
+[Claude Code messaging verification](verification/claude-code-cross-session-messaging.md).
+An untested version of either host can delegate when its capability checks pass.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-the [Codex CLI](https://developers.openai.com/codex/cli/) or Claude Code CLI if missing. If Python is
-missing, run `uv python install 3.12`. Setup prints actionable prerequisite
+the [Codex CLI](https://developers.openai.com/codex/cli/) or the Claude Code CLI if
+missing. If Python is missing, run `uv python install 3.12`. Setup prints actionable prerequisite
 errors. The Walkaway repository is public. Local jobs require no SSH or
 scheduler setup.
 
@@ -45,13 +48,13 @@ WALKAWAY_HOME available for existing jobs and recovery.
 
 Rerun the installed plugin's `scripts/setup.sh` after updating the plugin or
 to repair monitor registration. Pass `--repair` when a compatibility diagnosis
-calls for the pinned CLI release. A new Codex version or an available CLI
+calls for the pinned CLI release. A new Agent host version or an available CLI
 release alone does not trigger an upgrade. If setup reports `deferred`, wait
 for the listed jobs, watches, and Wake-ups to clear. Follow the returned
 guidance for new work. See the [Walkaway skill](../skills/walkaway/SKILL.md).
 
-Use plain `walkaway status` for JSON job status, including each job's Agent host. Setup prints the service
-label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
+Use plain `walkaway status` for JSON job status, including each job's Agent host.
+Setup prints the service label and log path (normally `~/.walkaway/monitor.log`). Inspect the service:
 
 ```sh
 launchctl print "gui/$(id -u)/<monitor-label>"
@@ -70,7 +73,7 @@ token, as well as the originating session ID and transcript. Cross-session
 messaging was introduced in Claude Code v2.1.224. Walkaway checks the actual
 capabilities before launch, including on newer releases.
 
-For example, if the session has no messaging socket or token, the command
+For example, if both the messaging socket and token are missing, the command
 reports:
 
 ```text
@@ -100,16 +103,19 @@ a Wake-up as an incoming message. A busy conversation receives it between
 tool calls. On the first successful handoff in each session, the agent
 reminds you that `/bg` backgrounds Claude Code so the conversation can act
 on its Wake-up while you are away. Walkaway follows the backgrounded
-conversation through the plugin's SessionStart hook.
+conversation through the plugin's SessionStart hook when Claude Code records
+the link to the original session. If Walkaway cannot identify that link,
+it keeps the Wake-up pending and posts a notification.
 
 If you close Claude Code without using `/bg`, Walkaway keeps the Wake-up
 pending and posts a macOS notification with the job outcome and a resume
-hint. Resume the originating conversation using Claude Code's resume
-command. The hook records the new process and delivers the pending Wake-up.
+hint. Resume the originating conversation with `claude --resume SESSION_ID`, using
+the session ID in the notification. The hook records the new process and delivers the pending Wake-up.
 It runs silently when there is nothing pending.
 
 If Claude holds a message for approval, Walkaway preserves the job evidence
-and watches for the Wake-up to appear in the conversation transcript. It
+and watches for the Wake-up to appear in a session transcript belonging to
+the originating conversation. It
 posts a notification asking you to approve the message. If the held message
 expires or its process exits, the Wake-up can be sent again when you resume
 the conversation in a new process. Walkaway records delivery once the
@@ -119,13 +125,18 @@ The plugin format and Git marketplace commands are documented in
 [OpenAI's plugin packaging guide](https://developers.openai.com/plugins/build/plugins)
 and [Codex's developer commands](https://learn.chatgpt.com/docs/developer-commands).
 See [installed-package verification](verification/plugin-installation.md).
+For Claude Code, see the [plugin manifest](../.claude-plugin/plugin.json) and
+[messaging verification](verification/claude-code-cross-session-messaging.md).
 
 For development only, use `uv sync --no-editable` from this checkout and
 `.venv/bin/walkaway setup`.
 
 ## Local commands
 
-From the originating agent conversation, run a command with its arguments. Walkaway detects the Agent host automatically. If Claude Code is running inside a Codex terminal and both hosts are detected, pass `--host claude` or `--host codex` before `--` to select the originating host.
+From the originating agent conversation, run a command with its arguments.
+Walkaway detects the Agent host automatically. If Claude Code is running
+inside a Codex terminal and both hosts are detected, pass `--host claude` or
+`--host codex` before `--` to select the originating host.
 
 ```sh
 walkaway run -- python -m pytest -q

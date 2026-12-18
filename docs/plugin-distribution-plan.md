@@ -15,8 +15,8 @@ Additional operating systems and Agent hosts are future work.
 
 The user installs the plugin and asks the agent to set up Walkaway. The agent
 installs a specific compatible CLI release from GitHub into a persistent tool
-environment, checks compatibility, and registers the shared background monitor. The Claude Code plugin also supplies
-a SessionStart hook to record the current process and deliver pending Wake-ups.
+environment, checks compatibility, and registers the shared background monitor.
+The Claude Code plugin also supplies a SessionStart hook to record the current process and deliver pending Wake-ups.
 Setup asks bypass-permissions users whether to enable cross-session inbound
 acceptance, explains that other programs running as their user could then
 start turns, and changes user settings only with explicit consent. The
@@ -28,8 +28,8 @@ implementation; marketplace listing is a separate distribution step.
 
 ## Compatibility and fallback
 
-Publish tested Codex and Claude Code versions, but do not reject a version merely because it is
-newer or untested. Use checks of the capabilities required for monitoring and
+Publish tested Codex and Claude Code versions. A newer or untested version
+can delegate when the capability checks pass. Use checks of the capabilities required for monitoring and
 Wake-up delivery. Known incompatibilities and failed checks produce actionable
 errors before launching new work.
 
