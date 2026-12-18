@@ -1932,7 +1932,9 @@ def test_top_live(cli, monkeypatch, quit_key):
         pytest.fail(f"Missing {value!r} in {output!r}")
 
     try:
-        wait_for("first-conversation")
+        initial = wait_for("first-conversation")
+        assert b"last 24h" in initial
+        assert b"cccc3333" not in initial
         job["label"] = "Updated label"
         path.write_text(json.dumps(job))
         wait_for("Updated label")
@@ -1941,7 +1943,7 @@ def test_top_live(cli, monkeypatch, quit_key):
         os.write(master, b"\x1b[A")
         wait_for("first-conversation")
         os.write(master, b"a")
-        wait_for("cccc3333")
+        assert b"all" in wait_for("cccc3333")
         if quit_key == "q":
             os.write(master, b"q")
         else:

@@ -5,8 +5,8 @@ import select
 import shlex
 import sys
 import termios
-import tty
 import time
+import tty
 from pathlib import Path
 
 from rich import box
@@ -199,9 +199,8 @@ def render(
     selected: int = 0,
     show_all: bool = False,
     spinner: str = "◠",
+    row_limit: int | None = None,
 ) -> Group | Text:
-    if not jobs:
-        return Text("no jobs · walkaway run -- <command>", style="dim")
     running = sum(job["state"] in {"running", "active"} for job in jobs)
     waiting = sum(
         lifecycle.is_outstanding(job) and job["state"] not in {"running", "active"}
@@ -212,6 +211,18 @@ def render(
     header.append(f"  {running} running · {waiting} waiting · ")
     header.append(f"{failed} failed", style="red" if failed else "")
     header.append("  ·  " + ("all" if show_all else "last 24h"), style="dim")
+    footer = Text("↑/↓ j/k select  ·  a all/recent  ·  q quit", style="dim")
+    if not jobs:
+        hint = Text("no jobs · walkaway run -- <command>", style="dim")
+        return Group(header, hint, footer) if row_limit is not None else hint
+    start = 0
+    if row_limit is not None:
+        start = max(0, min(selected - row_limit // 2, len(jobs) - row_limit))
+        if len(jobs) > row_limit:
+            header.append(
+                f"  ·  {start + 1}–{min(start + row_limit, len(jobs))} of {len(jobs)}",
+                style="dim",
+            )
     table = Table(
         box=None,
         expand=True,
@@ -230,7 +241,9 @@ def render(
         table.add_column(
             "CONVERSATION", no_wrap=True, overflow="ellipsis", max_width=22
         )
-    for index, job in enumerate(jobs):
+    for index, job in enumerate(
+        jobs[start : start + row_limit] if row_limit is not None else jobs, start
+    ):
         marker = Text()
         marker.append("❯ " if index == selected else "  ", style=accent)
         marker.append_text(job_title(job))
@@ -244,7 +257,6 @@ def render(
             host, conversation_id = conversation(job)
             row.append(Text(f"{host} {conversation_id[:8]}"))
         table.add_row(*row)
-    footer = Text("↑/↓ j/k select  ·  a all/recent  ·  q quit", style="dim")
     return Group(header, table, details(jobs[selected]), footer)
 
 
@@ -262,17 +274,14 @@ def dashboard(home: Path):
 
 def live_dashboard(home: Path, console: Console, accent: str):
     input_fd = sys.stdin.fileno()
+    owns_input = False
     if not os.isatty(input_fd):
-        console.print(
-            render(
-                read_jobs(home, time.time_ns()),
-                console.width,
-                time.time_ns(),
-                accent=accent,
-            )
-        )
-        return
-    settings = termios.tcgetattr(input_fd)
+        try:
+            input_fd = os.open("/dev/tty", os.O_RDONLY)
+            owns_input = True
+        except OSError:
+            input_fd = -1
+    settings = None
     show_all = False
     selected = 0
     jobs: list[dict] = []
@@ -281,7 +290,9 @@ def live_dashboard(home: Path, console: Console, accent: str):
     frame = 0
     keys = b""
     try:
-        tty.setcbreak(input_fd)
+        if input_fd >= 0:
+            settings = termios.tcgetattr(input_fd)
+            tty.setcbreak(input_fd)
         with Live(console=console, auto_refresh=False) as live:
             while True:
                 now = time.monotonic()
@@ -294,6 +305,12 @@ def live_dashboard(home: Path, console: Console, accent: str):
                     )
                     next_read = now + 1
                 if now >= next_frame:
+                    detail_height = (
+                        len(console.render_lines(details(jobs[selected])))
+                        if jobs
+                        else 0
+                    )
+                    row_limit = max(1, console.height - detail_height - 4)
                     live.update(
                         render(
                             jobs,
@@ -303,14 +320,19 @@ def live_dashboard(home: Path, console: Console, accent: str):
                             selected=selected,
                             show_all=show_all,
                             spinner="◜◠◝◞◡◟"[frame % 6],
+                            row_limit=row_limit,
                         ),
                         refresh=True,
                     )
                     frame += 1
                     next_frame = now + 0.125
                 if not select.select(
-                    [input_fd], [], [], max(0, next_frame - time.monotonic())
+                    [input_fd] if input_fd >= 0 else [],
+                    [],
+                    [],
+                    max(0, next_frame - time.monotonic()),
                 )[0]:
+                    keys = b""
                     continue
                 data = os.read(input_fd, 1024)
                 if not data:
@@ -321,8 +343,18 @@ def live_dashboard(home: Path, console: Console, accent: str):
                         if keys in (b"\x1b", b"\x1b[", b"\x1bO"):
                             break
                         if keys[:2] in (b"\x1b[", b"\x1bO"):
-                            key = {b"A": b"k", b"B": b"j"}.get(keys[2:3], b"")
-                            keys = keys[3:]
+                            end = next(
+                                (
+                                    i
+                                    for i in range(2, len(keys))
+                                    if 0x40 <= keys[i] <= 0x7E
+                                ),
+                                None,
+                            )
+                            if end is None:
+                                break
+                            key = {b"A": b"k", b"B": b"j"}.get(keys[end : end + 1], b"")
+                            keys = keys[end + 1 :]
                         else:
                             key, keys = b"", keys[2:]
                     else:
@@ -339,4 +371,9 @@ def live_dashboard(home: Path, console: Console, accent: str):
     except KeyboardInterrupt:
         pass
     finally:
-        termios.tcsetattr(input_fd, termios.TCSAFLUSH, settings)
+        try:
+            if settings is not None:
+                termios.tcsetattr(input_fd, termios.TCSAFLUSH, settings)
+        finally:
+            if owns_input:
+                os.close(input_fd)
