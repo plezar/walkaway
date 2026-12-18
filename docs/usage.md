@@ -2,12 +2,12 @@
 
 ## Setup
 
-These installation commands require the v0.3.0 release.
+These installation commands require the v0.4.0 release.
 
 Install the plugin from this GitHub repository in Codex CLI:
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.3.0
+codex plugin marketplace add plezar/walkaway --ref v0.4.0
 codex plugin add walkaway@walkaway
 ```
 
