@@ -108,6 +108,13 @@ jobs:
           uv run --locked --no-editable pytest -v -s \
             tests/test_package.py::test_held_message_writes_no_enqueue_entry
 
+      - name: Follow a real Claude Code /bg fork
+        id: fork
+        if: ${{ !cancelled() }}
+        run: |
+          uv run --locked --no-editable pytest -v -s \
+            tests/test_package.py::test_installed_command_follows_real_background_fork
+
       - name: Simulated messaging and lifecycle regressions
         id: simulated
         if: ${{ !cancelled() }}
@@ -120,6 +127,7 @@ jobs:
           CLAUDE_TAG: ${{ matrix.claude }}
           RELEASE_RESULT: ${{ steps.release_check.outcome }}
           HELD_RESULT: ${{ steps.held.outcome }}
+          FORK_RESULT: ${{ steps.fork.outcome }}
           SIMULATED_RESULT: ${{ steps.simulated.outcome }}
           PYTHON_SERIES: ${{ matrix.python }}
           OBSERVATIONS: ${{ runner.temp }}/claude-observations.md
@@ -132,6 +140,7 @@ jobs:
             echo "- Python series: $PYTHON_SERIES (exact version in the job log)"
             echo "- Published Claude Code $CLAUDE_TAG, preflight and Wake-up into a real session: $RELEASE_RESULT"
             echo "- Held messages write no enqueue entry before approval: $HELD_RESULT"
+            echo "- Wake-up following a real /bg fork: $FORK_RESULT"
             echo "- Simulated messaging and lifecycle suite: $SIMULATED_RESULT"
             echo '- Real launchd and a logged-in Claude Code session: interactive smoke procedure'
             if [[ -s "$OBSERVATIONS" ]]; then

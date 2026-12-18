@@ -350,11 +350,12 @@ def session_start(home):
         raise SystemExit(f"Walkaway SessionStart hook: {error}") from error
     if session_id is None:
         return
+    members = claude.conversation_endpoints(home, session_id)
     for job in lifecycle.jobs(home):
         wake = job.get("wake_up")
         if (
             job.get("host") == claude.NAME
-            and job.get("session") == session_id
+            and job.get("session") in members
             and wake
             and wake["state"] != "delivered"
         ):

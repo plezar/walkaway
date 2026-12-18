@@ -424,3 +424,85 @@ def test_held_message_writes_no_enqueue_entry(
             assert before == "held", session.screen()
     finally:
         session.close()
+
+
+@needs_claude
+def test_installed_command_follows_real_background_fork(
+    cli,
+    installed_python,
+    setup_installed_monitor,
+    tmp_path,
+    monkeypatch,
+    claude_release,
+    loopback_anthropic,
+):
+    monkeypatch.delenv("CODEX_THREAD_ID")
+    setup_installed_monitor()
+    home = tmp_path / "claude-home"
+    home.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / ".claude"))
+    session = ClaudeCode(
+        claude_release,
+        home,
+        tmp_path / "project",
+        loopback_anthropic,
+        interactive=True,
+        settings={"crossSessionInbound": "accept"},
+    )
+    fork = None
+    try:
+        session.press(b"Walkaway fixture")
+        session.press(b"\r")
+        wait_until(
+            lambda: loopback_anthropic.saw("Walkaway fixture"), 30, session.screen
+        )
+        wait_until(lambda: b"ok" in session.output, 30, session.screen)
+        for name, value in session.environment().items():
+            monkeypatch.setenv(name, value)
+        with (tmp_path / "monitor.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = installed_cli("run", "--", "true")
+            wait_until(
+                lambda: installed_cli("status")[0]["state"] == "succeeded",
+                10,
+                "Local job did not finish",
+            )
+        session.press(b"/bg")
+        time.sleep(0.5)
+        session.press(b"\r")
+
+        def fork_started():
+            record = json.loads(session.record_path.read_text())
+            if record["input"]["source"] == "fork":
+                return record
+            return None
+
+        fork = wait_until(fork_started, 45, session.screen)
+        fork_id = fork["input"]["session_id"]
+        assert fork_id != session.session_id
+        subprocess.run(
+            ["walkaway", "session-start"],
+            input=json.dumps(fork["input"]),
+            text=True,
+            check=True,
+            env={**os.environ, **{k: v for k, v in fork["env"].items() if v}},
+            timeout=30,
+        )
+        [woken] = installed_cli("status")
+        assert woken["wake_up"]["state"] == "delivered"
+        assert woken["wake_up"]["turn_id"] == fork_id
+        marker = lifecycle.wake_up_marker(woken["wake_up"]["id"])
+        wait_until(lambda: loopback_anthropic.saw(marker), 30, session.screen)
+        assert installed_cli("monitor", "--once") == [woken]
+        assert job["id"] == woken["id"]
+    finally:
+        session.close()
+        if fork:
+            # Background processes outlive the interactive terminal.
+            subprocess.run(
+                [str(claude_release), "stop", fork["input"]["session_id"][:8]],
+                env={**os.environ, "HOME": str(home)},
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )

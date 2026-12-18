@@ -138,10 +138,10 @@ def new_process(claude, name):
     )
 
 
-def session_start(session, source="resume"):
+def session_start(session, source="resume", session_id=SESSION):
     """Run the SessionStart hook as Claude Code would in `session`'s process."""
     hook_input = {
-        "session_id": SESSION,
+        "session_id": session_id,
         "transcript_path": str(session.transcript),
         "cwd": str(Path.cwd()),
         "hook_event_name": "SessionStart",
@@ -149,7 +149,7 @@ def session_start(session, source="resume"):
     }
     env = {
         **os.environ,
-        "CLAUDE_CODE_SESSION_ID": SESSION,
+        "CLAUDE_CODE_SESSION_ID": session_id,
         "CLAUDE_CODE_MESSAGING_SOCKET": str(session.socket_path),
         "CLAUDE_CODE_MESSAGING_TOKEN": session.token,
     }
@@ -502,3 +502,169 @@ def test_held_wake_up_whose_process_exits_asks_to_resume_not_approve(cli, claude
     assert "claude --resume" in notification
     assert "Approve" not in notification
     assert len(claude.messages) == 1
+
+
+def new_fork(parent, session_id, *, job_link=True):
+    transcript = parent.transcript.with_name(f"{session_id}.jsonl")
+    fork = FakeSession(
+        parent.socket_path.with_name(f"{session_id[:8]}.sock"), transcript
+    )
+    if job_link:
+        state = Path.home() / ".claude" / "jobs" / session_id[:8] / "state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text(json.dumps({"movedFromSessionId": parent.transcript.stem}))
+    return fork
+
+
+def test_pending_wake_up_follows_repeated_forks(cli, claude):
+    cli("run", "--", "/bin/sh", "-c", "until [ -f finish ]; do sleep 0.02; done")
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    later_id = "22222222-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id)
+    later = new_fork(fork, later_id)
+    try:
+        claude.close()
+        session_start(fork, "fork", fork_id)
+        fork.close()
+        session_start(later, "fork", later_id)
+        Path("finish").touch()
+        wait_for_state(cli, "succeeded")
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "delivered"
+        assert len(later.messages) == 1
+        assert not claude.messages and not fork.messages
+    finally:
+        later.close()
+        fork.close()
+
+
+def test_missing_fork_link_waits_for_transcript(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id, job_link=False)
+    try:
+        claude.close()
+        session_start(fork, "fork", fork_id)
+        for _ in range(2):
+            [job] = cli("monitor", "--once")
+            assert job["wake_up"]["state"] == "pending"
+        assert not fork.messages
+        assert len(notifications()) == 1
+        fork.transcript.write_text(
+            json.dumps(
+                {"type": "derived-from", "sessions": [{"id": SESSION, "via": "fork"}]}
+            )
+            + "\n"
+        )
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "delivered"
+        assert len(fork.messages) == 1
+    finally:
+        fork.close()
+
+
+def test_fork_hook_delivers_a_pending_wake_up(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id)
+    try:
+        claude.close()
+        session_start(fork, "fork", fork_id)
+        [job] = cli("status")
+        assert job["wake_up"]["state"] == "delivered"
+        assert len(fork.messages) == 1
+    finally:
+        fork.close()
+
+
+def test_latest_started_session_receives_wake_up(cli, claude):
+    cli("run", "--", "/bin/sh", "-c", "until [ -f finish ]; do sleep 0.02; done")
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id)
+    resumed = new_process(claude, "resumed")
+    try:
+        session_start(fork, "fork", fork_id)
+        session_start(resumed)
+        Path("finish").touch()
+        wait_for_state(cli, "succeeded")
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "delivered"
+        assert not fork.messages
+        assert len(resumed.messages) == 1
+        cli("monitor", "--once")
+        assert len(resumed.messages) == 1
+    finally:
+        fork.close()
+        resumed.close()
+
+
+def test_fork_copied_marker_confirms_a_previous_send(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+    [job] = cli("monitor", "--once")
+    assert job["wake_up"]["state"] == "uncertain"
+    claude.release()
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id)
+    try:
+        fork.transcript.write_bytes(claude.transcript.read_bytes())
+        claude.transcript.unlink()
+        claude.close()
+        session_start(fork, "fork", fork_id)
+        [job] = cli("status")
+        assert job["wake_up"]["state"] == "delivered"
+        assert not fork.messages
+    finally:
+        fork.close()
+
+
+def test_held_wake_up_waits_for_original_live_process(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+    [job] = cli("monitor", "--once")
+    assert job["wake_up"]["state"] == "uncertain"
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id)
+    try:
+        session_start(fork, "fork", fork_id)
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "uncertain"
+        assert not fork.messages
+        assert len(claude.messages) == 1
+        claude.close()
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "delivered"
+        assert len(fork.messages) == 1
+    finally:
+        fork.close()
+
+
+def test_transcript_link_survives_loss_of_fork_history(cli, claude):
+    cli("run", "--", "/bin/sh", "-c", "until [ -f finish ]; do sleep 0.02; done")
+    fork_id = "11111111-0000-4000-8000-000000000001"
+    fork = new_fork(claude, fork_id, job_link=False)
+    try:
+        state = Path.home() / ".claude" / "jobs" / fork_id[:8] / "state.json"
+        state.parent.mkdir(parents=True)
+        state.write_text("malformed")
+        claude.close()
+        session_start(fork, "fork", fork_id)
+        fork.transcript.write_text(
+            json.dumps(
+                {"type": "derived-from", "sessions": [{"id": SESSION, "via": "fork"}]}
+            )
+            + "\n"
+        )
+        session_start(fork, "resume", fork_id)
+        fork.transcript.unlink()
+        Path("finish").touch()
+        wait_for_state(cli, "succeeded")
+        [job] = cli("monitor", "--once")
+        assert job["wake_up"]["state"] == "delivered"
+        assert len(fork.messages) == 1
+    finally:
+        fork.close()

@@ -11,6 +11,7 @@ import os
 import socket
 import time
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 from . import lifecycle
@@ -39,6 +40,20 @@ def record_endpoint(home: Path, session_id: str, endpoint: dict):
     directory.mkdir(mode=0o700, exist_ok=True)
     directory.chmod(0o700)
     path = endpoint_path(home, session_id)
+    try:
+        previous = json.loads(path.read_text())
+    except (OSError, ValueError):
+        previous = {}
+    if not valid_endpoint(previous):
+        previous = {}
+    for key in ("fork", "parent"):
+        if key in previous:
+            endpoint.setdefault(key, previous[key])
+    endpoint["started_at"] = (
+        previous.get("started_at", path.stat().st_mtime)
+        if previous and process_of(previous) == process_of(endpoint)
+        else time.time()
+    )
     temporary = path.with_suffix(f".{os.getpid()}.tmp")
     # The file holds the session's messaging token.
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -47,16 +62,6 @@ def record_endpoint(home: Path, session_id: str, endpoint: dict):
         out.flush()
         os.fsync(out.fileno())
     os.replace(temporary, path)
-
-
-def read_endpoint(home: Path, session_id: str) -> dict:
-    try:
-        return json.loads(endpoint_path(home, session_id).read_text())
-    except FileNotFoundError:
-        raise lifecycle.Unreachable(
-            f"No running Claude Code process is recorded for session {session_id}. "
-            f"{resume_hint(session_id)}"
-        ) from None
 
 
 def record_session_start(home: Path, hook_input: dict) -> str | None:
@@ -78,10 +83,112 @@ def record_session_start(home: Path, hook_input: dict) -> str | None:
             transcript = str(find_transcript(session_id))
         except ValueError:
             return None
-    record_endpoint(
-        home, session_id, {"socket": path, "token": token, "transcript": transcript}
-    )
+    endpoint = {"socket": path, "token": token, "transcript": transcript}
+    if hook_input.get("source") == "fork":
+        endpoint["fork"] = True
+        if parent := fork_parent(session_id, Path(transcript)):
+            endpoint["parent"] = parent
+    record_endpoint(home, session_id, endpoint)
     return session_id
+
+
+def fork_parent(session_id: str, transcript: Path) -> str | None:
+    """Find an explicit fork link, tolerating missing or changing host records."""
+    state = config_dir() / "jobs" / session_id[:8] / "state.json"
+    try:
+        record = json.loads(state.read_text())
+        parent = record.get("movedFromSessionId") if isinstance(record, dict) else None
+        if valid_parent(parent, session_id):
+            return parent
+    except (OSError, ValueError):
+        pass
+    return transcript_parent(session_id, transcript)
+
+
+def valid_parent(parent, session_id):
+    return isinstance(parent, str) and bool(parent) and parent != session_id
+
+
+def transcript_parent(session_id: str, transcript: Path) -> str | None:
+    try:
+        with transcript.open("rb") as lines:
+            for raw in lines:
+                try:
+                    entry = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict) or entry.get("type") != "derived-from":
+                    continue
+                sessions = entry.get("sessions")
+                if not isinstance(sessions, list):
+                    continue
+                parents = {
+                    item["id"]
+                    for item in sessions
+                    if isinstance(item, dict)
+                    and item.get("via") == "fork"
+                    and valid_parent(item.get("id"), session_id)
+                }
+                if len(parents) == 1:
+                    return parents.pop()
+    except OSError:
+        pass
+    return None
+
+
+def valid_endpoint(endpoint):
+    return isinstance(endpoint, dict) and all(
+        isinstance(endpoint.get(key), str) and endpoint[key]
+        for key in ("socket", "token", "transcript")
+    )
+
+
+def remember_parent(path: Path, parent: str):
+    """Persist a discovered link independently of the replaceable process record."""
+    temporary = path.with_suffix(f".{os.getpid()}.tmp")
+    temporary.write_text(parent)
+    os.replace(temporary, path)
+
+
+def conversation_endpoints(home: Path, session_id: str) -> dict:
+    """All recorded sessions connected by explicit fork links, in either direction."""
+    endpoints = {}
+    links = {}
+    for path in sessions_dir(home).glob("*.json"):
+        try:
+            endpoint = json.loads(path.read_text())
+            if not valid_endpoint(endpoint):
+                continue
+            if not isinstance(endpoint.get("started_at"), (int, float)):
+                endpoint["started_at"] = path.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        endpoints[path.stem] = endpoint
+        parent = endpoint.get("parent")
+        if not valid_parent(parent, path.stem) and endpoint.get("fork"):
+            # The hook may run before the fork has written its transcript.
+            link = path.with_suffix(".parent")
+            try:
+                parent = link.read_text()
+            except (OSError, ValueError):
+                parent = None
+            if not valid_parent(parent, path.stem):
+                parent = transcript_parent(path.stem, Path(endpoint["transcript"]))
+                if parent:
+                    remember_parent(link, parent)
+        if valid_parent(parent, path.stem):
+            links[path.stem] = parent
+    members = {session_id}
+    while True:
+        connected = (
+            members
+            | {child for child, parent in links.items() if parent in members}
+            | {parent for child, parent in links.items() if child in members}
+        )
+        if connected == members:
+            break
+        members = connected
+    return {member: endpoints[member] for member in members if member in endpoints}
 
 
 def process_of(endpoint: dict) -> str:
@@ -163,6 +270,7 @@ def send(connection: socket.socket, token: str, text: str):
 class Session:
     home: Path
     session_id: str
+    sent_to: str | None = None
 
     @staticmethod
     def detected():
@@ -180,28 +288,56 @@ class Session:
 
     @classmethod
     def from_record(cls, home, job):
-        return cls(home, job["session"])
+        wake = job.get("wake_up") or {}
+        return cls(home, job["session"], wake.get("sent_to"))
 
     def address(self):
         return {"session": self.session_id}
 
+    @cached_property
+    def endpoints(self):
+        return conversation_endpoints(self.home, self.session_id)
+
+    @cached_property
+    def target(self):
+        """The most recently started reachable process in the Conversation."""
+        # A held message can still be accepted by its live process. Wait for
+        # its confirmation or exit before sending to another session.
+        for session_id, endpoint in sorted(
+            self.endpoints.items(),
+            key=lambda item: (
+                process_of(item[1]) == self.sent_to,
+                item[1]["started_at"],
+            ),
+            reverse=True,
+        ):
+            try:
+                connect(endpoint["socket"]).close()
+            except (FileNotFoundError, ConnectionRefusedError):
+                continue
+            return session_id, endpoint
+        raise lifecycle.Unreachable(
+            f"No running Claude Code process is recorded for Conversation of session "
+            f"{self.session_id}. {resume_hint(self.session_id)}"
+        )
+
     def describe(self):
-        return f"Claude Code session {self.session_id}"
+        session_id, _ = self.target
+        return f"Claude Code session {session_id}"
 
     def process(self):
         """The running process now holding the session, by its identity."""
-        endpoint = read_endpoint(self.home, self.session_id)
-        self.reach(endpoint).close()
+        _, endpoint = self.target
         return process_of(endpoint)
 
-    def reach(self, endpoint) -> socket.socket:
+    def reach(self, session_id, endpoint) -> socket.socket:
         try:
             return connect(endpoint["socket"])
         except (FileNotFoundError, ConnectionRefusedError) as error:
             # The process exited; a later SessionStart records its successor.
             raise lifecycle.Unreachable(
-                f"Claude Code session {self.session_id} is not running "
-                f"({error}). {resume_hint(self.session_id)}"
+                f"Claude Code session {session_id} is not running "
+                f"({error}). {resume_hint(session_id)}"
             ) from error
 
     def preflight(self):
@@ -239,8 +375,8 @@ class Session:
         # The transcript, not this record, says whether it was delivered.
         if receipt := self.reconcile(wake_id):
             return receipt
-        endpoint = read_endpoint(self.home, self.session_id)
-        with self.reach(endpoint) as connection:
+        session_id, endpoint = self.target
+        with self.reach(session_id, endpoint) as connection:
             before_send(process_of(endpoint))
             send(connection, endpoint["token"], message)
         deadline = time.monotonic() + CONFIRM_WINDOW
@@ -253,8 +389,8 @@ class Session:
             time.sleep(0.05)
 
     def reconcile(self, wake_id):
-        endpoint = read_endpoint(self.home, self.session_id)
         marker = lifecycle.wake_up_marker(wake_id)
-        if transcript_has(Path(endpoint["transcript"]), marker):
-            return self.session_id
+        for session_id, endpoint in self.endpoints.items():
+            if transcript_has(Path(endpoint["transcript"]), marker):
+                return session_id
         return None
