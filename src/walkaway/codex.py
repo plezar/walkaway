@@ -66,6 +66,12 @@ class Thread:
             return daemon_socket(start=True)
         return self.home / "server.sock"
 
+    def describe(self):
+        return f"Codex thread {self.thread_id}"
+
+    def process(self):
+        return None
+
     def preflight(self):
         verify_thread(self.socket(), self.thread_id)
 

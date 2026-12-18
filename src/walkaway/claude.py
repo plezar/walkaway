@@ -5,6 +5,7 @@ acknowledges, so the session transcript is the delivery record: a Wake-up is
 delivered once its marker appears there in an accepted message.
 """
 
+import hashlib
 import json
 import os
 import socket
@@ -52,9 +53,49 @@ def read_endpoint(home: Path, session_id: str) -> dict:
     try:
         return json.loads(endpoint_path(home, session_id).read_text())
     except FileNotFoundError:
-        raise ValueError(
-            f"No running Claude Code process is recorded for session {session_id}"
+        raise lifecycle.Unreachable(
+            f"No running Claude Code process is recorded for session {session_id}. "
+            f"{resume_hint(session_id)}"
         ) from None
+
+
+def record_session_start(home: Path, hook_input: dict) -> str | None:
+    """Record the process a SessionStart hook runs in; return its session ID.
+
+    Returns None when the process has no cross-session messaging, so nothing
+    can be delivered to it.
+    """
+    session_id = hook_input.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        raise ValueError("The SessionStart hook input has no session_id")
+    path = os.getenv("CLAUDE_CODE_MESSAGING_SOCKET")
+    token = os.getenv("CLAUDE_CODE_MESSAGING_TOKEN")
+    if not path or not token:
+        return None
+    transcript = hook_input.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        try:
+            transcript = str(find_transcript(session_id))
+        except ValueError:
+            return None
+    record_endpoint(
+        home, session_id, {"socket": path, "token": token, "transcript": transcript}
+    )
+    return session_id
+
+
+def process_of(endpoint: dict) -> str:
+    """Name the Claude Code process an endpoint belongs to.
+
+    Socket paths are named by PID, which a later process can reuse, so the
+    per-process token tells processes apart. Only a digest of it is kept.
+    """
+    digest = hashlib.sha256(endpoint["token"].encode()).hexdigest()[:12]
+    return f"{endpoint['socket']}#{digest}"
+
+
+def resume_hint(session_id: str) -> str:
+    return f"Resume it with `claude --resume {session_id}` to receive the Wake-up."
 
 
 def find_transcript(session_id: str) -> Path:
@@ -69,7 +110,11 @@ def find_transcript(session_id: str) -> Path:
 
 def transcript_has(transcript: Path, marker: str) -> bool:
     """Whether the session accepted a message that starts with the marker."""
-    with transcript.open("rb") as lines:
+    try:
+        lines = transcript.open("rb")
+    except FileNotFoundError:
+        return False  # A new session writes its transcript late.
+    with lines:
         for raw in lines:
             if marker.encode() not in raw:
                 continue
@@ -140,6 +185,25 @@ class Session:
     def address(self):
         return {"session": self.session_id}
 
+    def describe(self):
+        return f"Claude Code session {self.session_id}"
+
+    def process(self):
+        """The running process now holding the session, by its identity."""
+        endpoint = read_endpoint(self.home, self.session_id)
+        self.reach(endpoint).close()
+        return process_of(endpoint)
+
+    def reach(self, endpoint) -> socket.socket:
+        try:
+            return connect(endpoint["socket"])
+        except (FileNotFoundError, ConnectionRefusedError) as error:
+            # The process exited; a later SessionStart records its successor.
+            raise lifecycle.Unreachable(
+                f"Claude Code session {self.session_id} is not running "
+                f"({error}). {resume_hint(self.session_id)}"
+            ) from error
+
     def preflight(self):
         """Check that this session can receive a Wake-up, then record its process."""
         missing = [
@@ -176,16 +240,15 @@ class Session:
         if receipt := self.reconcile(wake_id):
             return receipt
         endpoint = read_endpoint(self.home, self.session_id)
-        connection = connect(endpoint["socket"])
-        with connection:
-            before_send()
+        with self.reach(endpoint) as connection:
+            before_send(process_of(endpoint))
             send(connection, endpoint["token"], message)
         deadline = time.monotonic() + CONFIRM_WINDOW
         while True:
             if receipt := self.reconcile(wake_id):
                 return receipt
             if time.monotonic() >= deadline:
-                # Possibly held or not yet absorbed; later passes reconcile.
+                # Possibly held or not yet written; later passes reconcile.
                 return None
             time.sleep(0.05)
 

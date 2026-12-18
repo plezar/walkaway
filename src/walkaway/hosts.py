@@ -32,6 +32,16 @@ class Conversation(Protocol):
         """The record fields that address this conversation."""
         ...
 
+    def describe(self) -> str:
+        """The conversation, named for the user."""
+        ...
+
+    def process(self) -> str | None:
+        """The identity of the host process now holding the conversation, if
+        the host can tell. An unconfirmed Wake-up is sent again only to a
+        different one. Raises `lifecycle.Unreachable` when none is running."""
+        ...
+
     def preflight(self) -> None:
         """Raise unless this conversation can receive a Wake-up."""
         ...
@@ -40,8 +50,10 @@ class Conversation(Protocol):
         """Send the Wake-up and return its receipt, or None to retry later.
 
         `message` starts with `lifecycle.wake_up_marker(wake_id)`, which
-        `reconcile` looks for. Calls `before_send` immediately before the message can reach the host.
-        Raises `lifecycle.DeliveryRejected` when the host refuses it.
+        `reconcile` looks for. Calls `before_send` immediately before the
+        message can reach the host, with the process it goes to if `process`
+        names one. Raises `lifecycle.DeliveryRejected` when the host refuses
+        it, and `lifecycle.Unreachable` when no process can receive it now.
         """
         ...
 

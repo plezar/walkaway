@@ -9,10 +9,20 @@ ARRAY_OUTCOME_PRECEDENCE = ("failed", "cancelled", "succeeded")
 TERMINAL_OUTCOMES = frozenset(ARRAY_OUTCOME_PRECEDENCE)
 EVIDENCE_GRACE = 120
 UNRESOLVED_INTERVAL = 300
+# How long an unconfirmed send may take to show up before the user is asked
+# to approve it.
+HELD_AFTER = 10
 
 
 class DeliveryRejected(Exception):
     """The Agent host refused the Wake-up, so it was not delivered."""
+
+
+class Unreachable(Exception):
+    """No running process of the Conversation can receive the Wake-up now.
+
+    The message says how the user can make it reachable again.
+    """
 
 
 def wake_up_marker(wake_id: str) -> str:
@@ -28,12 +38,32 @@ class WakeUp(TypedDict):
     state: Literal["pending", "uncertain", "delivered"]
     turn_id: NotRequired[str]
     error: NotRequired[str]
+    # The host process an unconfirmed send went to, and when.
+    sent_to: NotRequired[str]
+    sent_at: NotRequired[float]
+    # The reasons the user has already been notified for.
+    notified: NotRequired[list[str]]
 
 
-def begin_delivery(wake: WakeUp):
+def begin_delivery(wake: WakeUp, process: str | None = None):
     # Until the acknowledgement is persisted a crash leaves the send ambiguous.
     wake.pop("error", None)
     wake["state"] = "uncertain"
+    if process is not None:
+        wake.update(sent_to=process, sent_at=time.time())
+
+
+def may_resend(wake: WakeUp, process: str | None) -> bool:
+    """Whether an unconfirmed send may be repeated to `process`.
+
+    A held message lives as long as the process that holds it, so only a
+    different process of the Conversation may receive the Wake-up again.
+    """
+    return process is not None and process != wake.get("sent_to")
+
+
+def awaits_approval(wake: WakeUp) -> bool:
+    return "sent_to" in wake and time.time() - wake["sent_at"] >= HELD_AFTER
 
 
 def acknowledge(wake: WakeUp, turn_id: str):

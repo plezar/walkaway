@@ -6,6 +6,7 @@ writes each received message to, as Claude Code does.
 """
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -29,9 +30,10 @@ class FakeSession:
     held one records nothing until `release()`.
     """
 
-    def __init__(self, socket_path: Path, transcript: Path):
+    def __init__(self, socket_path: Path, transcript: Path, token: str = TOKEN):
         self.socket_path = socket_path
         self.transcript = transcript
+        self.token = token
         self.messages: list[str] = []
         self.errors: list[str] = []
         self.mode = "idle"
@@ -57,7 +59,7 @@ class FakeSession:
         if not lines:
             return  # A reachability probe.
         auth, *bodies = lines
-        if auth != {"type": "auth", "token": TOKEN}:
+        if auth != {"type": "auth", "token": self.token}:
             raise ValueError(f"Unexpected auth line: {auth}")
         for body in bodies:
             message = body.get("message", {})
@@ -101,6 +103,12 @@ class FakeSession:
 def claude(cli, tmp_path, monkeypatch):
     """Make the CLI run inside a Claude Code session with no Codex thread."""
     monkeypatch.delenv("CODEX_THREAD_ID")
+    # The notifier is stubbed: each notification's text, its last argument,
+    # is appended to a file.
+    Path("osascript").write_text(
+        "#!/bin/sh\nfor text; do :; done\nprintf '%s\\n' \"$text\" >> notifications\n"
+    )
+    Path("osascript").chmod(0o700)
     transcript = (
         tmp_path / ".claude" / "projects" / "-work-project" / f"{SESSION}.jsonl"
     )
@@ -118,6 +126,48 @@ def claude(cli, tmp_path, monkeypatch):
         finally:
             session.close()
         assert session.errors == []
+
+
+def new_process(claude, name):
+    """The same session continued by a new Claude Code process, such as after
+    `claude --resume`: a new socket and token, the same transcript."""
+    return FakeSession(
+        claude.socket_path.with_name(f"{name}.sock"),
+        claude.transcript,
+        token=f"{name}-token",
+    )
+
+
+def session_start(session, source="resume"):
+    """Run the SessionStart hook as Claude Code would in `session`'s process."""
+    hook_input = {
+        "session_id": SESSION,
+        "transcript_path": str(session.transcript),
+        "cwd": str(Path.cwd()),
+        "hook_event_name": "SessionStart",
+        "source": source,
+    }
+    env = {
+        **os.environ,
+        "CLAUDE_CODE_SESSION_ID": SESSION,
+        "CLAUDE_CODE_MESSAGING_SOCKET": str(session.socket_path),
+        "CLAUDE_CODE_MESSAGING_TOKEN": session.token,
+    }
+    result = subprocess.run(
+        ["walkaway", "session-start"],
+        input=json.dumps(hook_input),
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+        timeout=10,
+    )
+    assert (result.stdout, result.stderr) == ("", "")
+
+
+def notifications():
+    path = Path("notifications")
+    return path.read_text().splitlines() if path.exists() else []
 
 
 def wait_for_state(cli, outcome):
@@ -296,4 +346,159 @@ cli.main()
     assert recovered["wake_up"]["state"] == "delivered"
     assert recovered["wake_up"]["id"] == interrupted["wake_up"]["id"]
     assert cli("monitor", "--once") == cli("status") == [recovered]
+    assert len(claude.messages) == 1
+
+
+def test_session_start_records_the_new_process_and_is_silent(cli, claude):
+    job = cli("run", "--", "/bin/sh", "-c", "until [ -f finish ]; do sleep 0.02; done")
+    # The user closes the terminal and resumes the session in a new process.
+    claude.close()
+    resumed = new_process(claude, "resumed")
+    try:
+        session_start(resumed)
+        assert resumed.messages == []
+        assert cli("status")[0]["wake_up"] is None
+
+        Path("finish").touch()
+        wait_for_state(cli, "succeeded")
+        [delivered] = cli("monitor", "--once")
+    finally:
+        resumed.close()
+
+    wake = delivered["wake_up"]
+    assert wake["state"] == "delivered"
+    assert resumed.messages == [
+        f"Walkaway Wake-up {wake['id']}. Local job {job['id']} succeeded."
+    ]
+    assert claude.messages == []
+    assert notifications() == []
+
+
+def test_unreachable_session_keeps_the_wake_up_until_it_is_resumed(cli, claude):
+    job = cli("run", "--", "/bin/sh", "-c", "echo evidence; exit 3")
+    wait_for_state(cli, "failed")
+    # The user closed the terminal without backgrounding the session.
+    claude.close()
+
+    [pending] = cli("monitor", "--once")
+    assert pending["wake_up"]["state"] == "pending"
+    assert "error" in pending["wake_up"]
+    assert pending["state"] == "failed"
+    assert pending["exit_code"] == 3
+    assert Path(pending["stdout"]).read_text() == "evidence\n"
+    [still_pending] = cli("monitor", "--once")
+    assert still_pending["wake_up"]["state"] == "pending"
+    [notification] = notifications()
+    assert SESSION in notification
+    assert "claude --resume" in notification
+
+    resumed = new_process(claude, "resumed")
+    try:
+        session_start(resumed)
+        wake = pending["wake_up"]
+        assert resumed.messages == [
+            f"Walkaway Wake-up {wake['id']}. Local job {job['id']} failed."
+        ]
+        [delivered] = cli("status")
+        assert delivered["wake_up"]["state"] == "delivered"
+        assert delivered["wake_up"]["id"] == wake["id"]
+        assert "error" not in delivered["wake_up"]
+    finally:
+        resumed.close()
+
+    # A later start of the session does not deliver it again.
+    later = new_process(claude, "later")
+    try:
+        session_start(later)
+        assert cli("monitor", "--once") == [delivered]
+    finally:
+        later.close()
+    assert later.messages == []
+    assert len(resumed.messages) == 1
+    assert len(notifications()) == 1
+
+
+def test_held_wake_up_is_not_resent_and_asks_once_for_approval(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+
+    [sent] = cli("monitor", "--once")
+    assert sent["wake_up"]["state"] == "uncertain"
+    # Passes long after the send still wait on the same process.
+    later = time.time() + 600
+    for _ in range(3):
+        [held] = cli("monitor", "--once", now=later)
+        assert held["wake_up"]["state"] == "uncertain"
+    assert len(claude.messages) == 1
+    [notification] = notifications()
+    assert "Approve" in notification
+    assert SESSION in notification
+
+    # The user approves it in the session.
+    claude.release()
+    [delivered] = cli("monitor", "--once", now=later)
+    assert delivered["wake_up"]["state"] == "delivered"
+    assert delivered["wake_up"]["id"] == sent["wake_up"]["id"]
+    session_start(claude, source="startup")
+    assert len(claude.messages) == 1
+    assert len(notifications()) == 1
+
+
+def test_held_wake_up_is_resent_to_a_new_process_of_the_session(cli, claude):
+    job = cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+    [sent] = cli("monitor", "--once")
+    assert sent["wake_up"]["state"] == "uncertain"
+    # The held message dies with its process; the user resumes the session.
+    claude.close()
+
+    resumed = new_process(claude, "resumed")
+    try:
+        session_start(resumed)
+        [delivered] = cli("status")
+    finally:
+        resumed.close()
+
+    wake = delivered["wake_up"]
+    assert wake["state"] == "delivered"
+    assert wake["id"] == sent["wake_up"]["id"]
+    message = f"Walkaway Wake-up {wake['id']}. Local job {job['id']} succeeded."
+    assert claude.messages == resumed.messages == [message]
+
+
+def test_a_new_process_reusing_the_socket_path_receives_a_held_wake_up(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+    [sent] = cli("monitor", "--once")
+    assert sent["wake_up"]["state"] == "uncertain"
+    # Claude Code names sockets by PID, which the resumed process reuses.
+    claude.close()
+    resumed = FakeSession(claude.socket_path, claude.transcript, token="resumed")
+    try:
+        session_start(resumed)
+        [delivered] = cli("status")
+    finally:
+        resumed.close()
+
+    assert delivered["wake_up"]["state"] == "delivered"
+    assert len(resumed.messages) == 1
+
+
+def test_held_wake_up_whose_process_exits_asks_to_resume_not_approve(cli, claude):
+    cli("run", "--", "true")
+    wait_for_state(cli, "succeeded")
+    claude.mode = "held"
+    [sent] = cli("monitor", "--once")
+    assert sent["wake_up"]["state"] == "uncertain"
+    # The user closes the terminal before approving the message.
+    claude.close()
+
+    [waiting] = cli("monitor", "--once", now=time.time() + 600)
+    assert waiting["wake_up"]["state"] == "uncertain"
+    [notification] = notifications()
+    assert "claude --resume" in notification
+    assert "Approve" not in notification
     assert len(claude.messages) == 1
