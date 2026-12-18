@@ -1,4 +1,5 @@
 .walkaway/
-.venv/
+.venv
+.venv.nosync/
 __pycache__/
 .ruff_cache/

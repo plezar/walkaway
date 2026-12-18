@@ -206,3 +206,13 @@ in the original thread, where it appears as part of the turn already underway.
 
 Run checks with `uv run --no-editable pytest` and `uv run --no-editable ty check`.
 After editing source, rebuild with `uv sync --no-editable --reinstall-package walkaway`.
+
+If the checkout is in a folder synced by iCloud Drive, such as `~/Documents`,
+iCloud marks every file under `.venv` as hidden. Python 3.13 skips hidden
+`.pth` files, so an editable install can't import `walkaway`. Keep the
+environment out of iCloud by pointing `.venv` at a `.nosync` folder before
+the first sync:
+
+```sh
+mkdir .venv.nosync && ln -s .venv.nosync .venv && uv sync
+```
