@@ -162,7 +162,7 @@ determines when to resume.
 You'll need macOS with a logged-in graphical session, Python 3.12 or later, uv,
 and an authenticated Codex or Claude Code CLI with compatible messaging support.
 
-These installation commands require the v0.4.0 release. Install Python if needed.
+These installation commands require the v0.4.1 release. Install Python if needed.
 
 ```sh
 uv python install 3.12
@@ -171,7 +171,7 @@ uv python install 3.12
 **Codex CLI**
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.4.0
+codex plugin marketplace add plezar/walkaway --ref v0.4.1
 codex plugin add walkaway@walkaway
 ```
 

@@ -1,5 +1,5 @@
 {
-  "compatible": ["0.4.0"],
-  "version": "0.4.0",
-  "source": "git+https://github.com/plezar/walkaway.git@v0.4.0"
+  "compatible": ["0.4.1"],
+  "version": "0.4.1",
+  "source": "git+https://github.com/plezar/walkaway.git@v0.4.1"
 }
