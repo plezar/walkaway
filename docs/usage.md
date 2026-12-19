@@ -60,6 +60,10 @@ Setup prints the service label and log path (normally `~/.walkaway/monitor.log`)
 launchctl print "gui/$(id -u)/<monitor-label>"
 ```
 
+The monitor runs on your Mac and pauses while it is powered off. Saved
+watches and pending Wake-ups can recover after restart. See [Local commands](#local-commands)
+for recovery when a local command is interrupted.
+
 Before launching work, Walkaway verifies monitor and originating-conversation
 access. If preflight fails, the agent should report the diagnostic and
 continue ordinary execution and polling under applicable resource rules.
@@ -215,6 +219,20 @@ example by reading a saved job ID or checking a path. Both launch variables
 are unset. Status shows `watching` until the condition becomes true, then
 `condition-met` along with the Wake-up delivery state. The external operation
 can continue after the Wake-up.
+
+### Watch CI checks
+
+For example, ask your agent to monitor a GitHub pull request with these
+conditions:
+
+> Watch the required GitHub Actions checks for my pull request. Pin the watch to
+> the current head commit. Wake up if all required checks pass, a check fails or
+> is cancelled, the head changes, or 30 minutes pass. If a check fails, inspect
+> the logs and fix the problem. If all pass, review the diff for regressions.
+
+The agent can register a policy-only watch that checks the remote state and
+the deadline. The policy returns success when any of the specified conditions
+warrants a Wake-up, and the agent determines its next action from the outcome.
 
 ## Launch an SGE job
 

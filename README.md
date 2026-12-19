@@ -2,165 +2,86 @@
 
 **Let your agent pick up where it left off, when the time is right.**
 
-Walkaway lets Codex and Claude Code delegate long-running work, wait for arbitrary
-conditions, and automatically resume the original conversation when those
-conditions are met.
+Walkaway is a general-purpose handoff and Wake-up mechanism for AI agents.
+It lets your agent delegate work, wait for something to happen, and resume the
+original conversation when the right conditions are met.
 
-Your agent can launch a job, monitor something already running, or wait for an
-external event. Once the handoff is accepted, the agent can end its turn.
-Walkaway handles the waiting independently.
+An agent often needs to wait before it can take its next step. A report might
+still be generating, a service might be processing a request, or a task might
+take hours to complete. Keeping the agent active just to check for updates
+consumes time and resources. If the agent ends its turn, you may have to
+remember when to ask it to continue.
 
-No active agent turn. No repeated LLM polling. No manual prompt for the agent to
-check whether the work is done.
+Walkaway handles the waiting independently, whether your agent starts the work
+itself or monitors something happening elsewhere. Once the handoff is accepted,
+your agent can end its turn and return when there is something to act on.
 
-## Why Walkaway?
+## How it works
 
-Imagine your agent submits a computational job that takes hours. When it finishes,
-the agent needs to inspect the results, decide what to do next, and possibly
-submit another job.
+**Delegate → Rendezvous → Resume**
 
-Walkaway separates starting work, waiting for it, and responding to the result.
+1. **Delegate.** The agent starts a task or registers something to monitor,
+   along with a condition for when it should resume.
+2. **Rendezvous.** Walkaway independently watches for that condition. A task
+   completing, a file appearing, or a change in an external service can all
+   be Rendezvous conditions.
+3. **Resume.** When the condition is met, Walkaway sends a **Wake-up** to the
+   original conversation. The agent can use its existing context and instructions
+   to review the results and take the next step.
 
-**Delegate → Wait → Resume**
-
-A persistent local monitor evaluates the condition you set. When the condition
-is met, Walkaway sends a **Wake-up** to the originating conversation, where the
-agent can continue with its existing context and instructions.
-
-Here's an illustrative terminal walkthrough of a simple handoff:
-
-```text
-You: Run the full test suite with Walkaway, then fix any failures.
-
-Agent: walkaway run --label "Run tests" -- python -m pytest -q
-       The job has been delegated. I'll resume when it finishes.
-
-       [Agent turn ends]
-
-       ... the tests run independently ...
-
-Walkaway Wake-up: Run tests finished. Exit code: 1.
-
-Agent: I'll inspect the saved output and fix the failing tests.
-```
+The condition must be observable and Walkaway must have a way to evaluate it,
+for example through a file, an accessible service, or a process's status.
+The underlying work can run on your computer or in an external system.
 
 ## What can you do with it?
 
-### Launch a command and continue when it finishes
+### Run something and return when it's done
 
-> Run the full test suite with Walkaway. When it finishes, inspect the failures,
-> fix them, and rerun the tests.
+> Run the full test suite with Walkaway. When it completes, fix any failures.
 
-Run tests, builds, benchmarks, or ML training. Walkaway captures the command's
-output and exit status and, by default, wakes the agent on success or failure.
+> Run the analysis. When the results are ready, interpret them and summarize
+> the findings.
 
-### Delegate work to remote infrastructure
+Walkaway can launch commands and scripts, capture their output, and wake the
+agent when they complete successfully or fail. Long-running research analyses,
+file conversions, and software builds all fit this workflow.
 
-> Submit the training job to our HPC cluster. Resume when the workload finishes,
-> inspect the metrics, and decide whether another experiment is needed.
+### Wait for something already running
 
-Walkaway can submit jobs through SSH and scheduler commands. You can define a
-completion condition based on scheduler accounting or a validated result artifact.
-A successful submission means the scheduler accepted the job. The condition
-determines when the workload warrants a Wake-up.
+> The deployment is already in progress. Resume when it completes and verify
+> that the service is working.
 
-### Monitor work that's already running
+The agent can register a watch for an existing process, a remote operation,
+or work submitted to a scheduler. Walkaway can monitor the outcome regardless
+of who started the work.
 
-> The simulation is already running. Watch for its results and resume when they're
-> available.
+### Wait for an event or condition
 
-Walkaway can register a watch without launching a command. It can monitor an
-existing scheduler job, deployment, or another system's operation.
+> Wait until the monthly report is available, then check it for missing data
+> and summarize the key findings.
 
-### Watch CI and respond to the outcome
+Your agent can specify a condition based on a file appearing, a document
+becoming available, a status changing in an external service, or other
+accessible evidence. You can express that condition in plain language and
+have your agent create the check Walkaway needs.
 
-> Watch the required GitHub Actions checks for my pull request. Pin the watch to
-> the current head commit. Wake up if all required checks pass, a check fails or
-> is cancelled, the head changes, or 30 minutes pass. If a check fails, inspect
-> the logs and fix the problem. If all pass, review the diff for regressions.
+### Monitor and respond
 
-### Wait for a custom condition
+> Watch the required checks for my pull request. If one fails, investigate
+> the logs. If they all pass, review the changes.
 
-> Wake up when the validation report appears and contains the expected results.
+> Watch the data import until it finishes or reports an error. If nothing
+> happens within 30 minutes, investigate the delay.
 
-Your agent can turn a plain-language condition into an executable check. Any
-externally observable condition that the check can evaluate is a candidate for
-a Walkaway watch.
-
-## Rendezvous policies
-
-A **Rendezvous policy** determines when Walkaway should wake your agent.
-The default policy for a local command wakes on confirmed process exit. You can
-also supply an executable policy using this contract:
-
-- Exit `0` — the condition is met. Wake the originating conversation once.
-- Exit `1` — keep watching.
-- Any other exit code — record the check error and retry on a later monitor pass.
-
-For example, save the following script as `check-report` to wait for a nonempty
-report:
-
-```sh
-#!/bin/sh
-test -s results/report.csv
-```
-
-From the originating agent conversation, make it executable and register a
-policy-only watch.
-
-```sh
-chmod +x check-report
-walkaway run --label "Wait for report" --policy ./check-report
-```
-
-The agent can end its turn while Walkaway watches. The report can be generated
-by any process, including work that was already running before the handoff.
-
-You can also combine a launcher with a policy.
-
-```sh
-walkaway run --label "Remote analysis" \
-  --policy ./check-result \
-  -- ./launch-work
-```
-
-The policy can read the launcher's output to identify the remote job and check
-its actual outcome. This makes the same workflow suitable for different
-schedulers, services, and execution environments.
-
-See the [Rendezvous policy skill](skills/rendezvous-policy/SKILL.md) and
-[scheduler examples](docs/usage.md#launch-an-sge-job).
-
-## How does it compare to native background tools?
-
-Claude Code already supports background commands, event-driven Monitor watches,
-and scheduled loops. Monitor can handle events without repeatedly invoking the
-model. Its watches have deadlines and can ask Claude to re-arm them.
-See the [Claude Code changelog](https://code.claude.com/docs/en/changelog).
-
-Walkaway focuses on durable handoffs and conversation continuity.
-
-- **Persistence.** Job records, watches, and pending Wake-ups are saved independently
-  of an active agent turn or the originating CLI process.
-- **Programmability.** Executable policies can evaluate arbitrary local or remote
-  evidence, including scheduler state, files, and API responses.
-- **Existing work.** Policy-only watches can observe an operation already launched
-  elsewhere.
-- **Conversation continuity.** Wake-ups target the original conversation across
-  CLI lifecycles, subject to the host's delivery capabilities.
-- **Multiple agent hosts.** The same workflow works with Codex CLI and Claude Code CLI.
-- **Job visibility.** Inspect jobs from both hosts with `walkaway top` or retrieve
-  structured status with `walkaway status`.
-
-For a short background command or a live event stream within Claude Code, native
-tools may be simpler. Walkaway is particularly useful when a wait spans CLI
-lifecycles, the work runs on external infrastructure, or a custom condition
-determines when to resume.
+Walkaway can watch for multiple possible outcomes, including success, failure,
+or a deadline. The agent can then decide how to respond based on the evidence
+and your original instructions.
 
 ## Get started
 
-You'll need macOS with a logged-in graphical session, Python 3.12 or later, uv,
-and an authenticated Codex or Claude Code CLI with compatible messaging support.
+Walkaway currently supports Codex CLI and Claude Code CLI on macOS. You'll
+need a logged-in graphical session, Python 3.12 or later, uv, and an
+authenticated agent host with compatible messaging support.
 
 These installation commands require the v0.4.1 release. Install Python if needed.
 
@@ -187,13 +108,14 @@ Open your agent in your project and ask it:
 > Use the Walkaway skill to set up Walkaway on this Mac.
 
 The agent installs the runtime, configures the local monitor, and verifies the
-host's Wake-up capabilities.
+host's Wake-up capabilities. For full prerequisites and setup details, see the
+[usage reference](docs/usage.md#setup).
 
-**Claude Code note.** Cross-session messaging was introduced in v2.1.224.
-Use `/bg` to let Claude act on Wake-ups while you're away. If you close the
-conversation instead, Walkaway retains pending Wake-ups, posts a macOS
-notification, and delivers them when you resume the conversation. Approval
-requirements depend on your Claude Code permission settings.
+With Codex, Walkaway can reopen the original conversation through the shared
+daemon. In Claude Code, use `/bg` to allow the conversation to act on Wake-ups
+while you're away. If you close Claude Code, Walkaway keeps pending Wake-ups
+for delivery when you resume the conversation and posts a macOS notification.
+See the [Claude Code setup and Wake-up details](docs/usage.md#claude-code-permissions-and-compatibility).
 
 ## Try it
 
@@ -202,37 +124,58 @@ Ask your agent:
 > Use Walkaway to run a 30-second command that prints `walkaway-demo`. End your
 > turn after delegating it, then show me the output when you resume.
 
-To see your delegated jobs, open a terminal and run:
+You can also ask your agent to wait for a file or an operation that is already
+in progress. Each handoff includes a **Rendezvous policy** that determines when
+to send a Wake-up. By default, a local command wakes the agent on confirmed
+completion. The [usage reference](docs/usage.md#executable-rendezvous-policies)
+explains how to define custom conditions.
+
+## Inspect your handoffs
+
+To see which tasks and watches have been delegated, open a terminal and run:
 
 ```sh
 walkaway top
 ```
 
-For structured status information:
+The dashboard shows what Walkaway is monitoring, recent results, and the status
+of Wake-ups. For structured status information, run:
 
 ```sh
 walkaway status
 ```
 
-## How it works
+## How does it compare to native background tools?
 
-1. **Handoff.** The agent registers a command or a policy-only watch.
-2. **Monitoring.** A persistent local monitor checks the execution outcome or
-   runs the executable policy independently of the agent.
-3. **Wake-up.** When the condition is satisfied, Walkaway delivers a message to
-   the originating Codex or Claude Code conversation.
-4. **Continuation.** The agent inspects the saved evidence and proceeds according
-   to the original task and instructions.
+Claude Code supports background commands, event-driven Monitor watches, and
+scheduled loops. Monitor can handle events without repeatedly invoking the
+model. Its watches have deadlines and can ask Claude to re-arm them. See the
+[Claude Code changelog](https://code.claude.com/docs/en/changelog).
 
-If delivery is temporarily unavailable, Walkaway retains the pending Wake-up for
-later delivery or recovery. Codex can reopen its original conversation through
-the shared daemon. Claude Code requires a running or resumed conversation.
+Walkaway focuses on durable handoffs and conversation continuity across both
+supported agent hosts.
 
-The monitor runs on your Mac and pauses while it is powered off. Saved watches
-and pending Wake-ups can recover after restart. See the usage reference for
-recovery behavior when a local command is interrupted.
+- **Persistence.** Task records, watches, and pending Wake-ups are saved
+  independently of an active agent turn or the originating process.
+- **Custom conditions.** Policies can evaluate accessible evidence from local
+  files, remote services, schedulers, and other systems.
+- **Existing work.** Walkaway can watch an operation started elsewhere.
+- **Conversation continuity.** Wake-ups target the original conversation even
+  across restarts, subject to the host's delivery capabilities.
+- **Task visibility.** A single dashboard shows activity from both agent hosts.
+
+For a short background command or a live event stream within Claude Code,
+native tools may be simpler. Walkaway is particularly useful when a wait spans
+conversation restarts, depends on an external system, or requires a custom
+Rendezvous condition.
 
 ## Documentation
 
-[Usage and reference](docs/usage.md) covers supported environments, CLI commands,
-Rendezvous policies, scheduler examples, troubleshooting, and recovery behavior.
+- [Usage and reference](docs/usage.md) — installation, local commands, recovery,
+  host-specific behavior, and the dashboard.
+- [Rendezvous policies](docs/usage.md#executable-rendezvous-policies) — the
+  executable policy contract and monitoring work already in progress.
+- [Scheduler integration](docs/usage.md#launch-an-sge-job) — launching and
+  monitoring remote scheduled workloads over SSH.
+- [Rendezvous policy skill](skills/rendezvous-policy/SKILL.md) — guidance for
+  agents creating and validating custom conditions.
