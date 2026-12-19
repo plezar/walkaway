@@ -19,6 +19,7 @@ from . import (
     hosts,
     lifecycle,
     local,
+    rendezvous,
     service,
     sge,
     top,
@@ -125,26 +126,8 @@ def check(home, *, force=False):
             delivery.deliver(home, job["id"])
 
     for job in jobs:
-        if not job.get("policy_executable") or job["wake_up"]:
-            continue
-        record = lifecycle.job_path(home, job["id"])
-        # Launch holds this lock until the worker is started or startup fails.
-        with local.policy_record_lock(home, job["id"]):
-            job = lifecycle.read_job(record)
-        if not local.check_policy(job):
-            continue
-        with local.policy_record_lock(home, job["id"]):
-            latest = lifecycle.read_job(record)
-            latest["wake_up"] = job["wake_up"]
-            if "finished_at_ns" in job:
-                latest.setdefault("finished_at_ns", job["finished_at_ns"])
-            if latest.get("kind") == "watch" and latest["wake_up"]:
-                latest["state"] = "condition-met"
-            latest.pop("policy_error", None)
-            if "policy_error" in job:
-                latest["policy_error"] = job["policy_error"]
-            lifecycle.save(home, latest)
-        if latest["wake_up"]:
+        latest = rendezvous.evaluate(home, job)
+        if latest is not None and latest["wake_up"]:
             delivery.deliver(home, latest["id"])
 
 

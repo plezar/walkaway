@@ -1,35 +1,14 @@
 import fcntl
-import os
-import signal
 import subprocess
 import sys
-import time
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from tempfile import TemporaryFile
 
-from . import lifecycle
-
-
-@contextmanager
-def policy_record_lock(home: Path, job_id: str):
-    with (home / f"{job_id}.policy.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
+from . import lifecycle, rendezvous
 
 
 def worker_lock(home: Path, job: dict) -> Path:
     return home / f"{job['id']}.worker.lock"
-
-
-POLICY_TIMEOUT = 30
-
-
-def policy_settings(executable: Path) -> dict:
-    return {
-        "policy_executable": str(executable.absolute()),
-        "policy_cwd": str(Path.cwd()),
-    }
 
 
 def watch(home: Path, origin: dict, executable: Path) -> dict:
@@ -37,7 +16,7 @@ def watch(home: Path, origin: dict, executable: Path) -> dict:
     job.update(
         kind="watch",
         state="watching",
-        **policy_settings(executable),
+        **rendezvous.settings(executable),
     )
     lifecycle.save(home, job)
     return job
@@ -60,11 +39,11 @@ def launch(
     if executable_policy is not None:
         job.update(
             stderr=str(home / f"walkaway-{job['id']}.err"),
-            **policy_settings(executable_policy),
+            **rendezvous.settings(executable_policy),
         )
     with ExitStack() as stack:
         if executable_policy is not None:
-            stack.enter_context(policy_record_lock(home, job["id"]))
+            stack.enter_context(rendezvous.record_lock(home, job["id"]))
         lock = stack.enter_context(worker_lock(home, job).open("xb"))
         output = stack.enter_context(Path(job["stdout"]).open("xb"))
         stderr = (
@@ -132,7 +111,7 @@ def execute(record: Path):
         launch_error = None
 
     custom = job.get("policy_executable")
-    with policy_record_lock(record.parent, job["id"]) if custom else nullcontext():
+    with rendezvous.record_lock(record.parent, job["id"]) if custom else nullcontext():
         if custom:
             job = lifecycle.read_job(record)
         job["exit_code"] = exit_code
@@ -146,57 +125,6 @@ def execute(record: Path):
             else "local process exit",
         )
         lifecycle.save(record.parent, job)
-
-
-def check_policy(job: dict) -> bool:
-    if job["wake_up"] or job["state"] == "unresolved":
-        return False
-
-    previous_error = job.pop("policy_error", None)
-    env = dict(os.environ)
-    env.pop("WALKAWAY_LAUNCH_STDOUT", None)
-    if "stdout" in job:
-        env["WALKAWAY_LAUNCH_STDOUT"] = job["stdout"]
-    env.pop("WALKAWAY_LAUNCH_EXIT_CODE", None)
-    if "exit_code" in job:
-        exit_code = job["exit_code"]
-        env["WALKAWAY_LAUNCH_EXIT_CODE"] = "" if exit_code is None else str(exit_code)
-    try:
-        with (
-            TemporaryFile() as stderr,
-            subprocess.Popen(
-                [job["policy_executable"]],
-                cwd=job["policy_cwd"],
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=stderr,
-                start_new_session=True,
-            ) as check,
-        ):
-            try:
-                status = check.wait(timeout=POLICY_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(check.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                raise
-            if status not in (0, 1):
-                end = stderr.seek(0, os.SEEK_END)
-                stderr.seek(max(0, end - 4096))
-                detail = stderr.read(4096).decode(errors="replace").strip()
-    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-        job["policy_error"] = str(error)
-    else:
-        if status == 0:
-            job.setdefault("finished_at_ns", time.time_ns())
-            lifecycle.request_wake_up(job)
-            return True
-        if status != 1:
-            message = f"Rendezvous policy exited with status {status}"
-            job["policy_error"] = f"{message}: {detail}" if detail else message
-    return job.get("policy_error") != previous_error
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import hosts, lifecycle, local, notification
+from . import hosts, lifecycle, notification, rendezvous
 
 # How long an unconfirmed send may take to show up before the user is asked
 # to approve it.
@@ -54,7 +54,7 @@ def _delivery_lock(home: Path, job_id: str):
 
 def deliver(home: Path, job_id: str) -> None:
     """Deliver or reconcile the job's Wake-up from its latest durable record."""
-    with local.policy_record_lock(home, job_id), _delivery_lock(home, job_id):
+    with rendezvous.record_lock(home, job_id), _delivery_lock(home, job_id):
         job = lifecycle.read_job(lifecycle.job_path(home, job_id))
         wake = job["wake_up"]
         if wake and wake["state"] != "delivered":

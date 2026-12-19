@@ -902,6 +902,68 @@ grep -qx ready "$WALKAWAY_LAUNCH_STDOUT"
     assert len(turns) == 1
 
 
+def test_policy_preserves_command_completion_during_evaluation(cli):
+    policy = Path("check-condition")
+    policy.write_text("""#!/bin/sh
+[ "${WALKAWAY_LAUNCH_EXIT_CODE+x}" != x ] || exit 2
+touch policy-started
+for i in $(seq 1 200); do
+    test ! -f allow-policy-finish || exit 0
+    sleep 0.05
+done
+exit 2
+""")
+    policy.chmod(0o700)
+    turns = []
+    with unix_serve(idle_daemon_responder(turns, "race-turn"), "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        submitted = cli(
+            "run",
+            "--policy",
+            "./check-condition",
+            "--label",
+            "Race",
+            "--",
+            "/bin/sh",
+            "-c",
+            "for i in $(seq 1 200); do "
+            "if test -f policy-started; then echo result; exit 7; fi; "
+            "sleep 0.05; done; exit 2",
+        )
+        with subprocess.Popen(
+            ["walkaway", "monitor", "--once"], stdout=subprocess.PIPE, text=True
+        ) as monitor:
+            try:
+                deadline = time.monotonic() + 5
+                while True:
+                    [completed] = cli("status")
+                    if completed.get("exit_code") == 7:
+                        break
+                    assert time.monotonic() < deadline, (
+                        "Worker could not save completion"
+                    )
+                    time.sleep(0.02)
+                assert completed["wake_up"] is None
+                assert monitor.poll() is None
+            finally:
+                Path("allow-policy-finish").touch()
+            output, _ = monitor.communicate(timeout=5)
+            assert monitor.returncode == 0
+        [delivered] = json.loads(output)
+        assert delivered["wake_up"]["turn_id"] == "race-turn"
+        assert delivered["id"] == submitted["id"]
+        assert delivered["label"] == "Race"
+        assert delivered["state"] == "failed"
+        assert delivered["exit_code"] == 7
+        assert delivered["evidence"] == "local process exit"
+        assert delivered["finished_at_ns"] == completed["finished_at_ns"]
+        assert delivered["stdout"] == completed["stdout"]
+        assert delivered["stderr"] == completed["stderr"]
+        assert Path(delivered["stdout"]).read_text() == "result\n"
+        assert cli("monitor", "--once") == [delivered]
+    assert len(turns) == 1
+
+
 @pytest.mark.parametrize(("exit_code", "outcome"), [(0, "succeeded"), (7, "failed")])
 @pytest.mark.parametrize("mode", ["single", "array", "array-log-error"])
 def test_wake_up_waits_for_idle_when_turn_cannot_be_steered(
