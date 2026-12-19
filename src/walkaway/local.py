@@ -12,8 +12,8 @@ from . import lifecycle
 
 
 @contextmanager
-def policy_record_lock(home: Path, job: dict):
-    with (home / f"{job['id']}.policy.lock").open("a") as lock:
+def policy_record_lock(home: Path, job_id: str):
+    with (home / f"{job_id}.policy.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
@@ -64,7 +64,7 @@ def launch(
         )
     with ExitStack() as stack:
         if executable_policy is not None:
-            stack.enter_context(policy_record_lock(home, job))
+            stack.enter_context(policy_record_lock(home, job["id"]))
         lock = stack.enter_context(worker_lock(home, job).open("xb"))
         output = stack.enter_context(Path(job["stdout"]).open("xb"))
         stderr = (
@@ -132,7 +132,7 @@ def execute(record: Path):
         launch_error = None
 
     custom = job.get("policy_executable")
-    with policy_record_lock(record.parent, job) if custom else nullcontext():
+    with policy_record_lock(record.parent, job["id"]) if custom else nullcontext():
         if custom:
             job = lifecycle.read_job(record)
         job["exit_code"] = exit_code

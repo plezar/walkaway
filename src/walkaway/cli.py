@@ -129,11 +129,11 @@ def check(home, *, force=False):
             continue
         record = lifecycle.job_path(home, job["id"])
         # Launch holds this lock until the worker is started or startup fails.
-        with local.policy_record_lock(home, job):
+        with local.policy_record_lock(home, job["id"]):
             job = lifecycle.read_job(record)
         if not local.check_policy(job):
             continue
-        with local.policy_record_lock(home, job):
+        with local.policy_record_lock(home, job["id"]):
             latest = lifecycle.read_job(record)
             latest["wake_up"] = job["wake_up"]
             if "finished_at_ns" in job:
