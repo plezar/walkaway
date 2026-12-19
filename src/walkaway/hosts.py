@@ -3,7 +3,7 @@
 Each Agent host supplies a conversation type that can be built from the
 launching environment or from a saved record, and that can preflight, deliver
 and reconcile a Wake-up. Everything else about a Wake-up's lifecycle is
-host-neutral and lives in `lifecycle`.
+host-neutral and lives in `delivery` and `lifecycle`.
 """
 
 from typing import Protocol, Self

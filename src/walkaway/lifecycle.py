@@ -14,9 +14,6 @@ WAKE_POLICIES = {
 }
 EVIDENCE_GRACE = 120
 UNRESOLVED_INTERVAL = 300
-# How long an unconfirmed send may take to show up before the user is asked
-# to approve it.
-HELD_AFTER = 10
 
 
 class DeliveryRejected(Exception):
@@ -48,36 +45,6 @@ class WakeUp(TypedDict):
     sent_at: NotRequired[float]
     # The reasons the user has already been notified for.
     notified: NotRequired[list[str]]
-
-
-def begin_delivery(wake: WakeUp, process: str | None = None):
-    # Until the acknowledgement is persisted a crash leaves the send ambiguous.
-    wake.pop("error", None)
-    wake["state"] = "uncertain"
-    if process is not None:
-        wake.update(sent_to=process, sent_at=time.time())
-
-
-def may_resend(wake: WakeUp, process: str | None) -> bool:
-    """Whether an unconfirmed send may be repeated to `process`.
-
-    A held message lives as long as the process that holds it, so only a
-    different process of the Conversation may receive the Wake-up again.
-    """
-    return process is not None and process != wake.get("sent_to")
-
-
-def awaits_approval(wake: WakeUp) -> bool:
-    return "sent_to" in wake and time.time() - wake["sent_at"] >= HELD_AFTER
-
-
-def acknowledge(wake: WakeUp, turn_id: str):
-    wake["turn_id"] = turn_id
-    wake["state"] = "delivered"
-
-
-def reject_delivery(wake: WakeUp, error: str):
-    wake.update(state="pending", error=error)
 
 
 def new_record(origin: dict, policy: list[str]) -> dict:

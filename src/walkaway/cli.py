@@ -6,7 +6,6 @@ import subprocess
 import sys
 import time
 import unicodedata
-from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
@@ -15,11 +14,11 @@ from xml.etree.ElementTree import ParseError
 from . import (
     claude,
     codex,
+    delivery,
     deployment,
     hosts,
     lifecycle,
     local,
-    notification,
     service,
     sge,
     top,
@@ -123,7 +122,7 @@ def check(home, *, force=False):
     jobs = lifecycle.jobs(home)
     for job in jobs:
         if job["wake_up"] and job["wake_up"]["state"] != "delivered":
-            notify(home, job)
+            delivery.deliver(home, job["id"])
 
     for job in jobs:
         if not job.get("policy_executable") or job["wake_up"]:
@@ -146,7 +145,7 @@ def check(home, *, force=False):
                 latest["policy_error"] = job["policy_error"]
             lifecycle.save(home, latest)
         if latest["wake_up"]:
-            notify(home, latest)
+            delivery.deliver(home, latest["id"])
 
 
 def record_observation_error(job, error):
@@ -251,94 +250,6 @@ def check_array(job, states, cancellation, *, force):
         lifecycle.reconcile_array(job)
 
 
-@contextmanager
-def delivery_lock(home, job):
-    # The monitor and the SessionStart hook may deliver at the same time.
-    with (home / f"{job['id']}.delivery.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
-
-
-def notify(home, job):
-    custom = job.get("policy_executable")
-    with (
-        local.policy_record_lock(home, job) if custom else nullcontext(),
-        delivery_lock(home, job),
-    ):
-        job = lifecycle.read_job(lifecycle.job_path(home, job["id"]))
-        wake = job["wake_up"]
-        if wake and wake["state"] != "delivered":
-            deliver_wake_up(home, job)
-
-
-def deliver_wake_up(home, job):
-    wake: lifecycle.WakeUp = job["wake_up"]
-
-    def before_send(process=None):
-        lifecycle.begin_delivery(wake, process)
-        lifecycle.save(home, job)
-
-    match job.get("kind"):
-        case "local":
-            subject = f"Local job {job['id']}"
-        case "watch":
-            subject = f"Watch {job['id']}"
-        case _:
-            subject = f"CRC job {job['scheduler_id']}"
-    if job.get("label"):
-        subject += f' "{job["label"]}"'
-    outcome = (
-        "met its Rendezvous condition" if job.get("policy_executable") else job["state"]
-    )
-
-    try:
-        conversation = hosts.conversation_of(home, job)
-        receipt = None
-        should_send = wake["state"] == "pending"
-        if not should_send:
-            receipt = conversation.reconcile(wake["id"])
-            should_send = not receipt and lifecycle.may_resend(
-                wake, conversation.process()
-            )
-            if not receipt and not should_send and lifecycle.awaits_approval(wake):
-                post_notification(
-                    wake,
-                    "held",
-                    f"{subject} {outcome}. Approve Walkaway's message in "
-                    f"{conversation.describe()} to receive its Wake-up.",
-                )
-        if should_send:
-            message = lifecycle.wake_up_message(wake["id"], subject, outcome)
-            receipt = conversation.deliver(wake["id"], message, before_send)
-        if receipt:
-            lifecycle.acknowledge(wake, receipt)
-            wake.pop("error", None)
-        elif wake["state"] == "pending":
-            wake.pop("error", None)
-    except lifecycle.DeliveryRejected as error:
-        lifecycle.reject_delivery(wake, str(error))
-    except lifecycle.Unreachable as error:
-        wake["error"] = str(error)
-        post_notification(wake, "unreachable", f"{subject} {outcome}. {error}")
-    except hosts.ERRORS as error:
-        wake["error"] = str(error)
-    lifecycle.save(home, job)
-
-
-def post_notification(wake: lifecycle.WakeUp, reason: str, text: str):
-    """Notify the user once per reason that a Wake-up waits on them."""
-    notified = wake.setdefault("notified", [])
-    if reason in notified:
-        return
-    try:
-        notification.post(text)
-    except (OSError, subprocess.SubprocessError) as error:
-        # Retried on the next pass.
-        print(f"Could not post a notification: {error}", file=sys.stderr)
-    else:
-        notified.append(reason)
-
-
 def session_start(home):
     """Claude Code's SessionStart hook: record the session's process and
     deliver its pending Wake-ups. Prints nothing, so it adds nothing to the
@@ -361,7 +272,7 @@ def session_start(home):
             and wake
             and wake["state"] != "delivered"
         ):
-            notify(home, job)
+            delivery.deliver(home, job["id"])
 
 
 def monitor(home, once):

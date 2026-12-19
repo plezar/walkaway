@@ -335,8 +335,8 @@ def test_monitor_restart_after_a_send_does_not_resend(cli, claude):
     # recorded the delivery.
     crash = """
 import os, sys
-from walkaway import cli, lifecycle
-lifecycle.acknowledge = lambda *_: os._exit(9)
+from walkaway import cli, delivery
+delivery._acknowledge = lambda *_: os._exit(9)
 sys.argv = ["walkaway", "monitor", "--once"]
 cli.main()
 """

@@ -16,7 +16,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from . import hosts, lifecycle
+from . import delivery, hosts, lifecycle
 
 DAY_NS = 24 * 60 * 60 * 10**9
 POLICY_NAMES = {
@@ -132,7 +132,7 @@ def wake_text(job: dict, accent: str) -> Text:
                 "! held" if "held" in error.lower() else "! unreachable", style="red"
             )
         if wake["state"] == "uncertain":
-            if lifecycle.awaits_approval(wake):
+            if delivery.awaits_approval(wake):
                 return Text("! held", style="red")
             return Text("↻ sending")
     elif (
