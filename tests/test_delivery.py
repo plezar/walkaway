@@ -52,7 +52,8 @@ def test_delivery_checkpoints_before_send_and_recovers(tmp_path, job, monkeypatc
     conversation.receipt = "receipt"
     delivery.deliver(tmp_path, job["id"])
     delivery.deliver(tmp_path, job["id"])
-    assert lifecycle.read_job(tmp_path / "job.json")["wake_up"]["turn_id"] == "receipt"
+    wake = lifecycle.read_job(tmp_path / "job.json")["wake_up"]
+    assert wake["state"] == "delivered" and wake["turn_id"] == "receipt"
     assert conversation.sends == 1
 
 
@@ -132,7 +133,9 @@ def test_rejected_and_unreachable_wake_up_remains_retryable(tmp_path, job, monke
 def test_concurrent_delivery_and_worker_completion_preserve_record(
     tmp_path, job, monkeypatch
 ):
+    import fcntl
     from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
     from threading import Event
 
     from walkaway import local
@@ -141,6 +144,20 @@ def test_concurrent_delivery_and_worker_completion_preserve_record(
     lifecycle.save(tmp_path, job)
     checkpointed = Event()
     release = Event()
+    contenders = Queue()
+    flock = fcntl.flock
+
+    def observe_contention(file, operation):
+        if operation == fcntl.LOCK_EX:
+            try:
+                flock(file, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                contenders.put(True)
+            else:
+                return
+        flock(file, operation)
+
+    monkeypatch.setattr(fcntl, "flock", observe_contention)
 
     class Blocking(Conversation):
         def deliver(self, wake_id, message, before_send):
@@ -158,6 +175,10 @@ def test_concurrent_delivery_and_worker_completion_preserve_record(
             assert checkpointed.wait(5)
             second = pool.submit(delivery.deliver, tmp_path, job["id"])
             worker = pool.submit(local.execute, tmp_path / "job.json")
+            # Both contenders must encounter the held record lock before
+            # the first delivery is allowed to persist its receipt.
+            assert contenders.get(timeout=5)
+            assert contenders.get(timeout=5)
         finally:
             release.set()
         first.result(timeout=5)
