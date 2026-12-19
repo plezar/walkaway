@@ -731,6 +731,57 @@ test -f ready
     assert not Path("queue-checks").exists()
 
 
+def test_executable_policy_errors_clear_on_unsatisfied_retry(cli, monkeypatch):
+    policy = Path("check-condition")
+    policy.write_text("#!/bin/sh\nexit 1\n")
+    policy.chmod(0o700)
+    cli("run", "--policy", "./check-condition")
+    policy.unlink()
+
+    [missing] = cli("monitor", "--once")
+    assert "No such file or directory" in missing["policy_error"]
+    assert missing["wake_up"] is None
+    assert cli("monitor", "--once") == [missing]
+
+    policy.write_text("""#!/bin/sh
+touch evaluated-in-recorded-directory
+(sleep 2; touch escaped-policy-child) &
+wait
+""")
+    policy.chmod(0o700)
+    monkeypatch.setenv("WALKAWAY_HOME", str(Path.cwd()))
+    Path("monitor-directory").mkdir()
+    # Exercise the real timeout and process-group cleanup, shortening only
+    # the wait so this test can run quickly.
+    result = subprocess.check_output(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from walkaway import cli, rendezvous; "
+                "rendezvous.POLICY_TIMEOUT = 0.5; cli.main()"
+            ),
+            "monitor",
+            "--once",
+        ],
+        cwd="monitor-directory",
+    )
+    [timed_out] = json.loads(result)
+    assert "timed out" in timed_out["policy_error"]
+    assert timed_out["wake_up"] is None
+    assert Path("evaluated-in-recorded-directory").exists()
+    assert not Path("monitor-directory/evaluated-in-recorded-directory").exists()
+
+    policy.write_text("#!/bin/sh\nexit 1\n")
+    [waiting] = cli("monitor", "--once")
+    assert "policy_error" not in waiting
+    assert waiting["state"] == "watching"
+    assert waiting["wake_up"] is None
+    assert cli("status") == [waiting]
+    time.sleep(2)
+    assert not Path("escaped-policy-child").exists()
+
+
 def test_watch_existing_operation_wakes_while_it_is_active(cli, monkeypatch):
     policy = Path("check-condition")
     policy.write_text("""#!/bin/sh
