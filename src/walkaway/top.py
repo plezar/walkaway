@@ -17,25 +17,15 @@ from rich.table import Table
 from rich.text import Text
 
 from . import delivery, hosts, lifecycle
+from .top_interaction import DashboardInteraction, visible_jobs
 
-DAY_NS = 24 * 60 * 60 * 10**9
 POLICY_NAMES = {
     frozenset(outcomes): name for name, outcomes in lifecycle.WAKE_POLICIES.items()
 }
 
 
-def read_jobs(home: Path, now_ns: int, *, show_all: bool = False) -> list[dict]:
-    jobs = [lifecycle.with_cancellation(home, job) for job in lifecycle.jobs(home)]
-    return sorted(
-        (
-            job
-            for job in jobs
-            if show_all
-            or lifecycle.is_outstanding(job)
-            or job.get("finished_at_ns", job["submitted_at_ns"]) >= now_ns - DAY_NS
-        ),
-        key=lambda job: (not lifecycle.is_outstanding(job), -job["submitted_at_ns"]),
-    )
+def read_jobs(home: Path) -> list[dict]:
+    return [lifecycle.with_cancellation(home, job) for job in lifecycle.jobs(home)]
 
 
 def policy_name(job: dict) -> str:
@@ -199,7 +189,7 @@ def render(
     selected: int = 0,
     show_all: bool = False,
     spinner: str = "◠",
-    row_limit: int | None = None,
+    viewport: range | None = None,
 ) -> Group | Text:
     running = sum(job["state"] in {"running", "active"} for job in jobs)
     waiting = sum(
@@ -214,15 +204,10 @@ def render(
     footer = Text("↑/↓ j/k select  ·  a all/recent  ·  q quit", style="dim")
     if not jobs:
         hint = Text("no jobs · walkaway run -- <command>", style="dim")
-        return Group(header, hint, footer) if row_limit is not None else hint
-    start = 0
-    if row_limit is not None:
-        start = max(0, min(selected - row_limit // 2, len(jobs) - row_limit))
-        if len(jobs) > row_limit:
-            header.append(
-                f"  ·  {start + 1}–{min(start + row_limit, len(jobs))} of {len(jobs)}",
-                style="dim",
-            )
+        return Group(header, hint, footer) if viewport is not None else hint
+    rows = viewport if viewport is not None else range(len(jobs))
+    if len(rows) < len(jobs):
+        header.append(f"  ·  {rows.start + 1}–{rows.stop} of {len(jobs)}", style="dim")
     table = Table(
         box=None,
         expand=True,
@@ -241,9 +226,8 @@ def render(
         table.add_column(
             "CONVERSATION", no_wrap=True, overflow="ellipsis", max_width=22
         )
-    for index, job in enumerate(
-        jobs[start : start + row_limit] if row_limit is not None else jobs, start
-    ):
+    for index in rows:
+        job = jobs[index]
         marker = Text()
         marker.append("❯ " if index == selected else "  ", style=accent)
         marker.append_text(job_title(job))
@@ -268,7 +252,12 @@ def dashboard(home: Path):
         live_dashboard(home, console, accent)
     else:
         console.print(
-            render(read_jobs(home, now_ns), console.width, now_ns, accent=accent)
+            render(
+                visible_jobs(read_jobs(home), now_ns),
+                console.width,
+                now_ns,
+                accent=accent,
+            )
         )
 
 
@@ -282,13 +271,7 @@ def live_dashboard(home: Path, console: Console, accent: str):
         except OSError:
             input_fd = -1
     settings = None
-    show_all = False
-    selected = 0
-    jobs: list[dict] = []
-    next_read = 0.0
-    next_frame = 0.0
-    frame = 0
-    keys = b""
+    interaction = DashboardInteraction()
     try:
         if input_fd >= 0:
             settings = termios.tcgetattr(input_fd)
@@ -296,78 +279,36 @@ def live_dashboard(home: Path, console: Console, accent: str):
         with Live(console=console, auto_refresh=False) as live:
             while True:
                 now = time.monotonic()
-                if now >= next_read:
-                    selected_id = jobs[selected]["id"] if jobs else None
-                    jobs = read_jobs(home, time.time_ns(), show_all=show_all)
-                    selected = next(
-                        (i for i, job in enumerate(jobs) if job["id"] == selected_id),
-                        max(0, min(selected, len(jobs) - 1)),
-                    )
-                    next_read = now + 1
-                if now >= next_frame:
+                interaction.refresh(now, lambda: (time.time_ns(), read_jobs(home)))
+                if (frame := interaction.frame(now)) is not None:
                     detail_height = (
-                        len(console.render_lines(details(jobs[selected])))
-                        if jobs
+                        len(console.render_lines(details(job)))
+                        if (job := frame.selected_job) is not None
                         else 0
                     )
-                    row_limit = max(1, console.height - detail_height - 4)
                     live.update(
                         render(
-                            jobs,
+                            frame.jobs,
                             console.width,
                             time.time_ns(),
                             accent=accent,
-                            selected=selected,
-                            show_all=show_all,
-                            spinner="◜◠◝◞◡◟"[frame % 6],
-                            row_limit=row_limit,
+                            selected=frame.selected,
+                            show_all=frame.show_all,
+                            spinner=frame.spinner,
+                            viewport=frame.viewport(console.height, detail_height),
                         ),
                         refresh=True,
                     )
-                    frame += 1
-                    next_frame = now + 0.125
                 if not select.select(
                     [input_fd] if input_fd >= 0 else [],
                     [],
                     [],
-                    max(0, next_frame - time.monotonic()),
+                    interaction.timeout(time.monotonic()),
                 )[0]:
-                    keys = b""
+                    interaction.input_timeout()
                     continue
-                data = os.read(input_fd, 1024)
-                if not data:
+                if interaction.input(os.read(input_fd, 1024)):
                     return
-                keys += data
-                while keys:
-                    if keys.startswith(b"\x1b"):
-                        if keys in (b"\x1b", b"\x1b[", b"\x1bO"):
-                            break
-                        if keys[:2] in (b"\x1b[", b"\x1bO"):
-                            end = next(
-                                (
-                                    i
-                                    for i in range(2, len(keys))
-                                    if 0x40 <= keys[i] <= 0x7E
-                                ),
-                                None,
-                            )
-                            if end is None:
-                                break
-                            key = {b"A": b"k", b"B": b"j"}.get(keys[end : end + 1], b"")
-                            keys = keys[end + 1 :]
-                        else:
-                            key, keys = b"", keys[2:]
-                    else:
-                        key, keys = keys[:1], keys[1:]
-                    if key in (b"q", b"\x03"):
-                        return
-                    if key == b"j":
-                        selected = min(selected + 1, max(0, len(jobs) - 1))
-                    elif key == b"k":
-                        selected = max(0, selected - 1)
-                    elif key == b"a":
-                        show_all = not show_all
-                        next_read = 0
     except KeyboardInterrupt:
         pass
     finally:
