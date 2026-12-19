@@ -851,10 +851,11 @@ def test_run_requires_a_command_or_policy(cli):
 
 
 @pytest.mark.parametrize("policy", ["missing", "non-executable", "."])
-def test_run_without_a_command_requires_an_executable_policy(cli, policy):
+@pytest.mark.parametrize("command", [[], ["--", "touch", "launched"]])
+def test_run_requires_an_executable_policy(cli, policy, command):
     Path("non-executable").touch()
     result = subprocess.run(
-        ["walkaway", "run", "--policy", policy],
+        ["walkaway", "run", "--policy", policy, *command],
         check=False,
         capture_output=True,
         text=True,
@@ -862,6 +863,7 @@ def test_run_without_a_command_requires_an_executable_policy(cli, policy):
     assert result.returncode == 2
     assert "--policy must point to an executable file" in result.stderr
     assert cli("status") == []
+    assert not Path("launched").exists()
 
 
 def test_new_jobs_record_their_agent_host(cli):

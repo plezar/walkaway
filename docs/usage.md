@@ -2,12 +2,12 @@
 
 ## Setup
 
-These installation commands require the v0.4.1 release.
+These installation commands require the v0.4.2 release.
 
 Install the plugin from this GitHub repository in Codex CLI:
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.4.1
+codex plugin marketplace add plezar/walkaway --ref v0.4.2
 codex plugin add walkaway@walkaway
 ```
 
@@ -63,6 +63,29 @@ launchctl print "gui/$(id -u)/<monitor-label>"
 The monitor runs on your Mac and pauses while it is powered off. Saved
 watches and pending Wake-ups can recover after restart. See [Local commands](#local-commands)
 for recovery when a local command is interrupted.
+
+### Local data and stopping the monitor
+
+Walkaway runs commands and executable policies with your macOS user permissions.
+The monitor checks custom conditions periodically (normally every 30 seconds).
+The state directory, `~/.walkaway` by default, stores command arguments,
+captured output, job status, conversation identifiers and Claude Code messaging
+credentials. Keep it private, and avoid passing secrets in command arguments
+or printing them in job output.
+
+To stop the monitor, use the service label reported by setup:
+
+```sh
+label='io.walkaway.monitor.<actual-suffix>'
+launchctl bootout "gui/$(id -u)/$label"
+```
+
+Replace the example label with your own. Stopping the monitor pauses Wake-ups
+and policy checks. Local commands and external work may continue running.
+To resume monitoring, rerun the plugin setup script. To prevent automatic
+loading at the next login, move the corresponding
+`~/Library/LaunchAgents/<monitor-label>.plist` out of that directory.
+The current `walkaway cancel` command supports legacy SGE submissions only.
 
 Before launching work, Walkaway verifies monitor and originating-conversation
 access. If preflight fails, the agent should report the diagnostic and

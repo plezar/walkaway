@@ -83,7 +83,7 @@ Walkaway currently supports Codex CLI and Claude Code CLI on macOS. You'll
 need a logged-in graphical session, Python 3.12 or later, uv, and an
 authenticated agent host with compatible messaging support.
 
-These installation commands require the v0.4.1 release. Install Python if needed.
+These installation commands require the v0.4.2 release. Install Python if needed.
 
 ```sh
 uv python install 3.12
@@ -92,7 +92,7 @@ uv python install 3.12
 **Codex CLI**
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.4.1
+codex plugin marketplace add plezar/walkaway --ref v0.4.2
 codex plugin add walkaway@walkaway
 ```
 
@@ -179,3 +179,7 @@ Rendezvous condition.
   monitoring remote scheduled workloads over SSH.
 - [Rendezvous policy skill](skills/rendezvous-policy/SKILL.md) — guidance for
   agents creating and validating custom conditions.
+- [Local data and stopping the monitor](docs/usage.md#local-data-and-stopping-the-monitor) —
+  what Walkaway stores and how to stop it.
+
+Walkaway is released under the [MIT License](LICENSE).

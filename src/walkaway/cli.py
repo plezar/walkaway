@@ -376,13 +376,12 @@ def main():
             local_command.error(
                 "specify a command as walkaway run -- COMMAND [ARG ...]"
             )
-        if not args.argv:
-            if args.policy is None:
-                local_command.error(
-                    "specify --policy EXECUTABLE or -- COMMAND [ARG ...]"
-                )
-            if not args.policy.is_file() or not os.access(args.policy, os.X_OK):
-                local_command.error("--policy must point to an executable file")
+        if not args.argv and args.policy is None:
+            local_command.error("specify --policy EXECUTABLE or -- COMMAND [ARG ...]")
+        if args.policy is not None and (
+            not args.policy.is_file() or not os.access(args.policy, os.X_OK)
+        ):
+            local_command.error("--policy must point to an executable file")
         with service.setup_lock(home):
             result = run_local(home.resolve(), args)
     elif args.command == "session-start":

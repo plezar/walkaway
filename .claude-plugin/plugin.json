@@ -1,6 +1,6 @@
 {
   "name": "walkaway",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Delegate work and resume the originating agent conversation on macOS.",
   "author": {"name": "plezar"},
   "repository": "https://github.com/plezar/walkaway"
