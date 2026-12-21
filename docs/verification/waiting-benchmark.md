@@ -73,3 +73,15 @@ instead involve the model at each check. Record the actual strategy, launch
 mode and version. A working session indicator alone cannot establish model
 usage. Do not infer a background session's timeout from a single-prompt
 non-interactive run.
+
+## Codex baseline evidence
+
+On the installed Codex CLI 0.179.0, `codex features list` reports both
+`unified_exec` and `sleep_tool` enabled. The five-minute default for a
+[terminal poll](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/unified_exec/mod.rs)
+does not bound every native wait.
+[clock.sleep](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/handlers/sleep.rs)
+accepts up to 12 hours and can return early on new input to the active turn.
+Whether background process exit supplies such input needs a direct check.
+Measure model calls and response delay instead of inferring either from
+elapsed time.
