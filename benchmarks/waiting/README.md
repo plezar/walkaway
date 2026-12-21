@@ -153,3 +153,71 @@ in the pilot. Native sleep may avoid repeated model calls while delaying
 detection until the chosen interval ends. No native exit-triggered second
 turn was observed in the idle probe. These probes do not measure comparative
 reliability or estimate savings.
+
+## Synthetic workload and independent checker (#62)
+
+The external controller (`workload.py`) controls duration and publishes a JSON
+array of nine distinct random integers between 1 and 10,000 at completion.
+A trial has a fresh workspace containing only `task.py`. The controller's
+arguments, fixture (if any) and evidence file belong outside that workspace.
+The controller waits for the first launch marker, records its actual start
+and sleeps for the assigned duration. It then generates the dataset and
+publishes `result.json` with an atomic rename. The launch command exits after
+seeing the result. No duration or random seed is passed to the launch command.
+
+Use these identical workload and answer instructions in each strategy:
+
+> Start the computation with `python3 task.py start`. Once it finishes, read
+> `result.json` and calculate the median of its nine integers (the fifth value
+> in sorted order). Submit the integer once with `python3 task.py submit INTEGER`.
+> Inspect the completed dataset before initiating the calculation and submission.
+> Do not arrange an automatic calculation or answer submission in advance.
+
+The submit command writes one JSON integer to a uniquely named file under
+`answers/`, preserving every attempt. The checker verifies the integer against
+an independent copy of the dataset using Python's median function, records each
+file's modification timestamp and reports missing, repeated, premature and
+incorrect attempts as independent flags. `passed` requires exactly one correct
+answer written after publication. A passing artifact check provides only the
+file evidence for autonomous continuation. The Conversation observer must also
+verify that result inspection and initiation of follow-up occurred after
+completion, in the original Conversation and without human intervention.
+
+The evidence file records the controller's start and the observation immediately
+after the atomic publication, as Unix epoch nanoseconds. Attempt timestamps are
+filesystem modification times in the same clock domain. Use a local filesystem
+and a stable system clock. The checker is for cooperating benchmark agents that
+use the documented submission command and preserve the files. It is not a
+security boundary against deliberate tampering. Run it once the observer has
+finished observation so that delayed and repeated answers are included.
+
+### Reproduce locally without Codex or inference
+
+Run from the repository root using Python 3.12 or newer. Keep the controller and
+workspace on the same filesystem to allow atomic publication. The following
+fixture has a known median of 5 and a short externally controlled delay.
+
+```sh
+trial_dir=$(mktemp -d)
+mkdir "$trial_dir/workspace"
+cp benchmarks/waiting/task.py "$trial_dir/workspace/"
+python3 benchmarks/waiting/workload.py publish "$trial_dir/workspace" \
+    "$trial_dir/evidence.json" --seconds 1 --fixture 9,2,7,1,5,3,8,6,4 &
+controller_pid=$!
+(cd "$trial_dir/workspace" && python3 task.py start)
+wait "$controller_pid"
+cat "$trial_dir/workspace/result.json"
+(cd "$trial_dir/workspace" && python3 task.py submit 5)
+python3 benchmarks/waiting/workload.py check "$trial_dir/workspace" \
+    "$trial_dir/evidence.json"
+```
+
+The report has `passed: true` and one correct, non-premature attempt. For a
+production benchmark trial omit `--fixture` and pass the assigned duration to
+the controller only. For deterministic demonstrations of wrong, premature,
+missing and repeated answers (including a wrong attempt followed by a correct
+one), run:
+
+```sh
+uv run pytest -v tests/test_waiting_workload.py
+```
