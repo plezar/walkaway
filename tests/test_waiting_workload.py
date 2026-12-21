@@ -142,3 +142,14 @@ def test_write_in_publication_interval_is_uncertain(trial):
     assert report["timing_uncertain"]
     assert not report["premature"]
     assert not report["passed"]
+
+
+def test_unpublished_workload_retains_attempts(trial):
+    workspace, evidence = trial
+    task(workspace, "submit", "5")
+    report = check(workspace, evidence)
+    assert report["available_at_ns"] is None
+    assert report["incorrect"] is None
+    assert report["timing_uncertain"]
+    assert not report["passed"]
+    assert [attempt["answer"] for attempt in report["attempts"]] == [5]

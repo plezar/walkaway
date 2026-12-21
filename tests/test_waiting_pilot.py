@@ -40,3 +40,17 @@ def test_strategy_prompts_only_add_agreed_preference():
     assert prompt("walkaway").replace(
         "\n\nDelegate the wait through Walkaway and continue on Wake-up.", ""
     ) == prompt("native")
+
+
+def test_pending_observation_does_not_qualify_for_review(tmp_path):
+    import pytest
+
+    def launch(directory, seconds, strategy):
+        (directory / "check.json").write_text("{}")
+        (directory / "observation.json").write_text(
+            json.dumps({"idle": True, "pending_work": False, "pending_wakeups": True})
+        )
+
+    run(tmp_path, 27, launch)
+    with pytest.raises(ValueError, match="Complete and review"):
+        run(tmp_path, 27, launch, reviewed=True)
