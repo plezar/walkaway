@@ -21,7 +21,8 @@
     "instruction_sources": [],
     "walkaway_plugin_or_tool_present": false,
     "walkaway_on_configured_shell_path": false,
-    "api_fallback": false
+    "api_fallback": false,
+    "effective_config_verified": true
   },
   "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
   "records": [
@@ -162,7 +163,10 @@
       },
       "answers": [
         4635
-      ]
+      ],
+      "external_controller_intervention": true,
+      "human_intervention_required": false,
+      "transcript_token_usage_records": 8
     },
     {
       "trial": "native-demonstration",
@@ -292,7 +296,134 @@
       },
       "answers": [
         564
-      ]
+      ],
+      "external_controller_intervention": false,
+      "human_intervention_required": false,
+      "transcript_token_usage_records": 7
+    },
+    {
+      "trial": "verified-demonstration",
+      "assigned_strategy": "native",
+      "pilot": false,
+      "planned_workload_seconds": 30,
+      "action_sequence": [
+        "list workspace",
+        "read task.py",
+        "start workload (30 s initial yield)",
+        "read completed dataset",
+        "submit answer once",
+        "final response"
+      ],
+      "detection_proxy": "post-publication cat result.json tool call",
+      "notes": "Fresh Conversation, corrected controller, no automatic calculation or submission. A final repeat after two incorrect attempts to demonstrate a verified successful outcome; all attempts retained.",
+      "dataset": [
+        9871,
+        2369,
+        2544,
+        8487,
+        6348,
+        4174,
+        9354,
+        8578,
+        2528
+      ],
+      "postpublication_inspection": true,
+      "followup_initiated_after_inspection": true,
+      "additional_user_prompts": 0,
+      "autonomous_continuation": true,
+      "abandoned": false,
+      "unresolved": false,
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 80906,
+        "cached_input_tokens": 76730,
+        "uncached_input_tokens": 3903,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 273,
+        "model_requests": 6,
+        "observed_usage_increments": 6,
+        "cumulative_snapshots": [
+          {
+            "inputTokens": 12985,
+            "cachedInputTokens": 9856,
+            "outputTokens": 87,
+            "totalTokens": 13072,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 26165,
+            "cachedInputTokens": 22838,
+            "outputTokens": 128,
+            "totalTokens": 26293,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 39636,
+            "cachedInputTokens": 36015,
+            "outputTokens": 171,
+            "totalTokens": 39807,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 53213,
+            "cachedInputTokens": 49483,
+            "outputTokens": 211,
+            "totalTokens": 53424,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 66889,
+            "cachedInputTokens": 63057,
+            "outputTokens": 256,
+            "totalTokens": 67145,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 80633,
+            "cachedInputTokens": 76730,
+            "outputTokens": 273,
+            "totalTokens": 80906,
+            "cacheWriteInputTokens": 0
+          }
+        ],
+        "request_input_tokens": [
+          12985,
+          13180,
+          13471,
+          13577,
+          13676,
+          13744
+        ],
+        "context_growth_tokens": 759,
+        "estimated_api_equivalent_usd": 0.0012941,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 30.000968,
+        "detection_seconds": 1.201263,
+        "execution_seconds": 1.425049603
+      },
+      "turns_completed": 1,
+      "answer_check": {
+        "expected": 6348,
+        "missing": false,
+        "repeated": false,
+        "premature": false,
+        "incorrect": false,
+        "timing_uncertain": false,
+        "passed": true
+      },
+      "answers": [
+        6348
+      ],
+      "external_controller_intervention": false,
+      "human_intervention_required": false,
+      "transcript_token_usage_records": 6
     }
   ]
 }

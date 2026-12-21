@@ -52,3 +52,17 @@ def test_controlled_timing():
     }
     assert timing(0, 30_000_000_000, 29_000_000_000, None)["detection_seconds"] is None
     assert timing(0, 30_000_000_000, None, None)["execution_seconds"] is None
+
+
+def test_incomplete_snapshots_and_unknown_workload_timestamps():
+    first = snapshot((100, 30, 5, 105, 0), (100, 30, 5, 105, 0))
+    malformed = {"total": {"inputTokens": 130}, "last": {}}
+    result = usage([first, malformed])
+    assert result["usage_missing"]
+    assert result["model_requests"] is None
+    assert result["total_tokens"] == 105
+    assert timing(None, None, None, None) == {
+        "workload_seconds": None,
+        "detection_seconds": None,
+        "execution_seconds": None,
+    }

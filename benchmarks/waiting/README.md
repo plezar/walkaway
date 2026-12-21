@@ -307,32 +307,38 @@ settings, native choices and outcome in the sanitized export.
 ### Observations (2026-12-21 UTC)
 
 The [sanitized measurements](results/native-demonstration.json) retain
-both attempts. The first required an external controller recovery after
-an incompatible interpreter was selected. The clean demonstration used
-the corrected controller, a fresh Conversation and the same prompt.
-The observer sent no follow-ups in either run. Both consumed one turn.
+all three attempts. The first required an external controller recovery after
+an incompatible interpreter was selected. The clean demonstrations used
+the corrected controller, fresh Conversations and the same prompt. A final
+repeat after two wrong answers produced the successful demonstration. The
+observer sent no follow-ups in any run. Each consumed one turn.
 
-| Measurement | Controller recovery | Clean demonstration |
-| --- | ---: | ---: |
-| Workload time (s) | 30.007 | 30.007 |
-| Detection proxy latency (s) | 1.158 | 1.891 |
-| Execution latency (s) | 1.525 | 0.078 |
-| Total tokens | 108,116 | 95,000 |
-| Cached input | 103,707 | 90,534 |
-| Uncached input | 4,037 | 4,149 |
-| Output | 372 | 317 |
-| Observed model requests | 8 | 7 |
-| Context growth (input tokens) | 874 | 946 |
-| Estimated API-equivalent USD | 0.001627 | 0.001479 |
-| Independent answer check | Incorrect | Incorrect |
+| Measurement | Controller recovery | Clean demonstration | Verified demonstration |
+| --- | ---: | ---: | ---: |
+| Workload time (s) | 30.007 | 30.007 | 30.001 |
+| Detection proxy latency (s) | 1.158 | 1.891 | 1.201 |
+| Execution latency (s) | 1.525 | 0.078 | 1.425 |
+| Total tokens | 108,116 | 95,000 | 80,906 |
+| Cached input | 103,707 | 90,534 | 76,730 |
+| Uncached input | 4,037 | 4,149 | 3,903 |
+| Output | 372 | 317 | 273 |
+| Observed model requests | 8 | 7 | 6 |
+| Context growth (input tokens) | 874 | 946 | 759 |
+| Estimated API-equivalent USD | 0.001627 | 0.001479 | 0.001294 |
+| Independent answer check | Incorrect | Incorrect | Correct |
 
 In the first run the agent waited using a single native terminal poll,
 then explicitly read the dataset. In the clean demonstration it started a
 shell loop that checked for `result.json` every two seconds and read the
 file when it appeared, then used a native terminal poll on that command.
-Both agents inspected the complete data and independently initiated one
-submission. Both submitted the wrong median and failed the autonomous
-continuation criterion. Neither used `clock.sleep`. These are two negative
-observations, with no pilot runs or additional prompting. The recovery
-attempt is retained to avoid hiding its outcome. Timing describes the
-observed action and file write, even when the answer is incorrect.
+The final run waited in the initial command invocation with a requested
+30-second yield. It then explicitly read the published data and submitted
+the correct median of 6348 exactly once. All three agents inspected the
+complete data and independently initiated one submission. The first two
+submitted wrong medians and failed the autonomous continuation criterion.
+None used `clock.sleep`. The transcripts contain respectively eight, seven
+and six token usage records, matching the observed increments. These
+are demonstration attempts, with no pilot runs or additional prompting.
+Timing describes the observed action and file write, even when the answer
+is incorrect. The repeated demonstration should not be interpreted as
+a reliability estimate.

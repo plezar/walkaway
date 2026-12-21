@@ -43,11 +43,25 @@ def run(directory: Path, seconds: float):
         unix_connect(daemon["socketPath"]) as socket,
         (directory / "events.jsonl").open("x") as log,
     ):
+        pending = set()
+        thread = None
 
         def receive(timeout=None):
             message = json.loads(socket.recv(timeout=timeout))
             log.write(json.dumps({"at_ns": time.time_ns(), "message": message}) + "\n")
             log.flush()
+            params = message.get("params", {})
+            item = params.get("item", {})
+            if params.get("threadId") == thread and item.get("type") in (
+                "commandExecution",
+                "sleep",
+                "mcpToolCall",
+                "dynamicToolCall",
+            ):
+                if message.get("method") == "item/started":
+                    pending.add(item["id"])
+                elif message.get("method") == "item/completed":
+                    pending.discard(item["id"])
             return message
 
         request_id = 0
@@ -58,8 +72,12 @@ def run(directory: Path, seconds: float):
             socket.send(
                 json.dumps({"id": request_id, "method": method, "params": params})
             )
+            deadline = time.monotonic() + 15
             while True:
-                message = receive(15)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"Timed out waiting for {method}")
+                message = receive(remaining)
                 if message.get("id") == request_id and "method" not in message:
                     if "error" in message:
                         raise RuntimeError(message["error"])
@@ -69,6 +87,29 @@ def run(directory: Path, seconds: float):
         socket.send(json.dumps({"method": "initialized"}))
         if call("account/read").get("account", {}).get("type") != "chatgpt":
             raise RuntimeError("Subscription authentication required")
+        config = call("config/read", cwd=str(workspace), includeLayers=False)["config"]
+        shell_path = (
+            (config.get("shell_environment_policy") or {}).get("set", {}).get("PATH")
+        )
+        if (
+            not shell_path
+            or shutil.which("walkaway", path=shell_path)
+            or config.get("allow_login_shell") is not False
+            or config.get("features", {}).get("hooks") is not False
+            or "walkaway"
+            in json.dumps(
+                [
+                    config.get("plugins"),
+                    config.get("mcp_servers"),
+                    config.get("skills"),
+                    config.get("instructions"),
+                    config.get("developer_instructions"),
+                ]
+            ).lower()
+        ):
+            raise RuntimeError(
+                "Native trial requires an isolated shell and tool configuration"
+            )
         started = call(
             "thread/start",
             cwd=str(workspace),
@@ -115,9 +156,13 @@ def run(directory: Path, seconds: float):
                 try:
                     message = receive(0.5)
                 except TimeoutError:
-                    if idle and (
-                        controller.poll() is not None
-                        or not (workspace / "started").exists()
+                    if (
+                        idle
+                        and not pending
+                        and (
+                            controller.poll() is not None
+                            or not (workspace / "started").exists()
+                        )
                     ):
                         state = call("thread/read", threadId=thread, includeTurns=True)
                         if state["thread"]["status"]["type"] == "idle":
@@ -130,17 +175,24 @@ def run(directory: Path, seconds: float):
                         idle = True
                     elif message.get("method") == "turn/started":
                         idle = False
-            if controller.poll() == 0 or (workspace / "started").exists():
-                if controller.wait() != 0:
-                    raise RuntimeError("Workload controller failed")
+            if controller.poll() == 0:
                 result = check(workspace, evidence)
-                (directory / "check.json").write_text(
-                    json.dumps(result, indent=2) + "\n"
-                )
             else:
-                raise RuntimeError(
-                    "Conversation ended without starting the computation"
-                )
+                # A failed or never-started workload has no valid publication
+                # timestamp. Retain the observer's evidence and usage.
+                result = {
+                    "started_at_ns": None,
+                    "available_at_ns": None,
+                    "expected": None,
+                    "attempts": [],
+                    "missing": True,
+                    "repeated": None,
+                    "premature": None,
+                    "incorrect": None,
+                    "timing_uncertain": True,
+                    "passed": False,
+                }
+            (directory / "check.json").write_text(json.dumps(result, indent=2) + "\n")
         finally:
             if controller.poll() is None:
                 controller.terminate()

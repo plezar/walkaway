@@ -22,15 +22,18 @@ def usage(snapshots):
     gaps = False
     increments = []
     for snapshot in snapshots:
-        total = snapshot["total"]
+        total = snapshot.get("total") or {}
+        if any(key not in total or not isinstance(total[key], int) for key in COUNTERS):
+            gaps = True
+            continue
         delta = {key: total[key] - previous[key] for key in COUNTERS}
         if not any(delta.values()):
             continue
-        last = snapshot["last"]
-        if any(delta[key] != last[key] or delta[key] < 0 for key in COUNTERS):
+        last = snapshot.get("last") or {}
+        if any(delta[key] != last.get(key) or delta[key] < 0 for key in COUNTERS):
             gaps = True
         increments.append({key: total[key] for key in COUNTERS})
-        contexts.append(last["inputTokens"])
+        contexts.append(last.get("inputTokens"))
         previous = total
     if not contexts:
         return {"usage_missing": True, "total_tokens": None, "model_requests": None}
@@ -55,7 +58,9 @@ def usage(snapshots):
         "observed_usage_increments": len(contexts),
         "cumulative_snapshots": increments,
         "request_input_tokens": contexts,
-        "context_growth_tokens": contexts[-1] - contexts[0],
+        "context_growth_tokens": contexts[-1] - contexts[0]
+        if contexts[-1] is not None and contexts[0] is not None
+        else None,
         "estimated_api_equivalent_usd": cost,
         "pricing_usd_per_million_tokens": RATES,
     }
@@ -64,9 +69,15 @@ def usage(snapshots):
 def timing(start_ns, available_ns, detection_ns, answer_ns):
     """Use a verified post-publication agent action as the detection proxy."""
     seconds = 1_000_000_000
-    detected = detection_ns is not None and detection_ns >= available_ns
+    detected = (
+        detection_ns is not None
+        and available_ns is not None
+        and detection_ns >= available_ns
+    )
     return {
-        "workload_seconds": (available_ns - start_ns) / seconds,
+        "workload_seconds": (available_ns - start_ns) / seconds
+        if start_ns is not None and available_ns is not None
+        else None,
         "detection_seconds": (detection_ns - available_ns) / seconds
         if detected
         else None,
