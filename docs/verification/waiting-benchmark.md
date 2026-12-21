@@ -29,6 +29,10 @@ Use one synthetic computational job. Conceal the duration from the agent.
 At completion the job publishes a random numerical dataset. Ask the agent
 to compute a specified statistic and write it to a separate file. An independent
 checker verifies the answer, timestamps and duplicate actions without a model.
+Tell the agent to inspect the result after completion and only then initiate
+the follow-up. Check the event history for that sequence. A script set up in
+advance to compute the answer automatically does not demonstrate autonomous
+continuation, even if the answer is correct.
 
 ## What counts as evidence
 
@@ -49,6 +53,26 @@ If the agent receives a Wake-up and incorrectly reports success, the trial fails
 Record premature actions, duplicates, missed outcomes and continuation latency.
 A run that stops early can consume very few tokens. Keep failures visible
 alongside token usage when interpreting savings.
+
+## Observation and scoring
+
+Keep the harness, workloads, analysis, results and reproduction instructions
+under `benchmarks/waiting/`, separate from production code. Create each
+Conversation and submit its prompt through the Codex shared app server.
+Observe the same Conversation across turns without sending follow-up prompts.
+Allow Walkaway to deliver its own Wake-up through the normal integration.
+
+Capture `thread/tokenUsage/updated` events. Take the difference between
+initial and final cumulative totals for the Conversation. Do not sum cumulative
+snapshots. Validate the counters across a real Wake-up during the pilot.
+Flag missing usage data explicitly. Keep raw transcripts and credentials
+local and publish only sanitized measurements.
+
+A completed turn can be a handoff. Check the requested output, active waits,
+background work and pending Wake-ups before classifying the trial. Record
+abandonment only when the objective remains incomplete and no mechanism
+can resume the Conversation. Continue observing a live wait. If the evidence
+is insufficient to determine what happened, report the trial as unresolved.
 
 ## Reproducibility
 
