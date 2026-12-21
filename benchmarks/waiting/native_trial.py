@@ -247,6 +247,10 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                             and idle
                             and not pending
                             and (strategy != "walkaway" or not pending_wakeups(thread))
+                            and (
+                                controller.poll() is not None
+                                or not (workspace / "started").exists()
+                            )
                         ):
                             observation = {
                                 "idle": True,

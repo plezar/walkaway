@@ -5,6 +5,11 @@ import json
 import random
 from pathlib import Path
 
+if __package__:
+    from .score import exhausted
+else:
+    from score import exhausted
+
 STRATEGIES = ("native", "native-sleep", "walkaway")
 DURATIONS = (120, 900, 3600)
 
@@ -27,8 +32,7 @@ def run(directory, seed, launch, *, reviewed=False):
     def complete(trial):
         observation = trial / "observation.json"
         return (trial / "check.json").is_file() and (
-            not observation.exists()
-            or json.loads(observation.read_text()).get("idle") is True
+            not observation.exists() or exhausted(json.loads(observation.read_text()))
         )
 
     if reviewed and not all(

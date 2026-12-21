@@ -459,8 +459,8 @@ Wake-ups can resume the objective, with no continuation deadline. It records
 an idle Conversation with no remaining work or Wake-up in
 `observation.json` only after checking the live thread and outstanding jobs.
 An interrupted observation retains available artifacts but supplies no such
-confirmation. A missing answer with confirmed exhaustion is abandonment; if
-the external result was available it is also a missed outcome. Pending and
+confirmation. A missing or known invalid answer with confirmed exhaustion is abandonment.
+A missing answer after confirmed publication is also a missed outcome. Pending and
 unresolved trials, incorrect answers, duplicates, premature actions and
 human interventions are retained as independent flags alongside usage and
 answer-attempt counts. Older trials without exhaustion or dataset evidence

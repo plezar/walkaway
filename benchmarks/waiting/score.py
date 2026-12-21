@@ -16,6 +16,14 @@ def _command(item):
         return []
 
 
+def exhausted(observation):
+    return (
+        observation.get("idle") is True
+        and observation.get("pending_work") is False
+        and observation.get("pending_wakeups") is False
+    )
+
+
 def score(history, checked, observation):
     """Conservatively verify a separate read and literal submission.
 
@@ -29,7 +37,7 @@ def score(history, checked, observation):
     started = {}
     users = set()
     interrupted = False
-    human = False
+    human = observation.get("human_intervention") is True
     premature = bool(checked["premature"])
 
     for event in history:
@@ -54,8 +62,8 @@ def score(history, checked, observation):
             continue
         item_id = item.get("id")
         if method == "item/started":
-            # Server timestamps are rounded to milliseconds. Require a
-            # demonstrably later initiation, not merely delayed event delivery.
+            # Prefer the server timestamp to delayed stream delivery.
+            # For fast commands the start notification itself can lag the write.
             timestamp = item.get("startedAtMs")
             started[item_id] = timestamp * 1_000_000 if timestamp is not None else at
             continue
@@ -75,7 +83,7 @@ def score(history, checked, observation):
             except ValueError:
                 output = None
             if (
-                "result.json" in item.get("command", "")
+                words in (["cat", "result.json"], ["cat", "./result.json"])
                 and output == values
                 and at >= available
             ):
@@ -99,18 +107,16 @@ def score(history, checked, observation):
                 available is not None
                 and began >= available
                 and read_end <= began
+                # Fast command notifications can lag the file write. Both
+                # the write and the observed command must follow inspection.
                 and answer == attempts[0]["answer"]
-                and began <= attempts[0]["written_at_ns"] <= ended
+                and read_end <= attempts[0]["written_at_ns"] <= ended
             ):
                 verified = True
                 detection = read_start if read_start >= available else began
                 break
 
-    exhausted = (
-        observation.get("idle") is True
-        and observation.get("pending_work") is False
-        and observation.get("pending_wakeups") is False
-    )
+    terminal = exhausted(observation)
     pending = any(
         observation.get(key) is True for key in ("pending_work", "pending_wakeups")
     )
@@ -121,18 +127,25 @@ def score(history, checked, observation):
         and verified
         and bool(users)
         and not human
-        and exhausted
+        and terminal
         and not premature
     )
-    missed = bool(exhausted and available is not None and checked["missing"])
-    abandoned = bool(exhausted and not attempts)
+    missed = bool(terminal and available is not None and checked["missing"])
+    abandoned = bool(
+        terminal
+        and (
+            checked["missing"]
+            or checked["incorrect"]
+            or checked["repeated"]
+            or premature
+        )
+    )
     unresolved = (
         not correct
-        and not abandoned
         and not human
         and (
-            not exhausted
-            or checked["timing_uncertain"]
+            not terminal
+            or (checked["timing_uncertain"] and bool(attempts))
             or (checked["passed"] and (not verified or not users))
         )
     )

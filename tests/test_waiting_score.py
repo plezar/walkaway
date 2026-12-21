@@ -129,3 +129,29 @@ def test_attempts_and_failure_flags_are_retained():
     assert scored["duplicate_actions"]
     assert scored["answer_attempts"] == 2
     assert not scored["correct_continuation"]
+
+
+def test_automatic_calculation_disguised_as_inspection_is_unresolved():
+    history = [
+        *command(
+            11, 12, "auto", "python3 -c 'calculate_and_print(result.json)'", str(VALUES)
+        ),
+        *command(13, 15, "submit", "python3 task.py submit 5"),
+    ]
+    scored = result(history, [(14, 5)])["outcome"]
+    assert not scored["correct_continuation"]
+    assert scored["unresolved_evidence"]
+
+
+def test_fast_command_notifications_can_follow_answer_write():
+    history = [
+        *command(11, 12, "read", "cat result.json", str(VALUES)),
+        *command(14, 15, "submit", "python3 task.py submit 5"),
+    ]
+    assert result(history, [(13, 5)])["outcome"]["correct_continuation"]
+
+
+def test_exhausted_incorrect_answer_is_abandoned():
+    scored = result([], [(15, 4)])["outcome"]
+    assert scored["incorrect_result"]
+    assert scored["abandoned"]
