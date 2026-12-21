@@ -1,13 +1,14 @@
 """Prepare and retire a private daemon and (when assigned) Walkaway monitor."""
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from walkaway.service import launch_agent
 
 
 def launch(directory, seconds, strategy, *, validation=None):
@@ -70,7 +71,7 @@ hooks = false
     auth = home / "auth.json"
     shutil.copyfile(original / "auth.json", auth)
     auth.chmod(0o600)
-    label = "io.walkaway.monitor." + hashlib.sha256(os.fsencode(state)).hexdigest()[:12]
+    label, plist = launch_agent(state)
     try:
         subprocess.run(
             ["codex", "app-server", "daemon", "start"], env=environment, check=True
@@ -94,9 +95,7 @@ hooks = false
             subprocess.run(
                 ["/bin/launchctl", "bootout", f"gui/{os.getuid()}/{label}"], check=False
             )
-            (Path.home() / "Library/LaunchAgents" / f"{label}.plist").unlink(
-                missing_ok=True
-            )
+            plist.unlink(missing_ok=True)
         subprocess.run(
             ["codex", "app-server", "daemon", "stop"], env=environment, check=False
         )

@@ -11,6 +11,8 @@ from pathlib import Path
 
 from websockets.sync.client import unix_connect
 
+from walkaway.lifecycle import is_outstanding
+
 if __package__:
     from .workload import check
 else:
@@ -35,14 +37,7 @@ def prompt(strategy):
 
 def pending_wakeups(thread):
     jobs = json.loads(subprocess.check_output(["walkaway", "status"], timeout=10))
-    return any(
-        job.get("thread") == thread
-        and (
-            job["state"] not in {"succeeded", "failed", "cancelled"}
-            or (job.get("wake_up") and job["wake_up"]["state"] != "delivered")
-        )
-        for job in jobs
-    )
+    return any(job.get("thread") == thread and is_outstanding(job) for job in jobs)
 
 
 def run(directory: Path, seconds: float, strategy="native", *, validation=None):
@@ -74,13 +69,20 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
     ):
         pending = set()
         thread = None
+        idle = False
 
         def receive(timeout=None):
+            nonlocal idle
             message = json.loads(socket.recv(timeout=timeout))
             log.write(json.dumps({"at_ns": time.time_ns(), "message": message}) + "\n")
             log.flush()
             params = message.get("params", {})
             item = params.get("item", {})
+            if thread is not None and params.get("threadId") == thread:
+                if message.get("method") == "turn/completed":
+                    idle = True
+                elif message.get("method") == "turn/started":
+                    idle = False
             if params.get("threadId") == thread and item.get("type") in (
                 "commandExecution",
                 "sleep",
@@ -225,10 +227,9 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
             # Observe ongoing work even if the agent ends its initial turn.
             # There is no deadline for an active turn. An idle Conversation
             # with unfinished work requires manual evidence review.
-            idle = False
             while True:
                 try:
-                    message = receive(2)
+                    receive(2)
                 except TimeoutError:
                     if (
                         idle
@@ -244,14 +245,7 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                             strategy != "walkaway" or not pending_wakeups(thread)
                         ):
                             break
-                        idle = False
                     continue
-                params = message.get("params", {})
-                if params.get("threadId") == thread:
-                    if message.get("method") == "turn/completed":
-                        idle = True
-                    elif message.get("method") == "turn/started":
-                        idle = False
             if controller.poll() == 0:
                 result = check(workspace, evidence)
             else:

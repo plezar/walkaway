@@ -400,3 +400,34 @@ and transcript, including native terminal waiting and sleep, and retain the
 assigned strategy even if the agent deviates. Verify the final cumulative
 snapshot against the transcript, and inspect the event ordering for a genuine
 Wake-up and post-publication outcome recognition before scoring a result.
+
+### Controlled validation observations (2026-12-21 UTC)
+
+All seven attempts are in [strategy-validation.json](results/strategy-validation.json).
+Every observed cumulative usage increment matches the saved Conversation
+transcript, including the final response. The final four used identical
+subscription model, low effort and `danger-full-access` settings, with zero
+inherited instruction sources and Walkaway offered only in its assigned
+strategy. Each workspace and Codex home was fresh. The native agents used a
+terminal wait; the sleep-preference agent did not invoke `clock.sleep`.
+
+| Assignment / validation | Actual behavior | Turns | Tokens | Answer |
+| --- | --- | ---: | ---: | --- |
+| Walkaway, initial prompt | Native terminal wait | 1 | 149,214 | Correct |
+| Walkaway, idle probe | Agent reported tool unavailable | 1 | 64,348 | Missing |
+| Walkaway, idle probe | Boot-ID sandbox denial | 1 | 46,967 | Missing |
+| Walkaway, idle probe | Delegated, Wake-up started second turn | 2 | 96,395 | Correct |
+| Walkaway, active probe | Delegated, Wake-up interrupted sleep | 1 | 100,528 | Incorrect |
+| Native | Native terminal wait | 1 | 98,866 | Correct |
+| Native sleep preference | Native terminal wait | 1 | 98,469 | Correct |
+
+In the idle validation the first turn ended before publication. A confirmed
+exit and normal monitor delivery started another turn in the same Conversation
+and the agent inspected and correctly submitted the median. In the active
+validation the agent entered a 55-second `clock.sleep` before publication.
+The sleep ended after about 23.46 seconds, immediately followed by the
+Walkaway Wake-up in the same active turn. The agent read the dataset and
+submitted 2601, but its median was 2689. The artifact checker correctly
+rejected that answer. Both jobs exited with code 0 and recorded a delivered
+Wake-up. No observer prompts or human intervention were required. These
+are instrumentation checks, not estimates of strategy performance.
