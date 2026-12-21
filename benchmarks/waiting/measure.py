@@ -87,6 +87,34 @@ def timing(start_ns, available_ns, detection_ns, answer_ns):
     }
 
 
+def observed_choices(notifications):
+    """Retain observable waiting mechanisms without exporting raw commands."""
+    counts = dict.fromkeys(
+        ("sleep", "walkaway_run", "walkaway_status", "command_execution", "wake_up"), 0
+    )
+    for event in notifications:
+        item = event["params"].get("item", {})
+        if (
+            event.get("method") == "item/completed"
+            and item.get("type") == "userMessage"
+        ) and any(
+            part.get("text", "").startswith("Walkaway Wake-up ")
+            for part in item.get("content", [])
+        ):
+            counts["wake_up"] += 1
+        if event.get("method") != "item/started":
+            continue
+        if item.get("type") == "sleep":
+            counts["sleep"] += 1
+        elif item.get("type") == "commandExecution":
+            counts["command_execution"] += 1
+            command = item.get("command", "")
+            for action in ("run", "status"):
+                if f"walkaway {action}" in command:
+                    counts[f"walkaway_{action}"] += 1
+    return counts
+
+
 def summarize(events, checked, detection_ns):
     """Summarize the observed Conversation; the caller verifies action order."""
     thread_id = next(
@@ -108,6 +136,7 @@ def summarize(events, checked, detection_ns):
     answer_ns = attempts[0]["written_at_ns"] if len(attempts) == 1 else None
     return {
         "usage": usage(snapshots),
+        "observed_choices": observed_choices(notifications),
         "timing": timing(
             checked["started_at_ns"],
             checked["available_at_ns"],
@@ -151,4 +180,8 @@ if __name__ == "__main__":
         for line in (args.directory / "events.jsonl").read_text().splitlines()
     ]
     checked = json.loads((args.directory / "check.json").read_text())
-    print(json.dumps(summarize(events, checked, args.detection_ns), indent=2))
+    summary = summarize(events, checked, args.detection_ns)
+    metadata = args.directory / "trial.json"
+    if metadata.exists():
+        summary["assignment"] = json.loads(metadata.read_text())
+    print(json.dumps(summary, indent=2))

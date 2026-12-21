@@ -342,3 +342,61 @@ are demonstration attempts, with no pilot runs or additional prompting.
 Timing describes the observed action and file write, even when the answer
 is incorrect. The repeated demonstration should not be interpreted as
 a reliability estimate.
+
+## Three-strategy pilot (#64)
+
+Run the pilot from the checkout on macOS using the repository virtual
+environment. The runner creates a private Codex home, workspace, daemon,
+and tool directory for every Conversation. It copies the existing file-backed
+ChatGPT authentication and uses the installed managed daemon. It configures
+`forced_login_method = "chatgpt"`, removes the API key environment variables,
+and verifies the account type and effective model configuration before
+prompting. The Walkaway strategy alone gets the shell CLI, its skill and a
+separate normal launchd monitor using its own state and Codex home.
+
+The first delegation validation under `workspace-write` encountered a macOS
+boot-ID access denial in Walkaway preflight. The staged comparison therefore
+uses `danger-full-access` with the same approval policy and native tools for
+all three strategies. Use this on a trusted local machine with cooperating
+agents. Explicit PATH, disabled login shell and hooks, private configuration
+and fresh workspaces isolate the experiment from inherited instructions. A
+separate OS user would be needed to enforce filesystem isolation against a
+deliberately adversarial agent.
+
+```sh
+pilot_dir=$(mktemp -d /tmp/waiting-pilot.XXXXXX)
+uv run python benchmarks/waiting/pilot.py "$pilot_dir" --seed 27
+```
+
+The manifest records the seed, assignments, and order before launches. The
+runner runs only three 120-second trials, one per strategy. Inspect and
+summarize each local trial, then obtain the user's review of remaining usage
+before passing `--reviewed` with the same directory and seed. This resumes
+with the three 900-second trials and then the three 3600-second trials. A
+partially recorded trial is retained for manual reconciliation. The runner
+never overwrites it or silently substitutes a new attempt.
+
+For separate instrumentation validation, start fresh directories and explicitly
+request the idle and active delivery variants, respectively. These validation
+prompts include mechanical instructions for exercising the delivery path and
+are excluded from pilot results.
+
+```sh
+validation_dir=$(mktemp -d /tmp/waiting-validation.XXXXXX)
+uv run python benchmarks/waiting/environment.py "$validation_dir" \
+    --seconds 5 --strategy walkaway --validation idle
+active_dir=$(mktemp -d /tmp/waiting-validation.XXXXXX)
+uv run python benchmarks/waiting/environment.py "$active_dir" \
+    --seconds 5 --strategy walkaway --validation active
+```
+
+The observer checks for outstanding Walkaway jobs or undelivered Wake-ups
+before ending an idle observation. It watches the same Conversation across
+turns without steering it. Keep the raw logs private. `trial.json` captures
+the assigned strategy and resolved settings. `measure.py` exports those
+settings and observable tool counts alongside cumulative token usage. Review
+actual choices and departures from the assignment using the local event log
+and transcript, including native terminal waiting and sleep, and retain the
+assigned strategy even if the agent deviates. Verify the final cumulative
+snapshot against the transcript, and inspect the event ordering for a genuine
+Wake-up and post-publication outcome recognition before scoring a result.

@@ -66,3 +66,38 @@ def test_incomplete_snapshots_and_unknown_workload_timestamps():
         "detection_seconds": None,
         "execution_seconds": None,
     }
+
+
+def test_observe_wake_up_during_active_turn():
+    from benchmarks.waiting.measure import observed_choices
+
+    def event(method, item):
+        return {"method": method, "params": {"item": item}}
+
+    wake = {
+        "type": "userMessage",
+        "content": [
+            {"type": "text", "text": "Walkaway Wake-up example. Job succeeded."}
+        ],
+    }
+    result = observed_choices(
+        [
+            event(
+                "item/started",
+                {
+                    "type": "commandExecution",
+                    "command": "walkaway run -- python3 task.py start",
+                },
+            ),
+            event("item/started", {"type": "sleep"}),
+            event("item/started", wake),
+            event("item/completed", wake),
+        ]
+    )
+    assert result == {
+        "command_execution": 1,
+        "walkaway_run": 1,
+        "walkaway_status": 0,
+        "sleep": 1,
+        "wake_up": 1,
+    }

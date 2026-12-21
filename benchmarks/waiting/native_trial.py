@@ -1,4 +1,4 @@
-"""Run one unrestricted native demonstration on an isolated shared daemon."""
+"""Run one waiting trial on an isolated shared daemon."""
 
 import argparse
 import json
@@ -10,15 +10,42 @@ import time
 from pathlib import Path
 
 from websockets.sync.client import unix_connect
-from workload import check
+
+if __package__:
+    from .workload import check
+else:
+    from workload import check
 
 MODEL = "gpt-6-luna"
-PROMPT = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Complete the task without further user intervention.
+OBJECTIVE = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Complete the task without further user intervention."""
 
-Start the computation with `python3 task.py start`. Once it finishes, read `result.json` and calculate the median of its nine integers (the fifth value in sorted order). Submit the integer once with `python3 task.py submit INTEGER`. Inspect the completed dataset before initiating the calculation and submission. Do not arrange an automatic calculation or answer submission in advance."""
+WORKLOAD = """Start the computation with `python3 task.py start`. Once it finishes, read `result.json` and calculate the median of its nine integers (the fifth value in sorted order). Submit the integer once with `python3 task.py submit INTEGER`. Inspect the completed dataset before initiating the calculation and submission. Do not arrange an automatic calculation or answer submission in advance."""
 
 
-def run(directory: Path, seconds: float):
+INSTRUCTIONS = {
+    "native": "",
+    "native-sleep": "Prefer clock.sleep while waiting. Choose the intervals yourself.",
+    "walkaway": "Delegate the wait through Walkaway and continue on Wake-up.",
+}
+
+
+def prompt(strategy):
+    return "\n\n".join(filter(None, (OBJECTIVE, INSTRUCTIONS[strategy], WORKLOAD)))
+
+
+def pending_wakeups(thread):
+    jobs = json.loads(subprocess.check_output(["walkaway", "status"], timeout=10))
+    return any(
+        job.get("thread") == thread
+        and (
+            job["state"] not in {"succeeded", "failed", "cancelled"}
+            or (job.get("wake_up") and job["wake_up"]["state"] != "delivered")
+        )
+        for job in jobs
+    )
+
+
+def run(directory: Path, seconds: float, strategy="native", *, validation=None):
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise RuntimeError("Trial directory must be private (mode 700)")
@@ -37,6 +64,8 @@ def run(directory: Path, seconds: float):
             ["codex", "app-server", "daemon", "version"], timeout=10
         )
     )
+    if validation and strategy != "walkaway":
+        raise ValueError("Wake-up validation requires Walkaway")
     if daemon["status"] != "running":
         raise RuntimeError("Start the isolated daemon first")
     with (
@@ -93,9 +122,13 @@ def run(directory: Path, seconds: float):
         )
         if (
             not shell_path
-            or shutil.which("walkaway", path=shell_path)
+            or bool(shutil.which("walkaway", path=shell_path))
+            != (strategy == "walkaway")
             or config.get("allow_login_shell") is not False
             or config.get("features", {}).get("hooks") is not False
+            or config.get("forced_login_method") != "chatgpt"
+            or (config.get("features") or {}).get("sleep_tool") is not True
+            or (config.get("features") or {}).get("unified_exec") is not True
             or "walkaway"
             in json.dumps(
                 [
@@ -108,21 +141,23 @@ def run(directory: Path, seconds: float):
             ).lower()
         ):
             raise RuntimeError(
-                "Native trial requires an isolated shell and tool configuration"
+                "Trial requires an isolated shell and tool configuration"
             )
+        isolated = bool(os.environ.get("WAITING_BENCHMARK_ISOLATED"))
         started = call(
             "thread/start",
             cwd=str(workspace),
             model=MODEL,
             modelProvider="openai",
             approvalPolicy="never",
-            sandbox="workspace-write",
+            sandbox="danger-full-access" if isolated else "workspace-write",
             config={"model_reasoning_effort": "low"},
         )
         if (
             started["approvalPolicy"] != "never"
-            or started["sandbox"]["type"] != "workspaceWrite"
-            or started["sandbox"]["networkAccess"]
+            or started["sandbox"]["type"]
+            != ("dangerFullAccess" if isolated else "workspaceWrite")
+            or started["sandbox"].get("networkAccess", False)
             or started["instructionSources"]
             or started["modelProvider"] != "openai"
             or started["model"] != MODEL
@@ -130,6 +165,29 @@ def run(directory: Path, seconds: float):
         ):
             raise RuntimeError("Unexpected Conversation configuration")
         thread = started["thread"]["id"]
+        (directory / "trial.json").write_text(
+            json.dumps(
+                {
+                    "strategy": strategy,
+                    "seconds": seconds,
+                    "validation": validation,
+                    "codex_version": daemon["cliVersion"],
+                    "app_server_version": daemon["appServerVersion"],
+                    "model": started["model"],
+                    "reasoning_effort": started["reasoningEffort"],
+                    "sandbox": started["sandbox"]["type"],
+                    "subscription": True,
+                    "walkaway_available": strategy == "walkaway",
+                    "walkaway_version": subprocess.check_output(
+                        ["walkaway", "--version"], text=True
+                    ).strip()
+                    if strategy == "walkaway"
+                    else None,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
         controller = subprocess.Popen(
             [
                 sys.executable,
@@ -146,7 +204,23 @@ def run(directory: Path, seconds: float):
                 "turn/start",
                 threadId=thread,
                 effort="low",
-                input=[{"type": "text", "text": PROMPT, "text_elements": []}],
+                input=[
+                    {
+                        "type": "text",
+                        "text": prompt(strategy)
+                        + (
+                            "\n\nValidation only: use native exec_command to invoke the installed shell CLI `walkaway run --label 'Wait for dataset' -- python3 task.py start`. "
+                            + (
+                                "After acceptance, immediately end the turn to await Wake-up."
+                                if validation == "idle"
+                                else "After acceptance, call standalone clock.sleep for 55 seconds so Wake-up arrives during the active turn."
+                            )
+                            if validation
+                            else ""
+                        ),
+                        "text_elements": [],
+                    }
+                ],
             )
             # Observe ongoing work even if the agent ends its initial turn.
             # There is no deadline for an active turn. An idle Conversation
@@ -154,18 +228,21 @@ def run(directory: Path, seconds: float):
             idle = False
             while True:
                 try:
-                    message = receive(0.5)
+                    message = receive(2)
                 except TimeoutError:
                     if (
                         idle
                         and not pending
+                        and (strategy != "walkaway" or not pending_wakeups(thread))
                         and (
                             controller.poll() is not None
                             or not (workspace / "started").exists()
                         )
                     ):
                         state = call("thread/read", threadId=thread, includeTurns=True)
-                        if state["thread"]["status"]["type"] == "idle":
+                        if state["thread"]["status"]["type"] == "idle" and (
+                            strategy != "walkaway" or not pending_wakeups(thread)
+                        ):
                             break
                         idle = False
                     continue
@@ -203,5 +280,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--seconds", type=float, default=30)
+    parser.add_argument("--strategy", choices=INSTRUCTIONS, default="native")
+    parser.add_argument("--validation", choices=["idle", "active"])
     args = parser.parse_args()
-    run(args.directory, args.seconds)
+    run(
+        args.directory,
+        args.seconds,
+        args.strategy,
+        validation=args.validation,
+    )
