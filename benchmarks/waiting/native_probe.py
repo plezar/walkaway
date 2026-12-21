@@ -13,7 +13,9 @@ from websockets.sync.client import unix_connect
 
 def run(mode, output, model):
     daemon = json.loads(
-        subprocess.check_output(["codex", "app-server", "daemon", "version"])
+        subprocess.check_output(
+            ["codex", "app-server", "daemon", "version"], timeout=10
+        )
     )
     if daemon["status"] != "running":
         raise RuntimeError("Start the isolated Codex daemon first")
@@ -47,8 +49,12 @@ def run(mode, output, model):
                 socket.send(
                     json.dumps({"id": next_id, "method": method, "params": params})
                 )
+                deadline = time.monotonic() + 15
                 while True:
-                    message = receive(15)
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError(f"Timed out waiting for {method}")
+                    message = receive(remaining)
                     if message.get("id") == next_id and "method" not in message:
                         if "error" in message:
                             raise RuntimeError(message["error"])
@@ -109,7 +115,8 @@ def run(mode, output, model):
             last_state = None
             while time.monotonic() < deadline:
                 pid_file, finished = cwd / "pid", cwd / "finished"
-                pid = int(pid_file.read_text()) if pid_file.exists() else None
+                pid_text = pid_file.read_text() if pid_file.exists() else ""
+                pid = int(pid_text) if pid_text.isdecimal() else None
                 alive = False
                 if pid is not None:
                     try:
@@ -117,11 +124,8 @@ def run(mode, output, model):
                         alive = True
                     except ProcessLookupError:
                         pass
-                state = (
-                    pid,
-                    alive,
-                    finished.read_text() if finished.exists() else None,
-                )
+                marker = finished.read_text() if finished.exists() else ""
+                state = (pid, alive, marker or None)
                 if state != last_state:
                     record("process", state)
                     last_state = state
