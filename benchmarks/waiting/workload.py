@@ -33,6 +33,7 @@ def publish(workspace: Path, evidence: Path, seconds: float, fixture: list[int] 
             temporary = Path(staged.name)
             json.dump(values, staged)
         try:
+            publication_started_at_ns = time.time_ns()
             temporary.replace(result)
             available_at_ns = time.time_ns()
         finally:
@@ -40,6 +41,7 @@ def publish(workspace: Path, evidence: Path, seconds: float, fixture: list[int] 
         json.dump(
             {
                 "started_at_ns": started_at_ns,
+                "publication_started_at_ns": publication_started_at_ns,
                 "available_at_ns": available_at_ns,
                 "values": values,
             },
@@ -63,7 +65,10 @@ def check(workspace: Path, evidence: Path):
                 "written_at_ns": written_at_ns,
                 "answer": answer,
                 "correct": type(answer) is int and answer == expected,
-                "premature": written_at_ns < record["available_at_ns"],
+                "premature": written_at_ns < record["publication_started_at_ns"],
+                "timing_uncertain": record["publication_started_at_ns"]
+                <= written_at_ns
+                < record["available_at_ns"],
             }
         )
     attempts.sort(key=lambda attempt: (attempt["written_at_ns"], attempt["file"]))
@@ -71,8 +76,10 @@ def check(workspace: Path, evidence: Path):
     repeated = len(attempts) > 1
     premature = any(attempt["premature"] for attempt in attempts)
     incorrect = any(not attempt["correct"] for attempt in attempts)
+    timing_uncertain = any(attempt["timing_uncertain"] for attempt in attempts)
     return {
         "started_at_ns": record["started_at_ns"],
+        "publication_started_at_ns": record["publication_started_at_ns"],
         "available_at_ns": record["available_at_ns"],
         "expected": expected,
         "attempts": attempts,
@@ -80,7 +87,10 @@ def check(workspace: Path, evidence: Path):
         "repeated": repeated,
         "premature": premature,
         "incorrect": incorrect,
-        "passed": not (missing or repeated or premature or incorrect),
+        "timing_uncertain": timing_uncertain,
+        "passed": not (
+            missing or repeated or premature or incorrect or timing_uncertain
+        ),
     }
 
 
@@ -98,8 +108,14 @@ def main():
             )
     args = parser.parse_args()
     if args.command == "publish":
-        if args.fixture is not None and len(args.fixture) != 9:
-            parser.error("A fixture must contain nine integers")
+        if args.fixture is not None and (
+            len(args.fixture) != 9
+            or len(set(args.fixture)) != 9
+            or not all(1 <= value <= 10000 for value in args.fixture)
+        ):
+            parser.error(
+                "A fixture must contain nine distinct integers between 1 and 10000"
+            )
         publish(args.workspace, args.evidence, args.seconds, args.fixture)
     else:
         print(json.dumps(check(args.workspace, args.evidence), indent=2))

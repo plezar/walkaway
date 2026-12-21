@@ -184,7 +184,9 @@ verify that result inspection and initiation of follow-up occurred after
 completion, in the original Conversation and without human intervention.
 
 The evidence file records the controller's start and the observation immediately
-after the atomic publication, as Unix epoch nanoseconds. Attempt timestamps are
+after the atomic publication, as Unix epoch nanoseconds. It also records the
+time immediately before publication. An answer timestamp within that interval
+is flagged as timing uncertain and cannot pass the artifact check. Attempt timestamps are
 filesystem modification times in the same clock domain. Use a local filesystem
 and a stable system clock. The checker is for cooperating benchmark agents that
 use the documented submission command and preserve the files. It is not a

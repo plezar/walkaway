@@ -26,7 +26,7 @@ def task(workspace, *args):
     )
 
 
-def publish(workspace, evidence):
+def publish(workspace, evidence, *, fixture=True):
     with subprocess.Popen(
         [sys.executable, "task.py", "start"], cwd=workspace
     ) as launch:
@@ -40,8 +40,7 @@ def publish(workspace, evidence):
                     str(evidence),
                     "--seconds",
                     "0.15",
-                    "--fixture",
-                    "9,2,7,1,5,3,8,6,4",
+                    *(["--fixture", "9,2,7,1,5,3,8,6,4"] if fixture else []),
                 ],
                 check=True,
                 timeout=5,
@@ -118,3 +117,28 @@ def test_answer_failures_retain_every_attempt(trial, before, after, flags):
     assert [attempt["premature"] for attempt in report["attempts"]] == [True] * len(
         before
     ) + [False] * len(after)
+
+
+def test_random_workload_has_nine_distinct_integers(trial):
+    workspace, evidence = trial
+    publish(workspace, evidence, fixture=False)
+    values = json.loads((workspace / "result.json").read_text())
+    assert len(set(values)) == len(values) == 9
+    assert all(type(value) is int and 1 <= value <= 10000 for value in values)
+    task(workspace, "submit", str(sorted(values)[4]))
+    assert check(workspace, evidence)["passed"]
+
+
+def test_write_in_publication_interval_is_uncertain(trial):
+    workspace, evidence = trial
+    publish(workspace, evidence)
+    task(workspace, "submit", "5")
+    written_at_ns = next((workspace / "answers").glob("*.json")).stat().st_mtime_ns
+    record = json.loads(evidence.read_text())
+    # Synthetic timing evidence simulates a controller descheduled during publication.
+    record["available_at_ns"] = written_at_ns + 1
+    evidence.write_text(json.dumps(record))
+    report = check(workspace, evidence)
+    assert report["timing_uncertain"]
+    assert not report["premature"]
+    assert not report["passed"]
