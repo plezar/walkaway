@@ -69,8 +69,9 @@ The observer records continuously for 85 seconds (active) or 60 seconds
 (idle) after submitting the first turn. These are finite evidence windows
 for the probes, separate from the pilot's continuation scoring. If a required
 ordering or native tool invocation is absent, classify that observation as
-inconclusive. An idle Conversation with no new turn by the end of the
-observation demonstrates absence of a Wake-up during that window only.
+inconclusive. If an idle Conversation has no new turn by the end of the
+observation, report that no native exit-triggered continuation was observed
+during that window.
 
 The output files contain timestamped local RPC messages and PID observations.
 The corresponding session transcript in the isolated Codex home supplies
@@ -129,13 +130,12 @@ the mechanism for the latter model/configuration only.
 | 23:25:16.972 | App server | Initial turn completed and Conversation became idle. |
 | 23:25:40.110 | Completion marker | Process wrote the completion timestamp. |
 | 23:25:40.121 | App server and observer | Command completed with exit code 0; PID disappeared. |
-| 23:26:12 | Observer and final thread read | No second turn, marker inspection or `OBSERVED` reply during the observation. |
+| 23:26:12.165 | Observer and final thread read | Conversation still idle with exactly one completed turn; no marker inspection or `OBSERVED` reply. |
 
 The command exited roughly 23.1 seconds after the first turn ended.
 The observer remained connected, receiving the exit event. No autonomous
-continuation followed within approximately 32 seconds after exit. This is
-evidence about that finite observation window, not a guarantee about all
-future Codex releases, configurations or delays.
+continuation followed within approximately 32 seconds after exit. This
+observation is limited to the recorded window and configuration.
 
 ### Probe-only usage
 
