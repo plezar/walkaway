@@ -1,4 +1,4 @@
-# Does Walkaway save tokens while preserving autonomous continuation?
+# Does Walkaway save Codex tokens while preserving timely, reliable autonomous continuation?
 
 This is an experiment plan. No comparative results are available yet.
 
@@ -10,6 +10,9 @@ without Walkaway. In the other condition, the agent delegates the wait to Walkaw
 Allow efficient native waits. Prescribing a polling loop would bias the comparison.
 
 ## What counts as evidence
+
+The two primary metrics are total model tokens and continuation latency.
+Report them together so a long sleep cannot conceal a slow response.
 
 Measure total model tokens from the initial request through the follow-up,
 including handoff, monitoring, Wake-up processing and resumed reasoning.
@@ -34,7 +37,7 @@ even when Walkaway costs more or the comparison is inconclusive.
 
 ## Scope and timing
 
-Run Codex and Claude Code separately. Keep the model and settings fixed
+Benchmark Codex only. Keep the model and settings fixed
 within each comparison. Record the exact model used and track token usage
 and estimated spend throughout each stage.
 
@@ -54,7 +57,23 @@ Keep stress tests separate from ordinary trials. Cover unsuccessful exit,
 a missing artifact, closing and reopening the Agent host, a Walkaway restart,
 simultaneous completions and arrival while the agent is busy.
 
-## Claude Code baseline evidence
+## Codex baseline evidence
+
+On the installed Codex CLI 0.179.0, `codex features list` reports both
+`unified_exec` and `sleep_tool` enabled. The five-minute default for a
+[terminal poll](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/unified_exec/mod.rs)
+does not bound every native wait.
+[clock.sleep](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/handlers/sleep.rs)
+accepts up to 12 hours and can return early on new input to the active turn.
+Whether background process exit supplies such input needs a direct check.
+Measure model calls and response delay instead of inferring either from
+elapsed time.
+
+## Why Claude Code is outside this benchmark
+
+Maintain existing support while pausing new Claude Code features. Whether
+to retire the integration is a separate triage decision. Codex results
+cannot establish the value of Walkaway for Claude Code.
 
 A prior local Haiku probe ran a background session (`claude --bg`) and
 explicitly requested a background Bash command (`sleep 240`). The initial
@@ -73,15 +92,3 @@ instead involve the model at each check. Record the actual strategy, launch
 mode and version. A working session indicator alone cannot establish model
 usage. Do not infer a background session's timeout from a single-prompt
 non-interactive run.
-
-## Codex baseline evidence
-
-On the installed Codex CLI 0.179.0, `codex features list` reports both
-`unified_exec` and `sleep_tool` enabled. The five-minute default for a
-[terminal poll](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/unified_exec/mod.rs)
-does not bound every native wait.
-[clock.sleep](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/handlers/sleep.rs)
-accepts up to 12 hours and can return early on new input to the active turn.
-Whether background process exit supplies such input needs a direct check.
-Measure model calls and response delay instead of inferring either from
-elapsed time.
