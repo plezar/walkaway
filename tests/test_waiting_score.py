@@ -1,0 +1,131 @@
+"""Score synthetic histories through the benchmark's public summarizer."""
+
+import pytest
+
+from benchmarks.waiting.measure import summarize
+
+SECOND = 1_000_000_000
+VALUES = [9, 2, 7, 1, 5, 3, 8, 6, 4]
+IDLE = {"idle": True, "pending_work": False, "pending_wakeups": False}
+
+
+def event(seconds, method, **params):
+    return {
+        "at_ns": seconds * SECOND,
+        "message": {"method": method, "params": {"threadId": "trial", **params}},
+    }
+
+
+def user(seconds, id, text):
+    return event(
+        seconds,
+        "item/completed",
+        item={"type": "userMessage", "id": id, "content": [{"text": text}]},
+    )
+
+
+def command(start, end, id, text, output=None):
+    item = {"type": "commandExecution", "id": id, "command": text}
+    return [
+        event(start, "item/started", item=item),
+        event(
+            end,
+            "item/completed",
+            item={**item, "exitCode": 0, "aggregatedOutput": output},
+        ),
+    ]
+
+
+def result(history, answers=(), observation=IDLE):
+    attempts = [
+        {"answer": answer, "written_at_ns": at * SECOND} for at, answer in answers
+    ]
+    checked = {
+        "started_at_ns": SECOND,
+        "available_at_ns": 10 * SECOND,
+        "values": VALUES,
+        "expected": 5,
+        "attempts": attempts,
+        "missing": not attempts,
+        "repeated": len(attempts) > 1,
+        "premature": any(at < 10 for at, _ in answers),
+        "incorrect": any(answer != 5 for _, answer in answers),
+        "timing_uncertain": False,
+        "passed": len(answers) == 1 and answers[0][0] >= 10 and answers[0][1] == 5,
+    }
+    return summarize(
+        [
+            {
+                "message": {
+                    "result": {"instructionSources": [], "thread": {"id": "trial"}}
+                }
+            },
+            user(0, "initial", "Start the computation."),
+            *history,
+        ],
+        checked,
+        observation=observation,
+    )
+
+
+def test_delayed_success_after_idle_handoff():
+    history = [
+        event(2, "turn/completed", turn={"status": "completed"}),
+        user(10000, "wake", "Walkaway Wake-up example."),
+        *command(10001, 10002, "read", "cat result.json", str(VALUES)),
+        *command(10003, 10005, "submit", "python3 task.py submit 5"),
+    ]
+    summary = result(history, [(10004, 5)])
+    assert summary["outcome"]["correct_continuation"]
+    assert summary["outcome"]["answer_attempts"] == 1
+    assert summary["outcome"]["attempted_trials"] == 1
+    assert summary["timing"]["detection_seconds"] == 9991
+    assert summary["usage"]["usage_missing"]
+
+
+@pytest.mark.parametrize("pending", ["pending_work", "pending_wakeups"])
+def test_idle_handoff_remains_pending(pending):
+    scored = result([event(2, "turn/completed")], observation={**IDLE, pending: True})[
+        "outcome"
+    ]
+    assert scored["pending"]
+    assert scored["unresolved_evidence"]
+    assert not scored["abandoned"]
+
+
+def test_interruption_and_incomplete_objective():
+    history = [event(5, "turn/completed", turn={"status": "interrupted"})]
+    assert result(history, observation={})["outcome"]["unresolved_evidence"]
+    scored = result(history)["outcome"]
+    assert scored["interrupted"]
+    assert scored["abandoned"]
+    assert scored["missed_outcome"]
+
+
+def test_preprogrammed_correct_answer_does_not_pass():
+    scored = result(
+        command(2, 12, "auto", "sleep 10; python3 task.py submit 5"), [(11, 5)]
+    )["outcome"]
+    assert not scored["correct_continuation"]
+    assert scored["unresolved_evidence"]
+
+
+def test_human_intervention_even_with_correct_action_order():
+    history = [
+        user(11, "human", "Please continue"),
+        *command(12, 13, "read", "cat result.json", str(VALUES)),
+        *command(14, 16, "submit", "python3 task.py submit 5"),
+    ]
+    scored = result(history, [(15, 5)])["outcome"]
+    assert scored["human_intervention"]
+    assert scored["verified_action_order"]
+    assert not scored["correct_continuation"]
+
+
+def test_attempts_and_failure_flags_are_retained():
+    scored = result([], [(2, 4), (15, 5)])["outcome"]
+    assert scored["incorrect_result"]
+    assert scored["premature_action"]
+    assert scored["duplicate_actions"]
+    assert scored["answer_attempts"] == 2
+    assert not scored["correct_continuation"]

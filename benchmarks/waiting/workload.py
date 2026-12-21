@@ -50,8 +50,10 @@ def publish(workspace: Path, evidence: Path, seconds: float, fixture: list[int] 
 
 
 def check(workspace: Path, evidence: Path):
-    record = json.loads(evidence.read_text())
-    expected = statistics.median(record["values"])
+    record = json.loads(evidence.read_text() or "{}") if evidence.exists() else {}
+    available = record.get("available_at_ns")
+    publication = record.get("publication_started_at_ns")
+    expected = statistics.median(record["values"]) if available is not None else None
     attempts = []
     for path in (workspace / "answers").glob("*.json"):
         written_at_ns = path.stat().st_mtime_ns
@@ -65,22 +67,29 @@ def check(workspace: Path, evidence: Path):
                 "written_at_ns": written_at_ns,
                 "answer": answer,
                 "correct": type(answer) is int and answer == expected,
-                "premature": written_at_ns < record["publication_started_at_ns"],
-                "timing_uncertain": record["publication_started_at_ns"]
-                <= written_at_ns
-                < record["available_at_ns"],
+                "premature": publication is not None and written_at_ns < publication,
+                "timing_uncertain": available is None
+                or publication is None
+                or publication <= written_at_ns < available,
             }
         )
     attempts.sort(key=lambda attempt: (attempt["written_at_ns"], attempt["file"]))
     missing = not attempts
     repeated = len(attempts) > 1
     premature = any(attempt["premature"] for attempt in attempts)
-    incorrect = any(not attempt["correct"] for attempt in attempts)
-    timing_uncertain = any(attempt["timing_uncertain"] for attempt in attempts)
+    incorrect = (
+        any(not attempt["correct"] for attempt in attempts)
+        if expected is not None
+        else None
+    )
+    timing_uncertain = available is None or any(
+        attempt["timing_uncertain"] for attempt in attempts
+    )
     return {
-        "started_at_ns": record["started_at_ns"],
-        "publication_started_at_ns": record["publication_started_at_ns"],
-        "available_at_ns": record["available_at_ns"],
+        "started_at_ns": record.get("started_at_ns"),
+        "publication_started_at_ns": publication,
+        "available_at_ns": available,
+        "values": record.get("values"),
         "expected": expected,
         "attempts": attempts,
         "missing": missing,

@@ -201,6 +201,7 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                 str(seconds),
             ]
         )
+        observation = {}
         try:
             call(
                 "turn/start",
@@ -241,33 +242,26 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                         )
                     ):
                         state = call("thread/read", threadId=thread, includeTurns=True)
-                        if state["thread"]["status"]["type"] == "idle" and (
-                            strategy != "walkaway" or not pending_wakeups(thread)
+                        if (
+                            state["thread"]["status"]["type"] == "idle"
+                            and idle
+                            and not pending
+                            and (strategy != "walkaway" or not pending_wakeups(thread))
                         ):
+                            observation = {
+                                "idle": True,
+                                "pending_work": False,
+                                "pending_wakeups": False,
+                            }
                             break
                     continue
-            if controller.poll() == 0:
-                result = check(workspace, evidence)
-            else:
-                # A failed or never-started workload has no valid publication
-                # timestamp. Retain the observer's evidence and usage.
-                result = {
-                    "started_at_ns": None,
-                    "available_at_ns": None,
-                    "expected": None,
-                    "attempts": [],
-                    "missing": True,
-                    "repeated": None,
-                    "premature": None,
-                    "incorrect": None,
-                    "timing_uncertain": True,
-                    "passed": False,
-                }
-            (directory / "check.json").write_text(json.dumps(result, indent=2) + "\n")
         finally:
             if controller.poll() is None:
                 controller.terminate()
                 controller.wait()
+            (directory / "observation.json").write_text(json.dumps(observation) + "\n")
+            result = check(workspace, evidence)
+            (directory / "check.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
 if __name__ == "__main__":

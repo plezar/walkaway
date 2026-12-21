@@ -1,5 +1,10 @@
 """Summarize native trial counters and outcome timing without retaining raw messages."""
 
+if __package__:
+    from .score import score
+else:
+    from score import score
+
 COUNTERS = (
     "inputTokens",
     "cachedInputTokens",
@@ -115,18 +120,22 @@ def observed_choices(notifications):
     return counts
 
 
-def summarize(events, checked, detection_ns):
-    """Summarize the observed Conversation; the caller verifies action order."""
+def summarize(events, checked, detection_ns=None, *, observation=None):
+    """Summarize usage, timing and independently scored continuation."""
     thread_id = next(
         event["message"]["result"]["thread"]["id"]
         for event in events
         if "instructionSources" in event["message"].get("result", {})
     )
-    notifications = [
-        event["message"]
+    history = [
+        event
         for event in events
         if event["message"].get("params", {}).get("threadId") == thread_id
     ]
+    notifications = [event["message"] for event in history]
+    outcome = score(history, checked, observation or {})
+    if detection_ns is None:
+        detection_ns = outcome["detection_ns"]
     snapshots = [
         event["params"]["tokenUsage"]
         for event in notifications
@@ -136,6 +145,7 @@ def summarize(events, checked, detection_ns):
     answer_ns = attempts[0]["written_at_ns"] if len(attempts) == 1 else None
     return {
         "usage": usage(snapshots),
+        "outcome": outcome,
         "observed_choices": observed_choices(notifications),
         "timing": timing(
             checked["started_at_ns"],
@@ -180,7 +190,15 @@ if __name__ == "__main__":
         for line in (args.directory / "events.jsonl").read_text().splitlines()
     ]
     checked = json.loads((args.directory / "check.json").read_text())
-    summary = summarize(events, checked, args.detection_ns)
+    observation = args.directory / "observation.json"
+    summary = summarize(
+        events,
+        checked,
+        args.detection_ns,
+        observation=json.loads(observation.read_text())
+        if observation.exists()
+        else None,
+    )
     metadata = args.directory / "trial.json"
     if metadata.exists():
         summary["assignment"] = json.loads(metadata.read_text())

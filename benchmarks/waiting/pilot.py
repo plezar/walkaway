@@ -23,8 +23,16 @@ def run(directory, seed, launch, *, reviewed=False):
     if directory.stat().st_mode & 0o077:
         raise ValueError("Pilot directory must be private")
     manifest = directory / "plan.json"
+
+    def complete(trial):
+        observation = trial / "observation.json"
+        return (trial / "check.json").is_file() and (
+            not observation.exists()
+            or json.loads(observation.read_text()).get("idle") is True
+        )
+
     if reviewed and not all(
-        (directory / f"{index:02d}-{strategy}" / "check.json").is_file()
+        complete(directory / f"{index:02d}-{strategy}")
         for index, (_, strategy) in enumerate(plan["assignments"][:3], 1)
     ):
         raise ValueError("Complete and review the first three trials before continuing")
@@ -37,7 +45,7 @@ def run(directory, seed, launch, *, reviewed=False):
         if index > 3 and not reviewed:
             break
         trial = directory / f"{index:02d}-{strategy}"
-        if (trial / "check.json").exists():
+        if complete(trial):
             continue
         trial.mkdir(mode=0o700)  # Refuse to overwrite incomplete attempts.
         launch(trial, seconds, strategy)

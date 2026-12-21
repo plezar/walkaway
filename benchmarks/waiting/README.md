@@ -431,3 +431,43 @@ submitted 2601, but its median was 2689. The artifact checker correctly
 rejected that answer. Both jobs exited with code 0 and recorded a delivered
 Wake-up. No observer prompts or human intervention were required. These
 are instrumentation checks, not estimates of strategy performance.
+
+
+## Continuation scoring (#65)
+
+Run the summarizer on each private trial directory:
+
+```sh
+uv run python benchmarks/waiting/measure.py "$trial_dir"
+```
+
+The independent workload check retains every answer attempt and its timestamp.
+The scorer compares the recorded dataset with a command's successful output
+in the original Conversation and requires a subsequent, separate agent command
+submitting the literal answer. It matches that command to the independently
+timestamped answer artifact. The detection proxy is the post-publication read
+initiation, or the later submission initiation if the data arrived during a
+previously started read. Combined automatic calculation and submission
+commands cannot establish this sequence. Unrecognized command forms, incomplete
+histories and ambiguous evidence remain unresolved and can be inspected in
+the local transcript. The optional manual detection timestamp affects timing
+only.
+
+An idle turn is insufficient evidence of abandonment. The observer continues
+while the controller, native tool calls or outstanding Walkaway jobs and
+Wake-ups can resume the objective, with no continuation deadline. It records
+an idle Conversation with no remaining work or Wake-up in
+`observation.json` only after checking the live thread and outstanding jobs.
+An interrupted observation retains available artifacts but supplies no such
+confirmation. A missing answer with confirmed exhaustion is abandonment; if
+the external result was available it is also a missed outcome. Pending and
+unresolved trials, incorrect answers, duplicates, premature actions and
+human interventions are retained as independent flags alongside usage and
+answer-attempt counts. Older trials without exhaustion or dataset evidence
+remain unresolved where appropriate.
+
+Exercise controlled histories without inference:
+
+```sh
+uv run python -m pytest -v tests/test_waiting_score.py
+```
