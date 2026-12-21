@@ -81,7 +81,8 @@ firing before the result is ready does not count as detection.
 
 Start with a pilot to verify measurement and estimate token use. Explore
 how savings change with duration, then repeat selected comparisons under
-a fixed protocol. Set a budget before real-model trials.
+a fixed protocol. Use existing subscription access exclusively for the
+pilot and its probes. Do not fall back to paid API calls.
 
 Before the pilot, test whether a background command exiting interrupts
 `clock.sleep` during an active turn or starts a new turn after the agent
@@ -89,9 +90,21 @@ finishes its response. Record native tool choices during each trial.
 
 The pilot runs all three strategies at 2, 15 and 60 minutes, once per
 condition, for nine fresh Conversations. Use the cheapest suitable
-Codex model at low reasoning effort, using existing subscription access
-where possible. These trials establish feasibility and usage estimates.
-They cannot establish equivalent reliability.
+Codex model at low reasoning effort. Run sequentially in ascending order
+of duration. Randomize strategy order within each duration and record
+the seed and realized order.
+
+After the three 2-minute trials, verify the measurements and review
+projected token consumption for the remaining six before proceeding.
+State the assumptions behind the projection, especially how often each
+strategy might invoke the model during longer waits.
+
+Report descriptive counts by strategy for correct autonomous continuation,
+incorrect results, premature actions, duplicates, missed outcomes and
+required human intervention. Show the number attempted and unresolved.
+There is no continuation timeout. A delayed response contributes its actual
+latency. Elapsed time alone cannot establish a missed outcome. The pilot
+cannot establish equivalent reliability.
 
 Keep stress tests separate from ordinary trials. Cover unsuccessful exit,
 a missing artifact, closing and reopening the Agent host, a Walkaway restart,
