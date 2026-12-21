@@ -9,6 +9,10 @@ In the control, the agent chooses freely among its Agent host's native capabilit
 without Walkaway. In the other condition, the agent delegates the wait to Walkaway.
 Allow efficient native waits. Prescribing a polling loop would bias the comparison.
 
+Use one synthetic computational job. It produces a result the agent cannot
+predict in advance. The requested follow-up must demonstrate that the agent
+read the result and must be independently verifiable.
+
 ## What counts as evidence
 
 The two primary metrics are total model tokens and continuation latency.
@@ -47,11 +51,26 @@ from workload start until the outcome becomes observable. Measure the delay
 from that point to the agent's follow-up separately. A slow handoff or late
 response must not make the underlying workload appear longer.
 
+Split continuation latency into detection latency, from observable completion
+until the agent resumes in response to the outcome, and execution latency,
+from that response through completion of the requested follow-up. A timer
+firing before the result is ready does not count as detection.
+
 ## Stages
 
 Start with a pilot to verify measurement and estimate token use. Explore
 how savings change with duration, then repeat selected comparisons under
 a fixed protocol. Set a budget before real-model trials.
+
+Before the pilot, test whether a background command exiting interrupts
+`clock.sleep` during an active turn or starts a new turn after the agent
+finishes its response. Record native tool choices during each trial.
+
+The core pilot pairs native Codex and Walkaway at 2, 15 and 60 minutes,
+once per condition, for six fresh Conversations. Use the cheapest suitable
+Codex model at low reasoning effort, using existing subscription access
+where possible. These trials establish feasibility and usage estimates.
+They cannot establish equivalent reliability.
 
 Keep stress tests separate from ordinary trials. Cover unsuccessful exit,
 a missing artifact, closing and reopening the Agent host, a Walkaway restart,
