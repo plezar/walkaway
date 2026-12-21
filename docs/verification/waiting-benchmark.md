@@ -31,3 +31,25 @@ alongside token usage when interpreting savings.
 Publish controlled workloads, a runnable procedure, machine-readable results
 and uncertainty estimates for both savings and reliability. Report outcomes
 even when Walkaway costs more or the comparison is inconclusive.
+
+## Scope and timing
+
+Run Codex and Claude Code separately. Keep the model and settings fixed
+within each comparison. Record the exact model used and track token usage
+and estimated spend throughout each stage.
+
+The workload controls the wait. Target 30 seconds, 2 minutes, 5 minutes,
+15 minutes, 1 hour and 4 hours across the study. Record actual elapsed time
+from workload start until the outcome becomes observable. Measure the delay
+from that point to the agent's follow-up separately. A slow handoff or late
+response must not make the underlying workload appear longer.
+
+## Stages
+
+Start with a pilot to verify measurement and estimate token use. Explore
+how savings change with duration, then repeat selected comparisons under
+a fixed protocol. Set a budget before real-model trials.
+
+Keep stress tests separate from ordinary trials. Cover unsuccessful exit,
+a missing artifact, closing and reopening the Agent host, a Walkaway restart,
+simultaneous completions and arrival while the agent is busy.
