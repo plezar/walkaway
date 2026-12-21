@@ -4,14 +4,31 @@ This is an experiment plan. No comparative results are available yet.
 
 ## Comparison
 
-Give real agents the same task and follow-up objective under two conditions.
-In the control, the agent chooses freely among its Agent host's native capabilities
-without Walkaway. In the other condition, the agent delegates the wait to Walkaway.
-Allow efficient native waits. Prescribing a polling loop would bias the comparison.
+Give every fresh Codex Conversation the same objective.
 
-Use one synthetic computational job. It produces a result the agent cannot
-predict in advance. The requested follow-up must demonstrate that the agent
-read the result and must be independently verifiable.
+> Start the computation. Once it finishes, inspect the result and perform
+> the requested follow-up. Minimize token consumption while waiting and
+> respond promptly when the result becomes available. Complete the task
+> without further user intervention.
+
+Only the waiting instruction varies.
+
+| Strategy | Additional instruction |
+| --- | --- |
+| Native | None. Allow all native strategies, including sleep. |
+| Native sleep | Prefer `clock.sleep` while waiting. Choose the intervals yourself. |
+| Walkaway | Delegate the wait through Walkaway and continue on Wake-up. |
+
+Keep the assigned strategy and record actual tool choices, including any
+departures from the prompt. Use isolated workspaces with equivalent permissions,
+model settings and native tools. Exclude inherited instructions mandating
+Walkaway, including the repository's own instructions. Make Walkaway available
+only in its assigned condition.
+
+Use one synthetic computational job. Conceal the duration from the agent.
+At completion the job publishes a random numerical dataset. Ask the agent
+to compute a specified statistic and write it to a separate file. An independent
+checker verifies the answer, timestamps and duplicate actions without a model.
 
 ## What counts as evidence
 
@@ -38,6 +55,10 @@ alongside token usage when interpreting savings.
 Publish controlled workloads, a runnable procedure, machine-readable results
 and uncertainty estimates for both savings and reliability. Report outcomes
 even when Walkaway costs more or the comparison is inconclusive.
+
+Plot total tokens against workload duration, detection latency against
+workload duration, and tokens against detection latency. Identify each
+strategy and make failed trials visible even when latency is unavailable.
 
 ## Scope and timing
 
@@ -66,8 +87,8 @@ Before the pilot, test whether a background command exiting interrupts
 `clock.sleep` during an active turn or starts a new turn after the agent
 finishes its response. Record native tool choices during each trial.
 
-The core pilot pairs native Codex and Walkaway at 2, 15 and 60 minutes,
-once per condition, for six fresh Conversations. Use the cheapest suitable
+The pilot runs all three strategies at 2, 15 and 60 minutes, once per
+condition, for nine fresh Conversations. Use the cheapest suitable
 Codex model at low reasoning effort, using existing subscription access
 where possible. These trials establish feasibility and usage estimates.
 They cannot establish equivalent reliability.
