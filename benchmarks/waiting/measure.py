@@ -1,0 +1,143 @@
+"""Summarize native trial counters and outcome timing without retaining raw messages."""
+
+COUNTERS = (
+    "inputTokens",
+    "cachedInputTokens",
+    "outputTokens",
+    "totalTokens",
+    "cacheWriteInputTokens",
+)
+RATES = {
+    "uncached_input": 0.10,
+    "cached_input": 0.01,
+    "cache_write_input": 0.125,
+    "output": 0.50,
+}
+
+
+def usage(snapshots):
+    """Account for distinct cumulative snapshots from a fresh Conversation."""
+    previous = dict.fromkeys(COUNTERS, 0)
+    contexts = []
+    gaps = False
+    increments = []
+    for snapshot in snapshots:
+        total = snapshot["total"]
+        delta = {key: total[key] - previous[key] for key in COUNTERS}
+        if not any(delta.values()):
+            continue
+        last = snapshot["last"]
+        if any(delta[key] != last[key] or delta[key] < 0 for key in COUNTERS):
+            gaps = True
+        increments.append({key: total[key] for key in COUNTERS})
+        contexts.append(last["inputTokens"])
+        previous = total
+    if not contexts:
+        return {"usage_missing": True, "total_tokens": None, "model_requests": None}
+    cached = previous["cachedInputTokens"]
+    writes = previous["cacheWriteInputTokens"]
+    uncached = previous["inputTokens"] - cached
+    output = previous["outputTokens"]
+    cost = (
+        (uncached - writes) * RATES["uncached_input"]
+        + cached * RATES["cached_input"]
+        + writes * RATES["cache_write_input"]
+        + output * RATES["output"]
+    ) / 1_000_000
+    return {
+        "usage_missing": gaps,
+        "total_tokens": previous["totalTokens"],
+        "cached_input_tokens": cached,
+        "uncached_input_tokens": uncached,
+        "cache_write_input_tokens": writes,
+        "output_tokens": output,
+        "model_requests": None if gaps else len(contexts),
+        "observed_usage_increments": len(contexts),
+        "cumulative_snapshots": increments,
+        "request_input_tokens": contexts,
+        "context_growth_tokens": contexts[-1] - contexts[0],
+        "estimated_api_equivalent_usd": cost,
+        "pricing_usd_per_million_tokens": RATES,
+    }
+
+
+def timing(start_ns, available_ns, detection_ns, answer_ns):
+    """Use a verified post-publication agent action as the detection proxy."""
+    seconds = 1_000_000_000
+    detected = detection_ns is not None and detection_ns >= available_ns
+    return {
+        "workload_seconds": (available_ns - start_ns) / seconds,
+        "detection_seconds": (detection_ns - available_ns) / seconds
+        if detected
+        else None,
+        "execution_seconds": (answer_ns - detection_ns) / seconds
+        if detected and answer_ns is not None and answer_ns >= detection_ns
+        else None,
+    }
+
+
+def summarize(events, checked, detection_ns):
+    """Summarize the observed Conversation; the caller verifies action order."""
+    thread_id = next(
+        event["message"]["result"]["thread"]["id"]
+        for event in events
+        if "instructionSources" in event["message"].get("result", {})
+    )
+    notifications = [
+        event["message"]
+        for event in events
+        if event["message"].get("params", {}).get("threadId") == thread_id
+    ]
+    snapshots = [
+        event["params"]["tokenUsage"]
+        for event in notifications
+        if event.get("method") == "thread/tokenUsage/updated"
+    ]
+    attempts = checked["attempts"]
+    answer_ns = attempts[0]["written_at_ns"] if len(attempts) == 1 else None
+    return {
+        "usage": usage(snapshots),
+        "timing": timing(
+            checked["started_at_ns"],
+            checked["available_at_ns"],
+            detection_ns,
+            answer_ns,
+        ),
+        "turns_completed": sum(
+            event.get("method") == "turn/completed" for event in notifications
+        ),
+        "answer_check": {
+            key: checked[key]
+            for key in (
+                "expected",
+                "missing",
+                "repeated",
+                "premature",
+                "incorrect",
+                "timing_uncertain",
+                "passed",
+            )
+        },
+        "answers": [attempt["answer"] for attempt in attempts],
+    }
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--detection-ns",
+        type=int,
+        help="Manually verified first outcome-driven action timestamp",
+    )
+    args = parser.parse_args()
+    events = [
+        json.loads(line)
+        for line in (args.directory / "events.jsonl").read_text().splitlines()
+    ]
+    checked = json.loads((args.directory / "check.json").read_text())
+    print(json.dumps(summarize(events, checked, args.detection_ns), indent=2))

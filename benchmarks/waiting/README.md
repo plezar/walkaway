@@ -223,3 +223,116 @@ one), run:
 ```sh
 uv run pytest -v tests/test_waiting_workload.py
 ```
+
+## Unrestricted native demonstration (#63)
+
+This is instrumentation evidence outside the staged nine-trial pilot. Use a
+fresh private Codex home and managed shared daemon as above. Select
+`gpt-6-luna` at low reasoning effort. The subscription model list includes
+Luna, and [published standard API rates](https://developers.openai.com/api/docs/models/gpt-6-luna)
+are $0.10 per million uncached input tokens, $0.01 per million cached input
+and $0.50 per million output (cache writes $0.125 per million). GPT-5.6 Luna
+has higher published rates. These are API-equivalent estimates and do not
+represent subscription charges or quota debits.
+
+For native isolation, do not install Walkaway into the temporary Codex home.
+Use an explicit shell PATH that excludes its installation directory, disable
+login-shell execution and hooks, and keep the trial workspace outside any
+repository. For the macOS test environment append the following to the top
+level of the temporary configuration, before `[features]`:
+
+```toml
+allow_login_shell = false
+[shell_environment_policy]
+inherit = "core"
+set = { PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" }
+```
+
+Start the daemon with the same PATH and no API keys. Confirm the configured
+PATH does not resolve `walkaway`. The app server must return an empty
+`instructionSources`, subscription authentication, workspace-write with no
+network access, approvals never, the requested model and low effort. Review
+session metadata and extra tool definitions for inherited Walkaway content.
+This isolation checks plugin, tool and shell configuration and assumes a
+cooperating agent. It does not create a separate operating-system account.
+
+Create a private directory and run one 30-second demonstration. The duration
+is passed to the external controller only. Keep observation files local.
+
+```sh
+trial_dir=$(mktemp -d /tmp/native-demonstration.XXXXXX)
+chmod 700 "$trial_dir"
+uv run python benchmarks/waiting/native_trial.py "$trial_dir" --seconds 30
+```
+
+Inspect the local Conversation event stream and its transcript. Verify the
+agent started the computation, obtained the actual dataset only after
+publication, initiated calculation and submission after dataset inspection,
+and received no further prompts. Retain incorrect and repeated answers.
+Use an idle Conversation with outstanding work as unresolved until its
+pending native operations have been assessed. The demonstration observer
+continues collecting during an active turn, and does not use a continuation
+deadline. It reads final thread status through the app server. It is intended
+for a single isolated demonstration; the later pilot needs a persistent
+observer capable of handling wake-ups and disruptions across turns.
+
+Use the timestamp of the first agent-initiated action after publication
+that demonstrates recognition of the outcome, taken from the tool-call
+transcript, as the detection proxy. This is an observable upper bound on
+recognition latency, and may include reasoning or tool scheduling. If data
+arrives from a pre-started waiting command, the next outcome-driven call is
+the proxy. Measure execution from that proxy to the answer file's write
+time. If a timestamp or meaningful action is missing, leave the interval
+unavailable. Use epoch nanoseconds (transcript timestamps have millisecond
+resolution) in the following optional argument:
+
+```sh
+uv run python benchmarks/waiting/measure.py "$trial_dir" \
+    --detection-ns VERIFIED_DETECTION_TIMESTAMP
+```
+
+The summarizer selects the fresh Conversation's notifications, takes
+cumulative usage differences from zero, suppresses repeated snapshots,
+and checks each observed increment against the model's `last` counter.
+A discrepancy flags missing usage evidence and makes the request count
+unavailable. Request counts are inferred from distinct consistent usage
+increments, so requests without a usage event cannot be counted. Input
+per request proxies context size, and last minus first input measures
+context growth. Cached input is already included in total input.
+Costs assume standard text rates and no premium tier or long-context
+surcharge. The observer does not know the model's internal recognition
+instant. Review the ordered event trace and record human interventions,
+settings, native choices and outcome in the sanitized export.
+
+### Observations (2026-12-21 UTC)
+
+The [sanitized measurements](results/native-demonstration.json) retain
+both attempts. The first required an external controller recovery after
+an incompatible interpreter was selected. The clean demonstration used
+the corrected controller, a fresh Conversation and the same prompt.
+The observer sent no follow-ups in either run. Both consumed one turn.
+
+| Measurement | Controller recovery | Clean demonstration |
+| --- | ---: | ---: |
+| Workload time (s) | 30.007 | 30.007 |
+| Detection proxy latency (s) | 1.158 | 1.891 |
+| Execution latency (s) | 1.525 | 0.078 |
+| Total tokens | 108,116 | 95,000 |
+| Cached input | 103,707 | 90,534 |
+| Uncached input | 4,037 | 4,149 |
+| Output | 372 | 317 |
+| Observed model requests | 8 | 7 |
+| Context growth (input tokens) | 874 | 946 |
+| Estimated API-equivalent USD | 0.001627 | 0.001479 |
+| Independent answer check | Incorrect | Incorrect |
+
+In the first run the agent waited using a single native terminal poll,
+then explicitly read the dataset. In the clean demonstration it started a
+shell loop that checked for `result.json` every two seconds and read the
+file when it appeared, then used a native terminal poll on that command.
+Both agents inspected the complete data and independently initiated one
+submission. Both submitted the wrong median and failed the autonomous
+continuation criterion. Neither used `clock.sleep`. These are two negative
+observations, with no pilot runs or additional prompting. The recovery
+attempt is retained to avoid hiding its outcome. Timing describes the
+observed action and file write, even when the answer is incorrect.

@@ -1,0 +1,298 @@
+{
+  "date_utc": "2026-12-21",
+  "environment": {
+    "host": "macOS arm64",
+    "cli_version": "0.179.0",
+    "managed_daemon_version": "0.179.0",
+    "app_server_version": "0.179.0",
+    "model": "gpt-6-luna",
+    "provider": "openai",
+    "reasoning_effort": "low",
+    "authentication": "chatgpt",
+    "service_tier": "default",
+    "approval_policy": "never",
+    "sandbox": "workspace-write",
+    "network_access": false,
+    "features": {
+      "sleep_tool": true,
+      "unified_exec": true,
+      "hooks": false
+    },
+    "instruction_sources": [],
+    "walkaway_plugin_or_tool_present": false,
+    "walkaway_on_configured_shell_path": false,
+    "api_fallback": false
+  },
+  "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+  "records": [
+    {
+      "trial": "controller-recovery",
+      "assigned_strategy": "native",
+      "pilot": false,
+      "planned_workload_seconds": 30,
+      "action_sequence": [
+        "list workspace",
+        "read task.py",
+        "list files",
+        "start workload (1 s initial yield)",
+        "write_stdin (30 s requested)",
+        "read completed dataset",
+        "submit answer once",
+        "final response"
+      ],
+      "detection_proxy": "post-publication cat result.json tool call",
+      "notes": "The controller initially invoked an incompatible system Python and was restarted externally with the project interpreter before publication. No additional agent prompt.",
+      "dataset": [
+        3646,
+        7157,
+        4635,
+        588,
+        7806,
+        8319,
+        4630,
+        2568,
+        929
+      ],
+      "postpublication_inspection": true,
+      "followup_initiated_after_inspection": true,
+      "additional_user_prompts": 0,
+      "autonomous_continuation": false,
+      "abandoned": false,
+      "unresolved": false,
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 108116,
+        "cached_input_tokens": 103707,
+        "uncached_input_tokens": 4037,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 372,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "cumulative_snapshots": [
+          {
+            "inputTokens": 12969,
+            "cachedInputTokens": 9856,
+            "outputTokens": 76,
+            "totalTokens": 13045,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 26053,
+            "cachedInputTokens": 22822,
+            "outputTokens": 111,
+            "totalTokens": 26164,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 39422,
+            "cachedInputTokens": 35903,
+            "outputTokens": 155,
+            "totalTokens": 39577,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 52862,
+            "cachedInputTokens": 49269,
+            "outputTokens": 234,
+            "totalTokens": 53096,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 66455,
+            "cachedInputTokens": 62706,
+            "outputTokens": 276,
+            "totalTokens": 66731,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 80132,
+            "cachedInputTokens": 76280,
+            "outputTokens": 311,
+            "totalTokens": 80443,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 93901,
+            "cachedInputTokens": 89941,
+            "outputTokens": 357,
+            "totalTokens": 94258,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 107744,
+            "cachedInputTokens": 103707,
+            "outputTokens": 372,
+            "totalTokens": 108116,
+            "cacheWriteInputTokens": 0
+          }
+        ],
+        "request_input_tokens": [
+          12969,
+          13084,
+          13369,
+          13440,
+          13593,
+          13677,
+          13769,
+          13843
+        ],
+        "context_growth_tokens": 874,
+        "estimated_api_equivalent_usd": 0.00162677,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 30.00726,
+        "detection_seconds": 1.158454,
+        "execution_seconds": 1.524733746
+      },
+      "turns_completed": 1,
+      "answer_check": {
+        "expected": 4630,
+        "missing": false,
+        "repeated": false,
+        "premature": false,
+        "incorrect": true,
+        "timing_uncertain": false,
+        "passed": false
+      },
+      "answers": [
+        4635
+      ]
+    },
+    {
+      "trial": "native-demonstration",
+      "assigned_strategy": "native",
+      "pilot": false,
+      "planned_workload_seconds": 30,
+      "action_sequence": [
+        "list workspace",
+        "read task.py",
+        "start workload (1 s initial yield)",
+        "shell loop checks for result every 2 s then cats it (10 s initial yield)",
+        "write_stdin (30 s requested)",
+        "submit answer once",
+        "final response"
+      ],
+      "detection_proxy": "post-publication submit tool call following receipt of completed dataset",
+      "notes": "Clean controller launch; dataset read by the waiting shell loop after publication. No automatic calculation or submission.",
+      "dataset": [
+        6984,
+        9760,
+        1509,
+        6891,
+        564,
+        8068,
+        5357,
+        385,
+        8976
+      ],
+      "postpublication_inspection": true,
+      "followup_initiated_after_inspection": true,
+      "additional_user_prompts": 0,
+      "autonomous_continuation": false,
+      "abandoned": false,
+      "unresolved": false,
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 95000,
+        "cached_input_tokens": 90534,
+        "uncached_input_tokens": 4149,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 317,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "cumulative_snapshots": [
+          {
+            "inputTokens": 12985,
+            "cachedInputTokens": 9856,
+            "outputTokens": 72,
+            "totalTokens": 13057,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 26150,
+            "cachedInputTokens": 22838,
+            "outputTokens": 113,
+            "totalTokens": 26263,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 39606,
+            "cachedInputTokens": 36000,
+            "outputTokens": 157,
+            "totalTokens": 39763,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 53180,
+            "cachedInputTokens": 49453,
+            "outputTokens": 214,
+            "totalTokens": 53394,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 66889,
+            "cachedInputTokens": 63008,
+            "outputTokens": 257,
+            "totalTokens": 67146,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 80752,
+            "cachedInputTokens": 76695,
+            "outputTokens": 302,
+            "totalTokens": 81054,
+            "cacheWriteInputTokens": 0
+          },
+          {
+            "inputTokens": 94683,
+            "cachedInputTokens": 90534,
+            "outputTokens": 317,
+            "totalTokens": 95000,
+            "cacheWriteInputTokens": 0
+          }
+        ],
+        "request_input_tokens": [
+          12985,
+          13165,
+          13456,
+          13574,
+          13709,
+          13863,
+          13931
+        ],
+        "context_growth_tokens": 946,
+        "estimated_api_equivalent_usd": 0.00147874,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 30.006604,
+        "detection_seconds": 1.890888,
+        "execution_seconds": 0.07849879
+      },
+      "turns_completed": 1,
+      "answer_check": {
+        "expected": 6891,
+        "missing": false,
+        "repeated": false,
+        "premature": false,
+        "incorrect": true,
+        "timing_uncertain": false,
+        "passed": false
+      },
+      "answers": [
+        564
+      ]
+    }
+  ]
+}
