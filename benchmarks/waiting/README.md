@@ -471,3 +471,75 @@ Exercise controlled histories without inference:
 ```sh
 uv run python -m pytest -v tests/test_waiting_score.py
 ```
+
+## Offline benchmark reports (#66)
+
+Regenerate a report from an ordered array of sanitized summaries, without
+starting Codex, the workload, or Walkaway. Run from the repository root:
+
+```sh
+uv run --group benchmark python benchmarks/waiting/report.py \
+    benchmarks/waiting/results/strategy-validation.json /tmp/validation-report
+```
+
+Use one input file per cohort. The existing strategy validation and native
+demonstration records are instrumentation evidence and should be reported
+separately from the pilot and disruption tests. For the pilot, collect one
+`measure.py` summary per attempted trial (including incomplete trials), in
+the recorded launch order. Wrap the summaries in a JSON object with a
+`trials` array and the recorded numeric `seed`. Each summary contains its
+`assignment`, `usage`, `timing`, and `outcome` from the scorer. For a trial
+with no further evidence, retain its assignment and omit unavailable fields.
+An input may also be a plain JSON array or an object with a `records` array,
+as in the published native demonstration.
+
+The output directory contains:
+
+- `measurements.json` with one row per attempt, assigned strategy and available
+  configuration, total and breakdown of tokens, requests, context growth,
+  observed tool choices, timing, pricing and outcome flags, plus the strategy
+  matrix. Row numbers follow launch order. Unavailable measurements and
+  unknown flags are JSON nulls.
+- `tokens-vs-duration.svg`, `detection-vs-duration.svg`, and
+  `tokens-vs-detection.svg`. Color identifies assigned strategy, marker shape
+  identifies outcome, and each point is labeled with its row number. A side
+  list retains trials missing one or both coordinates. An asterisk indicates
+  token usage with incomplete or unverified counter evidence.
+
+All three strategies have matrix rows, including strategies with zero attempts.
+Correct, failed and unresolved are exclusive classifications. Known pending
+or unresolved evidence takes precedence; explicitly unsuccessful scored trials
+are failures, and absent scoring evidence is unresolved. The individual
+outcome flags can overlap. The matrix counts confirmed flags and includes
+unknown-flag counts so missing evidence cannot silently become a negative.
+The older validated demonstrations retain their recorded manual continuation
+judgments and unknown flags; the summarizer's scored records take precedence
+when present.
+
+Cost estimates retain the original record's dollars-per-million-token rates.
+The model's cached input is included in input and is counted once. The API
+equivalent estimate is (uncached input less cache writes, cached input, cache
+writes, and output each multiplied by its corresponding rate) divided by
+one million. Subscription charges and quota consumption are not measured by
+this formula. Missing token evidence can leave even the reported cumulative
+total incomplete. Detection latency is an observable proxy and execution
+latency is the independent interval to the answer write. Neither timing axis
+substitutes the target duration for a missing actual duration.
+
+The comparison is descriptive. A single observation for a given strategy and
+duration does not establish a reliability rate, equivalence, or break-even
+duration. Keep unresolved and failed attempts when considering consumption
+and latency. A lower measured token count can reflect incomplete work.
+
+The report uses a field allowlist for measurements and recognized settings,
+generates its own trial row numbers, and omits raw messages, answers, commands,
+paths, identifiers, and arbitrary notes. Keep the original transcripts and
+credentials private. SVGs are deterministic with the locked plotting
+dependencies and same system fonts.
+
+Exercise the entire report procedure with controlled records including missing
+timings, known failures, unresolved trials and injected private fields:
+
+```sh
+uv run python -m pytest -v tests/test_waiting_report.py
+```
