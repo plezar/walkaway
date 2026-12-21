@@ -111,6 +111,8 @@ pilot and its probes. Do not fall back to paid API calls.
 Before the pilot, test whether a background command exiting interrupts
 `clock.sleep` during an active turn or starts a new turn after the agent
 finishes its response. Record native tool choices during each trial.
+The [native waiting probes](../../benchmarks/waiting/README.md) document
+the reproduction procedure and results separately from the pilot.
 
 The pilot runs all three strategies at 2, 15 and 60 minutes, once per
 condition, for nine fresh Conversations. Use the cheapest suitable
