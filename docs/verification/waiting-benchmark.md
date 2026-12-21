@@ -53,3 +53,23 @@ a fixed protocol. Set a budget before real-model trials.
 Keep stress tests separate from ordinary trials. Cover unsuccessful exit,
 a missing artifact, closing and reopening the Agent host, a Walkaway restart,
 simultaneous completions and arrival while the agent is busy.
+
+## Claude Code baseline evidence
+
+A prior local Haiku probe ran a background session (`claude --bg`) and
+explicitly requested a background Bash command (`sleep 240`). The initial
+turn ended. The session stayed marked working with one shell task. On
+command exit Claude Code queued and consumed a `<task-notification>` and
+started a second turn without user input. The probe established the mechanism
+in that configuration. It did not measure token usage or how often Claude
+chooses this strategy unaided.
+
+[Background Bash](https://code.claude.com/docs/en/tools-reference#background-commands)
+also allows a script to wait silently for an external condition and exit
+when ready. [Monitor](https://code.claude.com/docs/en/tools-reference#monitor-tool)
+can filter events in a script before emitting lines, but has a deadline.
+[Scheduled prompts](https://code.claude.com/docs/en/scheduled-tasks) can
+instead involve the model at each check. Record the actual strategy, launch
+mode and version. A working session indicator alone cannot establish model
+usage. Do not infer a background session's timeout from a single-prompt
+non-interactive run.
