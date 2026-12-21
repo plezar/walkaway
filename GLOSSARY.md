@@ -22,3 +22,6 @@ _Avoid_: session, thread (when the Conversation is meant rather than a host's pr
 
 **Wake-up**:
 The handoff to the agent in the originating **Conversation**, wherever it now continues within its **Agent host**, when a **Rendezvous policy** is satisfied. The resumed agent's actions are governed by its host and the user's instructions.
+
+**Autonomous continuation**:
+The agent recognizes the actual outcome of the work and correctly performs the requested follow-up in the original **Conversation** without human intervention. A **Wake-up** alone does not establish autonomous continuation.
