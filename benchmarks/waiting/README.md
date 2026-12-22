@@ -587,4 +587,12 @@ uv run python -m pytest -v tests/test_waiting_report.py
 
 The [pilot and budget review](results/pilot-two-minute.md) documents the
 three sequential trials at seed 27, the manual reconciliation, and the
-remaining six-trial projection. The longer trials await budget approval.
+initial six-trial projection.
+
+## Completed nine-trial pilot (#68)
+
+The [final comparison](results/pilot-nine-trial.md) reports the five-second
+Walkaway repeat and the 15- and 60-minute stages, with the historical
+30-second trial preserved separately. Its linked sanitized data, outcome
+matrix and three figures can be regenerated offline using the reporting
+procedure above.

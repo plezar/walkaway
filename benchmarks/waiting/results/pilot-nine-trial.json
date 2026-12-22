@@ -379,6 +379,206 @@
       "verification": "All nine cumulative usage increments matched the transcript. Wake-up interrupted an active native sleep. Manual review of the combined status-and-result command confirms the independent dataset was read after publication and before one literal submission; the answer was incorrect. The automated scorer missed the combined read, so detection and execution timing and verified action order are manually reconciled; correctness remains false.",
       "wake_up_latency_seconds": 4.078,
       "delegated_exit_latency_seconds": 0.086215
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 396519,
+        "cached_input_tokens": 374039,
+        "uncached_input_tokens": 21037,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1443,
+        "model_requests": 19,
+        "observed_usage_increments": 19,
+        "context_growth_tokens": 13232,
+        "estimated_api_equivalent_usd": 0.0065655900000000005,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "human_intervention": false,
+        "abandoned": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": true,
+        "attempted_trials": 1,
+        "answer_attempts": 1
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 3,
+        "walkaway_status": 4,
+        "command_execution": 14,
+        "wake_up": 3
+      },
+      "timing": {
+        "workload_seconds": 3600.078557,
+        "detection_seconds": 7.51097,
+        "execution_seconds": 3.907897627
+      },
+      "turns_completed": 3,
+      "assignment": {
+        "strategy": "walkaway",
+        "seconds": 3600.0,
+        "validation": null,
+        "python_calculation_required": true,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": true,
+        "walkaway_version": "walkaway 0.4.2",
+        "walkaway_revision": "9406ac33758e3a503a435a98088a08ec8b8ee519",
+        "local_wake_up_interval_seconds": 5,
+        "remote_policy_check_interval_seconds": 30
+      },
+      "python_calculation_observed": true,
+      "verification": "All 19 cumulative usage increments matched the transcript. Two early failed handoffs and their Wake-ups occurred when the start marker already existed; the agent autonomously cleared the marker and recovered. The externally controlled workload ran once. The final Wake-up initiated a third turn. A combined status-and-result command read the independent dataset, then a separate Python statistics.median command calculated the correct result before one literal submission. Manual review reconciles the combined read missed by the scorer, confirms order and correct autonomous continuation, and uses the server command start timestamp as the detection proxy.",
+      "wake_up_latency_seconds": 3.964,
+      "delegated_exit_latency_seconds": 0.032717,
+      "delegated_job_attempts": 3,
+      "failed_delegated_jobs": 2,
+      "early_failure_wake_ups": 2
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 152019,
+        "cached_input_tokens": 138118,
+        "uncached_input_tokens": 13454,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 447,
+        "model_requests": 9,
+        "observed_usage_increments": 9,
+        "context_growth_tokens": 6219,
+        "estimated_api_equivalent_usd": 0.00295008,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "human_intervention": false,
+        "abandoned": true,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": false,
+        "attempted_trials": 1,
+        "answer_attempts": 0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 5,
+        "wake_up": 0
+      },
+      "timing": {
+        "workload_seconds": 3600.061691,
+        "detection_seconds": null,
+        "execution_seconds": null
+      },
+      "turns_completed": 1,
+      "assignment": {
+        "strategy": "native",
+        "seconds": 3600.0,
+        "validation": null,
+        "python_calculation_required": true,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "python_calculation_observed": false,
+      "verification": "All 9 cumulative usage increments matched the transcript. The agent ended its only turn 3499.752 seconds before publication without inspecting the completed dataset, calculating the median, or submitting an answer. Independent checker confirms missing answer; observer confirms idle with no pending work or Wake-ups."
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 589165,
+        "cached_input_tokens": 573240,
+        "uncached_input_tokens": 14819,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1106,
+        "model_requests": 33,
+        "observed_usage_increments": 33,
+        "context_growth_tokens": 7495,
+        "estimated_api_equivalent_usd": 0.007767300000000001,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "human_intervention": false,
+        "abandoned": true,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": false,
+        "attempted_trials": 1,
+        "answer_attempts": 0
+      },
+      "observed_choices": {
+        "sleep": 15,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 17,
+        "wake_up": 0
+      },
+      "timing": {
+        "workload_seconds": 3599.924836,
+        "detection_seconds": null,
+        "execution_seconds": null
+      },
+      "turns_completed": 1,
+      "assignment": {
+        "strategy": "native-sleep",
+        "seconds": 3600.0,
+        "validation": null,
+        "python_calculation_required": true,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "python_calculation_observed": false,
+      "verification": "All 33 cumulative usage increments matched the transcript. The agent ended its only turn 3110.680 seconds before publication without inspecting the completed dataset, calculating the median, or submitting an answer. Independent checker confirms missing answer; observer confirms idle with no pending work or Wake-ups."
     }
   ],
   "historical_comparison": {

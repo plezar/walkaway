@@ -188,3 +188,148 @@ token estimate for agents that reach the follow-up.
 On 2026-12-22 at 14:51 UTC, the user approved the 60-minute stage on
 subscription-only access after reviewing the updated full-duration
 projection of 6,577,985 tokens and the Python-calculation amendment.
+
+## One-hour stage results
+
+The three one-hour trials ran sequentially on 2026-12-22 UTC in seeded
+order: Walkaway, native, native sleep. Each used the amended Python
+calculation instruction. The observations were:
+
+| Metric | Native | Native sleep | Walkaway (5 s) |
+| --- | ---: | ---: | ---: |
+| Actual workload (s) | 3600.062 | 3599.925 | 3600.079 |
+| Detection proxy (s) | — | — | 7.511 |
+| Execution latency (s) | — | — | 3.908 |
+| Total tokens | 152,019 | 589,165 | 396,519 |
+| Cached input | 138,118 | 573,240 | 374,039 |
+| Uncached input | 13,454 | 14,819 | 21,037 |
+| Output | 447 | 1,106 | 1,443 |
+| Observed model requests | 9 | 33 | 19 |
+| Estimated API-equivalent USD | 0.002950 | 0.007767 | 0.006566 |
+| Completed turns | 1 | 1 | 3 |
+| Python calculation performed | No | No | Yes |
+| Outcome | Missing answer | Missing answer | Correct |
+
+The native agent ended its initial turn about 100 seconds after the
+workload started. The native-sleep agent used 15 standalone sleeps with
+intermediate result checks and ended its initial turn after about
+489 seconds. The agents never inspected the completed dataset, calculated
+a median, or submitted an answer. Both observers confirmed idle
+Conversations with no outstanding work or Wake-ups.
+
+The Walkaway trial used revision
+`9406ac33758e3a503a435a98088a08ec8b8ee519` with five-second local
+Wake-up and 30-second remote-policy polling. The agent initially started
+the native workload command and then tried to delegate it again.
+The second launch encountered the existing start marker and failed.
+The agent retried and encountered the same marker conflict. Both
+failed delegated jobs produced genuine Wake-ups. The agent autonomously
+cleared the marker and successfully delegated a third job. The
+independent controller started once at the original launch and published
+one dataset after the assigned duration. All handoff errors, early
+Wake-ups and recovery requests are included in the trial's token total.
+
+The successful delegated job exited 0.033 seconds after publication.
+The final Wake-up initiated the third turn at 3.924 seconds, and the
+agent inspected the completed dataset at 7.511 seconds using a
+combined status, output and result-read command. It then used a separate
+Python command invoking `statistics.median` and submitted one correct
+answer. The independent checker passed. Manual review of the combined
+read verifies the action sequence and timing, resolving the automated
+scorer's unresolved result. All 61 stage usage increments matched the
+transcripts, and the observers received no human follow-up prompts.
+
+The stage consumed **1,137,703 total tokens** (1,085,397 cached input,
+49,310 uncached input, 2,996 output). The five-hour subscription reading
+was 19% immediately before at 14:51:19 UTC and 20% immediately after
+at 17:52:09 UTC. The weekly reading was 22% at both times. Both
+windows retained their reset timestamps. The observed changes were
+one percentage point and zero displayed percentage points, respectively.
+The whole-percentage readings include any concurrent subscription use.
+The native early exits substantially reduced consumption relative to
+the approved full-duration projection.
+
+## Complete nine-trial comparison
+
+The nine assigned trials consumed **2,679,939 total tokens**, including
+2,535,778 cached input, 137,032 uncached input and 7,129 output, in 149
+observed model requests. Estimated API-equivalent cost was $0.042625 at
+the recorded text-token rates. Actual access was subscription-only.
+The historical 30-second Walkaway trial and the 15-minute preflight
+failure are recorded separately in the sanitized source; the latter
+started no Conversation, workload, or inference request.
+
+| Outcome | Native | Native sleep | Walkaway |
+| --- | ---: | ---: | ---: |
+| Assigned attempts | 3 | 3 | 3 |
+| Correct autonomous continuation | 1 | 1 | 2 |
+| Incorrect results | 0 | 0 | 1 |
+| Missed outcomes | 2 | 2 | 0 |
+| Abandoned/incomplete objectives | 2 | 2 | 1 |
+| Premature submissions | 0 | 0 | 0 |
+| Duplicate submissions | 0 | 0 | 0 |
+| Human interventions | 0 | 0 | 0 |
+| Unresolved evidence after review | 0 | 0 | 0 |
+| Total tokens | 649,955 | 1,281,159 | 748,825 |
+
+The scorer's abandoned flag includes terminal incomplete objectives
+with an incorrect answer, so outcome counts can overlap. Walkaway's
+15-minute trial detected the outcome and submitted an answer but failed
+the correctness criterion. Its one-hour trial had successful final
+continuation alongside two recovered handoff failures.
+
+All three strategies achieved correct continuation in their two-minute
+trials. Unrestricted native responded fastest and had the lowest
+estimated API-equivalent cost at that duration. Walkaway's total
+tokens were almost identical to native at two minutes, with slower
+detection and more uncached input. At 15 minutes Walkaway used 47%
+fewer tokens than native and 64% fewer than native sleep and was the
+only strategy to detect the actual result. Its arithmetic error
+prevented end-to-end success. At one hour Walkaway used more tokens
+than native, which abandoned the objective after about 100 seconds,
+and 33% fewer than native sleep, which also abandoned the objective.
+Both Walkaway's extra recovery requests and the revised Python
+calculation are included in that comparison.
+
+All three final Walkaway completion Wake-ups arrived within about
+four seconds of publication, followed by outcome-driven actions
+within 6.2–7.6 seconds. The one-hour trial demonstrates recovery
+from failed handoffs as part of the observed agent behavior, with
+additional token overhead. The native strategies did not complete
+either longer task in this sample, so their lower token consumption
+in some conditions cannot be interpreted as successful waiting
+savings or as evidence of faster detection.
+
+The pilot is descriptive: one randomized observation per condition
+cannot estimate comparative reliability, expected token savings,
+or a break-even duration. The five-second cadence change was evaluated
+in one repeat under fresh agent choices. The 60-minute Python
+instruction changes the task-follow-up protocol, so correctness
+and follow-up cost across durations require that qualification.
+Agent choices, cache behavior, context growth, handoff recovery,
+model settings and subscription-window rounding limit generalization.
+Broader duration sweeps, repeated trials, pricing comparisons and
+disruption studies require separate review.
+
+### Reproduction and artifacts
+
+- [Reproduction guide](../README.md)
+- [Sanitized ordered records](pilot-nine-trial.json)
+- [Normalized measurements and outcome matrix](pilot-nine-trial/measurements.json)
+- [Tokens versus duration](pilot-nine-trial/tokens-vs-duration.svg)
+- [Detection versus duration](pilot-nine-trial/detection-vs-duration.svg)
+- [Tokens versus detection](pilot-nine-trial/tokens-vs-detection.svg)
+
+Regenerate the figures offline:
+
+```sh
+uv run --group benchmark python benchmarks/waiting/report.py \
+    benchmarks/waiting/results/pilot-nine-trial.json \
+    benchmarks/waiting/results/pilot-nine-trial
+```
+
+The plots mark failed trials and list trials lacking coordinates. The
+two-minute native and Walkaway points (01 and 03) nearly coincide on the
+tokens-versus-duration figure; labels identify both observations.
+Private event logs, transcript contents, dataset values, job IDs,
+paths and authentication files are excluded from the public export.

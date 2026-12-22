@@ -205,7 +205,14 @@ def plot(trials, output, x_field, y_field, x_label, y_label):
             zorder=2 if status == "correct" else 3,
         )
         point_label = trial["trial"] + ("*" if incomplete_usage else "")
-        ax.annotate(point_label, (x, y), xytext=(5, 5), textcoords="offset points")
+        native = strategy == "native"
+        ax.annotate(
+            point_label,
+            (x, y),
+            xytext=(-5 if native else 5, 5),
+            textcoords="offset points",
+            ha="right" if native else "left",
+        )
 
     ax.set(xlabel=x_label, ylabel=y_label)
     ax.grid(alpha=0.25)

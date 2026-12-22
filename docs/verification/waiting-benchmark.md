@@ -1,6 +1,6 @@
 # Does Walkaway save Codex tokens while preserving timely, reliable autonomous continuation?
 
-The two-minute pilot has completed. See the [results and budget review](../../benchmarks/waiting/results/pilot-two-minute.md). The remaining six trials await user approval.
+The nine-trial pilot is complete. See the [final comparison and figures](../../benchmarks/waiting/results/pilot-nine-trial.md) and the [historical two-minute results](../../benchmarks/waiting/results/pilot-two-minute.md).
 
 ## Comparison
 
