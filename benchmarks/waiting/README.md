@@ -4,6 +4,8 @@ These probes address [#61](https://github.com/plezar/walkaway/issues/61) and
 are separate from the nine-trial waiting benchmark described in
 [the benchmark plan](../../docs/verification/waiting-benchmark.md).
 
+The [27-trial protocol](../../docs/verification/waiting-after-pilot.md) is tracked in #70. The pilot commands below reproduce the earlier study.
+
 ## Reproduction
 
 Use an isolated shared Codex app-server daemon, on a machine already signed in

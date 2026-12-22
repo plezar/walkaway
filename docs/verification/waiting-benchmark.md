@@ -2,6 +2,8 @@
 
 The nine-trial pilot is complete. See the [final comparison and figures](../../benchmarks/waiting/results/pilot-nine-trial.md) and the [historical two-minute results](../../benchmarks/waiting/results/pilot-two-minute.md).
 
+For the next study see the [27-trial protocol](waiting-after-pilot.md). The instructions below describe the historical pilot.
+
 ## Comparison
 
 Give every fresh Codex Conversation the same objective.
@@ -171,5 +173,3 @@ instead involve the model at each check. Record the actual strategy, launch
 mode and version. A working session indicator alone cannot establish model
 usage. Do not infer a background session's timeout from a single-prompt
 non-interactive run.
-
-See the [post-pilot proposal](waiting-after-pilot.md) for the interpretation of #68 and proposed revisions to #60 and #69.
