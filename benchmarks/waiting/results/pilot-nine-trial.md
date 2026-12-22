@@ -110,8 +110,8 @@ isolating the benchmark's subscription quota debit.
 | Metric | Native | Native sleep | Walkaway (5 s) |
 | --- | ---: | ---: | ---: |
 | Actual workload (s) | 900.014 | 900.001 | 900.010 |
-| Detection proxy (s) | — | — | 6.161 |
-| Execution latency (s) | — | — | 1.890 |
+| Detection proxy (s) | — | — | 6.157 |
+| Execution latency (s) | — | — | 1.894 |
 | Total tokens | 309,985 | 456,102 | 164,578 |
 | Cached input | 295,099 | 440,892 | 148,414 |
 | Uncached input | 14,039 | 14,355 | 15,490 |
@@ -131,7 +131,7 @@ local Wake-up and 30-second remote-policy cadence. It delegated the
 workload and started a native sleep. The delegated process exited
 0.086 seconds after publication; its Wake-up interrupted the active
 sleep at 4.078 seconds. The agent executed a combined status-and-result
-read at 6.161 seconds and submitted one answer at 8.051 seconds.
+read at 6.157 seconds and submitted one answer at 8.051 seconds.
 The answer was incorrect. Manual review confirms the action order and
 observable timing of the combined command that the automated scorer did
 not recognize. The independent checker and outcome record retain the
@@ -230,8 +230,8 @@ one dataset after the assigned duration. All handoff errors, early
 Wake-ups and recovery requests are included in the trial's token total.
 
 The successful delegated job exited 0.033 seconds after publication.
-The final Wake-up initiated the third turn at 3.924 seconds, and the
-agent inspected the completed dataset at 7.511 seconds using a
+The final Wake-up initiated the third turn at 3.924 seconds and its
+user-message item completed at 3.964 seconds. The agent inspected the completed dataset at 7.511 seconds using a
 combined status, output and result-read command. It then used a separate
 Python command invoking `statistics.median` and submitted one correct
 answer. The independent checker passed. Manual review of the combined

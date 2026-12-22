@@ -308,8 +308,8 @@
       },
       "timing": {
         "workload_seconds": 900.010109,
-        "detection_seconds": 6.161143,
-        "execution_seconds": 1.889883719
+        "detection_seconds": 6.157466,
+        "execution_seconds": 1.893560719
       },
       "observed_choices": {
         "sleep": 1,

@@ -356,8 +356,8 @@
       },
       "timing": {
         "workload_seconds": 900.010109,
-        "detection_seconds": 6.161143,
-        "execution_seconds": 1.889883719
+        "detection_seconds": 6.157466,
+        "execution_seconds": 1.893560719
       },
       "turns_completed": 1,
       "assignment": {
@@ -376,7 +376,7 @@
         "local_wake_up_interval_seconds": 5,
         "remote_policy_check_interval_seconds": 30
       },
-      "verification": "All nine cumulative usage increments matched the transcript. Wake-up interrupted an active native sleep. Manual review of the combined status-and-result command confirms the independent dataset was read after publication and before one literal submission; the answer was incorrect. The automated scorer missed the combined read, so detection and execution timing and verified action order are manually reconciled; correctness remains false.",
+      "verification": "All nine cumulative usage increments matched the transcript. Wake-up interrupted an active native sleep. Manual review of the combined status-and-result command confirms the independent dataset was read after publication and before one literal submission; the answer was incorrect. The automated scorer missed the combined read, so detection (server command start timestamp), execution timing and verified action order are manually reconciled; correctness remains false.",
       "wake_up_latency_seconds": 4.078,
       "delegated_exit_latency_seconds": 0.086215
     },
