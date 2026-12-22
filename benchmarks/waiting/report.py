@@ -11,11 +11,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+from matplotlib.ticker import StrMethodFormatter
 
 if __package__:
-    from .pilot import STRATEGIES
+    from .pilot import DURATIONS, STRATEGIES
 else:
-    from pilot import STRATEGIES
+    from pilot import DURATIONS, STRATEGIES
 
 OUTCOMES = (
     "correct_continuation",
@@ -43,6 +44,16 @@ TIMING_FIELDS = ("workload_seconds", "detection_seconds", "execution_seconds")
 PRICING_FIELDS = ("uncached_input", "cached_input", "cache_write_input", "output")
 COLORS = dict(zip(STRATEGIES, ("#0072B2", "#009E73", "#D55E00")))
 MARKERS = {"correct": "o", "failed": "X", "unresolved": "^"}
+STRATEGY_LABELS = {
+    "native": "Native",
+    "native-sleep": "Native sleep",
+    "walkaway": "Walkaway",
+}
+COMPARISON_COLORS = {
+    "native": "#66758a",
+    "native-sleep": "#7656a4",
+    "walkaway": "#087e8b",
+}
 
 
 def number(value):
@@ -243,6 +254,173 @@ def plot(trials, output, x_field, y_field, x_label, y_label):
     plt.close(fig)
 
 
+def outcome_label(trial):
+    if trial["status"] == "correct":
+        return "Completed"
+    if trial["status"] == "unresolved":
+        return "Unresolved"
+    if trial["outcome"]["incorrect_result"]:
+        return "Incorrect answer"
+    if trial["outcome"]["missed_outcome"]:
+        return "No answer"
+    return "Failed"
+
+
+def duration_label(seconds):
+    return f"{seconds / 60:g} min"
+
+
+def comparison_duration_plot(trials, output, field, title, subtitle, axis_label):
+    fig, axes = plt.subplots(3, 1, figsize=(11, 7.4), sharex=True)
+    fig.subplots_adjust(left=0.18, right=0.96, top=0.82, bottom=0.14, hspace=0.72)
+    fig.text(0.055, 0.94, title, fontsize=19, fontweight="bold")
+    fig.text(0.055, 0.89, subtitle, fontsize=11, color="#475569")
+    values = [t[field[0]][field[1]] for t in trials]
+    maximum = max((v for v in values if v is not None), default=1) or 1
+    is_tokens = field == ("usage", "total_tokens")
+    for ax, seconds in zip(axes, DURATIONS):
+        ax.set_title(
+            duration_label(seconds), loc="left", fontsize=13, fontweight="bold"
+        )
+        ax.set_yticks(range(3), [STRATEGY_LABELS[s] for s in STRATEGIES])
+        ax.set_ylim(2.6, -0.6)
+        ax.set_xlim(0, maximum * 1.65)
+        ax.grid(axis="x", alpha=0.16)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="both", length=0, labelsize=10)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        for index, strategy in enumerate(STRATEGIES):
+            trial = next(
+                t
+                for t in trials
+                if t["target_seconds"] == seconds and t["assigned_strategy"] == strategy
+            )
+            value = trial[field[0]][field[1]]
+            outcome = outcome_label(trial)
+            if value is None:
+                missing = "No detection recorded" if not is_tokens else "Not measured"
+                label = f"{missing}  ·  {outcome}"
+                x = maximum * 0.018
+            else:
+                ax.barh(index, value, height=0.48, color=COMPARISON_COLORS[strategy])
+                formatted = f"{value:,.0f}" if is_tokens else f"{value:.2f} s"
+                if is_tokens and trial["usage"]["usage_missing"] is not False:
+                    formatted += "*"
+                label = f"{formatted}  ·  {outcome}"
+                x = value + maximum * 0.018
+            ax.text(x, index, label, va="center", fontsize=10, color="#18212e")
+    if is_tokens:
+        axes[-1].xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+    axes[-1].set_xlabel(axis_label, fontsize=11, labelpad=10)
+    fig.text(
+        0.055,
+        0.035,
+        "Each row is one attempted trial. No answer indicates a missed outcome."
+        if is_tokens
+        else "A row without a bar has no measured detection latency.",
+        fontsize=10,
+        color="#475569",
+    )
+    if is_tokens and any(t["usage"]["usage_missing"] is not False for t in trials):
+        fig.text(0.055, 0.012, "* Token usage incomplete or unverified.", fontsize=9)
+    fig.savefig(output, metadata={"Date": None})
+    plt.close(fig)
+
+
+def comparison_tradeoff_plot(trials, output):
+    fig, ax = plt.subplots(figsize=(11, 6.6))
+    fig.subplots_adjust(left=0.12, right=0.95, top=0.77, bottom=0.20)
+    fig.text(
+        0.055,
+        0.94,
+        "Token consumption and detection latency",
+        fontsize=19,
+        fontweight="bold",
+    )
+    fig.text(
+        0.055,
+        0.89,
+        "Lower and farther left is better, provided the task was completed.",
+        fontsize=11,
+        color="#475569",
+    )
+    missing = []
+    for trial in trials:
+        strategy = trial["assigned_strategy"]
+        duration = duration_label(trial["target_seconds"])
+        name = f"{STRATEGY_LABELS[strategy]} · {duration}"
+        x = trial["timing"]["detection_seconds"]
+        y = trial["usage"]["total_tokens"]
+        status = trial["status"]
+        if x is None or y is None:
+            missing.append(f"{name} ({outcome_label(trial)})")
+            continue
+        ax.scatter(
+            x,
+            y,
+            color=COMPARISON_COLORS[strategy],
+            marker=MARKERS[status],
+            s=105,
+            zorder=3,
+        )
+        if trial["usage"]["usage_missing"] is not False:
+            name += "*"
+        if status != "correct":
+            name += f"\n{outcome_label(trial)}"
+        below = status != "correct"
+        align_left = strategy != "native-sleep"
+        ax.annotate(
+            name,
+            (x, y),
+            xytext=(8 if align_left else -8, -10 if below else 9),
+            ha="left" if align_left else "right",
+            va="top" if below else "bottom",
+            textcoords="offset points",
+            fontsize=10,
+            color="#18212e",
+        )
+    ax.set(xlabel="Detection latency (seconds)", ylabel="Total tokens")
+    ax.margins(x=0.16, y=0.17)
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+    ax.grid(alpha=0.2)
+    for spine in ("top", "right"):
+        ax.spines[spine].set_visible(False)
+    handles = [
+        Line2D([], [], color="#475569", marker=marker, linestyle="none", label=label)
+        for marker, label in (("o", "Completed"), ("X", "Failed"), ("^", "Unresolved"))
+        if any(MARKERS[t["status"]] == marker for t in trials)
+    ]
+    ax.legend(handles=handles, loc="upper right", frameon=False)
+    if missing:
+        missing_lines = [
+            "  |  ".join(missing[index : index + 2])
+            for index in range(0, len(missing), 2)
+        ]
+        footer_height = 0.067 + 0.019 * len(missing_lines)
+        fig.subplots_adjust(bottom=footer_height + 0.09)
+        fig.text(
+            0.055,
+            footer_height,
+            "Trials without both measurements",
+            fontsize=10,
+            fontweight="bold",
+            color="#475569",
+        )
+        fig.text(
+            0.055,
+            footer_height - 0.03,
+            "\n".join(missing_lines),
+            fontsize=9,
+            color="#475569",
+            va="top",
+        )
+    fig.savefig(output, metadata={"Date": None})
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -270,6 +448,27 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "measurements.json").write_text(json.dumps(report, indent=2) + "\n")
     plt.rcParams.update({"svg.hashsalt": "walkaway-waiting", "svg.fonttype": "none"})
+    comparison = {(t["target_seconds"], t["assigned_strategy"]) for t in trials}
+    expected = {(seconds, strategy) for seconds in DURATIONS for strategy in STRATEGIES}
+    if len(trials) == len(expected) and comparison == expected:
+        comparison_duration_plot(
+            trials,
+            args.output / "tokens-vs-duration.svg",
+            ("usage", "total_tokens"),
+            "How many tokens did each strategy use?",
+            "Total model tokens, including handoff, waiting and follow-up.",
+            "Total tokens",
+        )
+        comparison_duration_plot(
+            trials,
+            args.output / "detection-vs-duration.svg",
+            ("timing", "detection_seconds"),
+            "How quickly did each strategy detect completion?",
+            "Seconds from result publication to the first outcome-driven action.",
+            "Detection latency (seconds)",
+        )
+        comparison_tradeoff_plot(trials, args.output / "tokens-vs-detection.svg")
+        return
     for filename, x_field, y_field, x_label, y_label in (
         (
             "tokens-vs-duration.svg",

@@ -328,8 +328,10 @@ uv run --group benchmark python benchmarks/waiting/report.py \
     benchmarks/waiting/results/pilot-nine-trial
 ```
 
-The plots mark failed trials and list trials lacking coordinates. The
-two-minute native and Walkaway points (01 and 03) nearly coincide on the
-tokens-versus-duration figure; labels identify both observations.
+The duration plots group one row per strategy at each duration and
+label the measured value alongside its outcome. Absent detection
+latencies are shown directly in their rows. The trade-off plot labels
+each measured point by strategy and duration and lists trials without
+both measurements below the axes.
 Private event logs, transcript contents, dataset values, job IDs,
 paths and authentication files are excluded from the public export.

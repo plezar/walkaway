@@ -147,3 +147,32 @@ def test_report_from_controlled_records(tmp_path):
         assert b"SECRET" not in figure
     subprocess.run(command, check=True)
     assert figures == {p.name: p.read_bytes() for p in output.glob("*.svg")}
+
+
+def test_complete_pilot_figures_label_each_strategy_and_outcome(tmp_path):
+    source = SCRIPT.parent / "results/pilot-nine-trial.json"
+    subprocess.run(
+        [sys.executable, str(SCRIPT), str(source), str(tmp_path)], check=True
+    )
+
+    tokens = (tmp_path / "tokens-vs-duration.svg").read_text()
+    latency = (tmp_path / "detection-vs-duration.svg").read_text()
+    tradeoff = (tmp_path / "tokens-vs-detection.svg").read_text()
+    for figure in (tokens, latency, tradeoff):
+        for label in (
+            "Native",
+            "Native sleep",
+            "Walkaway",
+            "2 min",
+            "15 min",
+            "60 min",
+        ):
+            assert label in figure
+        assert "Incorrect answer" in figure
+        assert "No answer" in figure
+    assert "396,519" in tokens
+    assert "152,019" in tokens
+    assert latency.count("No detection recorded") == 4
+    assert "6.16 s" in latency and "7.51 s" in latency
+    assert "Trials without both measurements" in tradeoff
+    assert "Walkaway · 60 min" in tradeoff
