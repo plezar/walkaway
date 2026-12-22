@@ -67,7 +67,9 @@ for recovery when a local command is interrupted.
 ### Local data and stopping the monitor
 
 Walkaway runs commands and executable policies with your macOS user permissions.
-The monitor checks custom conditions periodically (normally every 30 seconds).
+The monitor checks for newly saved local command outcomes and pending Wake-ups
+every 5 seconds. It checks remote UGE jobs and executable Rendezvous policies
+normally every 30 seconds. Slow remote or policy checks can delay the next pass.
 The state directory, `~/.walkaway` by default, stores command arguments,
 captured output, job status, conversation identifiers and Claude Code messaging
 credentials. Keep it private, and avoid passing secrets in command arguments

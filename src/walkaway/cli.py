@@ -26,6 +26,7 @@ from . import (
 )
 
 CHECK_INTERVAL = 30
+WAKE_UP_INTERVAL = 5
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
 
 
@@ -121,14 +122,18 @@ def check(home, *, force=False):
                 check_jobs(home, tracked, queue, force=force)
 
     jobs = lifecycle.jobs(home)
-    for job in jobs:
-        if job["wake_up"] and job["wake_up"]["state"] != "delivered":
-            delivery.deliver(home, job["id"])
+    deliver_pending(home, jobs)
 
     for job in jobs:
         latest = rendezvous.evaluate(home, job)
         if latest is not None and latest["wake_up"]:
             delivery.deliver(home, latest["id"])
+
+
+def deliver_pending(home, jobs):
+    for job in jobs:
+        if job["wake_up"] and job["wake_up"]["state"] != "delivered":
+            delivery.deliver(home, job["id"])
 
 
 def record_observation_error(job, error):
@@ -261,16 +266,23 @@ def session_start(home):
 def monitor(home, once):
     with (home / "monitor.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        next_full_check = time.monotonic()
         while True:
+            full_check = once or time.monotonic() >= next_full_check
             try:
-                check(home, force=once)
+                if full_check:
+                    check(home, force=once)
+                else:
+                    deliver_pending(home, lifecycle.jobs(home))
             except (OSError, ValueError) as error:
                 if once:
                     raise
                 print(error, file=sys.stderr, flush=True)
             if once:
                 return
-            time.sleep(CHECK_INTERVAL)
+            if full_check:
+                next_full_check = time.monotonic() + CHECK_INTERVAL
+            time.sleep(WAKE_UP_INTERVAL)
 
 
 def add_wake_on(policy_options):

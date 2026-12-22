@@ -2073,3 +2073,84 @@ def test_top_live(cli, monkeypatch, quit_key):
             process.wait()
         os.close(master)
         os.close(slave)
+
+
+def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from walkaway import cli as command
+    from walkaway import lifecycle, sge
+
+    now = 0
+    queue_checks = []
+    deliveries = []
+    policy_log = tmp_path / "policy-checks"
+    policy = tmp_path / "policy"
+    policy.write_text("#!/bin/sh\necho check >> policy-checks\nexit 1\n")
+    policy.chmod(0o700)
+
+    lifecycle.save(
+        tmp_path,
+        {
+            "id": "scheduler",
+            "scheduler_id": "413",
+            "state": "running",
+            "wake_up": None,
+        },
+    )
+    lifecycle.save(
+        tmp_path,
+        {
+            "id": "policy",
+            "kind": "watch",
+            "state": "watching",
+            "wake_up": None,
+            "policy_executable": str(policy),
+            "policy_cwd": str(tmp_path),
+        },
+    )
+
+    def queue():
+        queue_checks.append(now)
+        return [sge.QueueJob("413", "", "r", (None,))]
+
+    def deliver(home, job_id):
+        deliveries.append((now, job_id))
+        job = lifecycle.read_job(lifecycle.job_path(home, job_id))
+        job["wake_up"]["state"] = "delivered"
+        lifecycle.save(home, job)
+
+    class StopMonitor(Exception):
+        pass
+
+    def sleep(seconds):
+        nonlocal now
+        assert seconds == 5
+        now += seconds
+        if now == 5:
+            lifecycle.save(
+                tmp_path,
+                {
+                    "id": "local",
+                    "kind": "local",
+                    "state": "succeeded",
+                    "wake_up": {"state": "pending"},
+                },
+            )
+        if now > 30:
+            raise StopMonitor
+
+    monkeypatch.setattr(
+        command,
+        "time",
+        SimpleNamespace(monotonic=lambda: now, sleep=sleep, time=time.time),
+    )
+    monkeypatch.setattr(sge, "queue", queue)
+    monkeypatch.setattr(command.delivery, "deliver", deliver)
+
+    with pytest.raises(StopMonitor):
+        command.monitor(tmp_path, once=False)
+
+    assert deliveries == [(5, "local")]
+    assert queue_checks == [0, 30]
+    assert policy_log.read_text().splitlines() == ["check", "check"]
