@@ -171,3 +171,5 @@ instead involve the model at each check. Record the actual strategy, launch
 mode and version. A working session indicator alone cannot establish model
 usage. Do not infer a background session's timeout from a single-prompt
 non-interactive run.
+
+See the [post-pilot proposal](waiting-after-pilot.md) for the interpretation of #68 and proposed revisions to #60 and #69.
