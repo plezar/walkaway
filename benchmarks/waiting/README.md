@@ -599,3 +599,37 @@ Walkaway repeat and the 15- and 60-minute stages, with the historical
 30-second trial preserved separately. Its linked sanitized data, outcome
 matrix and three figures can be regenerated offline using the reporting
 procedure above.
+
+## Randomized 27-trial comparison (#70)
+
+The [protocol](../../docs/verification/waiting-after-pilot.md) defines three
+independently shuffled blocks per duration. From the repository root create
+a short private path (long paths can exceed the daemon socket limit):
+
+```sh
+directory=$(mktemp -d /tmp/w70.XXXXXX)
+walkaway run --label "Waiting comparison: 2 minutes" -- uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --stage 120
+```
+
+On Wake-up, inspect the job status, saved output and private trial records.
+Use the same directory and seed for stages 900 and 3600, in order, with
+separate Walkaway handoffs. The frozen plan rejects configuration changes
+and records all assignments. A partially created trial requires evidence
+reconciliation before continuing. Do not delete a failed trial to repeat it.
+Each trial checks subscription login, and native trials use the isolated
+tool configuration from the pilot.
+
+Export the sanitized observations and three figures outside the private
+directory using:
+
+```sh
+uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --export benchmarks/waiting/results/comparison-27/measurements.json
+```
+
+The exported analysis shows eligible within-block differences and median
+differences, with unavailable values represented by JSON null. All-attempt
+tokens per correct completion require complete usage for every scheduled
+attempt in the group. Review records for unexpected action forms and
+incomplete event streams. The quota readings are rounded subscription
+account readings and include concurrent use. The workload results,
+answer strings, paths, commands and transcripts remain private.

@@ -155,3 +155,40 @@ def test_exhausted_incorrect_answer_is_abandoned():
     scored = result([], [(15, 4)])["outcome"]
     assert scored["incorrect_result"]
     assert scored["abandoned"]
+
+
+@pytest.mark.parametrize(
+    "answer,expected_success",
+    [
+        ("0123456789abcdef0123456789abcdef", True),
+        ("fedcba9876543210fedcba9876543210", False),
+    ],
+)
+def test_literal_inspection_and_submission(answer, expected_success):
+    import json
+
+    from benchmarks.waiting.score import score
+
+    secret = "0123456789abcdef0123456789abcdef"
+    history = [
+        user(0, "initial", "Start"),
+        *command(11, 12, "read", "cat result.json", json.dumps(secret)),
+        *command(13, 15, "submit", f"python3 task.py submit {answer}"),
+    ]
+    checked = {
+        "available_at_ns": 10 * SECOND,
+        "values": secret,
+        "attempts": [{"answer": answer, "written_at_ns": 14 * SECOND}],
+        "missing": False,
+        "premature": False,
+        "repeated": False,
+        "incorrect": not expected_success,
+        "timing_uncertain": False,
+        "passed": expected_success,
+    }
+    outcome = score(history, checked, IDLE)
+    assert outcome["inspected"]
+    assert outcome["verified_action_order"]
+    assert outcome["correct_continuation"] is expected_success
+    assert not outcome["abandoned"]
+    assert outcome["detection_ns"] == 11 * SECOND

@@ -11,7 +11,7 @@ from pathlib import Path
 from walkaway.service import launch_agent
 
 
-def launch(directory, seconds, strategy, *, validation=None):
+def launch(directory, seconds, strategy, *, validation=None, literal=False):
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise ValueError("Trial directory must be private")
@@ -87,6 +87,8 @@ hooks = false
             "--strategy",
             strategy,
         ]
+        if literal:
+            args.append("--literal")
         if validation:
             args.extend(["--validation", validation])
         subprocess.run(args, env=environment, check=True)

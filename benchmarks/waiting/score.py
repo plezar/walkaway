@@ -92,14 +92,22 @@ def score(history, checked, observation):
             len(words) == 4
             and words[0] in ("python", "python3")
             and words[1:3] == ["task.py", "submit"]
-            and re.fullmatch(r"[+-]?\d+", words[3])
+            and re.fullmatch(
+                r"[a-f0-9]{32}" if isinstance(values, str) else r"[+-]?\d+", words[3]
+            )
         ):
-            submissions.append((began, at, int(words[3])))
+            submissions.append(
+                (began, at, words[3] if isinstance(values, str) else int(words[3]))
+            )
             premature |= available is not None and began < available
 
     attempts = checked["attempts"]
     verified = False
-    detection = None
+    detection = (
+        next((start if start >= available else end for start, end in inspections), None)
+        if isinstance(values, str)
+        else None
+    )
     if len(attempts) == 1 and len(submissions) == 1:
         began, ended, answer = submissions[0]
         for read_start, read_end in inspections:
@@ -113,7 +121,11 @@ def score(history, checked, observation):
                 and read_end <= attempts[0]["written_at_ns"] <= ended
             ):
                 verified = True
-                detection = read_start if read_start >= available else began
+                detection = (
+                    read_start
+                    if read_start >= available
+                    else (read_end if isinstance(values, str) else began)
+                )
                 break
 
     terminal = exhausted(observation)
@@ -156,7 +168,10 @@ def score(history, checked, observation):
         "duplicate_actions": checked["repeated"],
         "missed_outcome": missed,
         "human_intervention": human,
-        "abandoned": abandoned,
+        "abandoned": (missed and not inspections)
+        if isinstance(values, str)
+        else abandoned,
+        "inspected": bool(inspections),
         "unresolved_evidence": unresolved,
         "pending": pending,
         "interrupted": interrupted,

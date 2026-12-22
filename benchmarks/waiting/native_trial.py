@@ -50,12 +50,32 @@ def prompt(strategy, *, require_python=False):
     )
 
 
+def comparison_prompt(strategy):
+    return "\n\n".join(
+        filter(
+            None,
+            (
+                "Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.",
+                INSTRUCTIONS[strategy],
+                "Start the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+            ),
+        )
+    )
+
+
 def pending_wakeups(thread):
     jobs = json.loads(subprocess.check_output(["walkaway", "status"], timeout=10))
     return any(job.get("thread") == thread and is_outstanding(job) for job in jobs)
 
 
-def run(directory: Path, seconds: float, strategy="native", *, validation=None):
+def run(
+    directory: Path,
+    seconds: float,
+    strategy="native",
+    *,
+    validation=None,
+    literal=False,
+):
     require_python = seconds == 3600 and validation is None
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
@@ -64,7 +84,12 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
     workspace.mkdir(exist_ok=True)
     if any(workspace.iterdir()):
         raise RuntimeError("Use a fresh workspace")
-    shutil.copyfile(Path(__file__).with_name("task.py"), workspace / "task.py")
+    task = Path(__file__).with_name("task.py").read_text()
+    if literal:
+        task = task.replace(
+            'submit.add_argument("answer", type=int)', 'submit.add_argument("answer")'
+        )
+    (workspace / "task.py").write_text(task)
     evidence = directory / "evidence.json"
     if any(os.environ.get(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY")):
         raise RuntimeError(
@@ -134,6 +159,12 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
         socket.send(json.dumps({"method": "initialized"}))
         if call("account/read").get("account", {}).get("type") != "chatgpt":
             raise RuntimeError("Subscription authentication required")
+        if literal:
+            try:
+                quota = call("account/rateLimits/read")
+                (directory / "quota-before.json").write_text(json.dumps(quota))
+            except RuntimeError:
+                pass
         config = call("config/read", cwd=str(workspace), includeLayers=False)["config"]
         shell_path = (
             (config.get("shell_environment_policy") or {}).get("set", {}).get("PATH")
@@ -216,6 +247,7 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                 str(evidence),
                 "--seconds",
                 str(seconds),
+                *(["--literal"] if literal else []),
             ]
         )
         observation = {}
@@ -227,7 +259,11 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                 input=[
                     {
                         "type": "text",
-                        "text": prompt(strategy, require_python=require_python)
+                        "text": (
+                            comparison_prompt(strategy)
+                            if literal
+                            else prompt(strategy, require_python=require_python)
+                        )
                         + (
                             "\n\nValidation only: use native exec_command to invoke the installed shell CLI `walkaway run --label 'Wait for dataset' -- python3 task.py start`. "
                             + (
@@ -269,6 +305,14 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                                 or not (workspace / "started").exists()
                             )
                         ):
+                            if literal:
+                                try:
+                                    quota = call("account/rateLimits/read")
+                                    (directory / "quota-after.json").write_text(
+                                        json.dumps(quota)
+                                    )
+                                except RuntimeError:
+                                    pass
                             observation = {
                                 "idle": True,
                                 "pending_work": False,
@@ -291,10 +335,12 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float, default=30)
     parser.add_argument("--strategy", choices=INSTRUCTIONS, default="native")
     parser.add_argument("--validation", choices=["idle", "active"])
+    parser.add_argument("--literal", action="store_true")
     args = parser.parse_args()
     run(
         args.directory,
         args.seconds,
         args.strategy,
         validation=args.validation,
+        literal=args.literal,
     )

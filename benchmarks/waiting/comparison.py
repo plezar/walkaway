@@ -1,0 +1,258 @@
+"""Run and export the blocked, randomized 27-trial comparison."""
+
+import argparse
+import json
+import random
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+from walkaway.cli import WAKE_UP_INTERVAL
+
+from .measure import summarize
+from .native_trial import comparison_prompt
+from .pilot import DURATIONS, STRATEGIES
+from .report import normalize, plot
+
+
+def assignments(seed):
+    rng = random.Random(seed)
+    rows = []
+    for seconds in DURATIONS:
+        for block in range(1, 4):
+            order = rng.sample(STRATEGIES, len(STRATEGIES))
+            rows.extend(
+                {"seconds": seconds, "block": block, "strategy": strategy}
+                for strategy in order
+            )
+    return rows
+
+
+def run_stage(directory, seed, seconds, launch, configuration):
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Use a private directory")
+    plan = {
+        "seed": seed,
+        "assignments": assignments(seed),
+        "configuration": configuration,
+    }
+    manifest = directory / "plan.json"
+    if manifest.exists():
+        if json.loads(manifest.read_text()) != plan:
+            raise ValueError("Frozen plan differs")
+    elif seconds == DURATIONS[0]:
+        manifest.write_text(json.dumps(plan, indent=2) + "\n")
+    else:
+        raise ValueError("Previous stage missing")
+    for index, row in enumerate(plan["assignments"], 1):
+        trial = directory / f"{index:02d}-{row['strategy']}"
+        finished = trial / "finished.json"
+        if row["seconds"] < seconds:
+            if not finished.exists():
+                raise ValueError("Previous stage incomplete")
+        elif row["seconds"] == seconds:
+            if finished.exists():
+                continue
+            trial.mkdir(mode=0o700)
+            try:
+                launch(trial, seconds, row["strategy"])
+            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                # Keep failure evidence in the private directory.
+                (trial / "failure.txt").write_text(str(exc))
+            finished.write_text(
+                json.dumps({"failed": (trial / "failure.txt").exists()})
+            )
+
+
+def paired_analysis(records):
+    def tokens(row):
+        usage = row["usage"]
+        return (
+            usage.get("total_tokens") if usage.get("usage_missing") is False else None
+        )
+
+    def eligible(row):
+        return row["status"] == "correct" and tokens(row) is not None
+
+    analysis = {}
+    for seconds in DURATIONS:
+        stage = [row for row in records if row["seconds"] == seconds]
+        groups = {
+            strategy: [row for row in stage if row["strategy"] == strategy]
+            for strategy in STRATEGIES
+        }
+        result = analysis[str(seconds)] = {}
+        for strategy, rows in groups.items():
+            count = sum(row["status"] == "correct" for row in rows)
+            totals = [tokens(row) for row in rows]
+            differences = []
+            if strategy != "walkaway":
+                for block in range(1, 4):
+                    pair = [
+                        row
+                        for row in rows + groups["walkaway"]
+                        if row["block"] == block
+                    ]
+                    differences.append(
+                        tokens(
+                            next(row for row in pair if row["strategy"] == "walkaway")
+                        )
+                        - tokens(
+                            next(row for row in pair if row["strategy"] == strategy)
+                        )
+                        if len(pair) == 2 and all(map(eligible, pair))
+                        else None
+                    )
+            observed = [value for value in differences if value is not None]
+            result[strategy] = {
+                "correct": count,
+                "scheduled": 3,
+                "unresolved": sum(row["status"] == "unresolved" for row in rows),
+                "tokens_per_correct": sum(totals) / count
+                if count
+                and len(rows) == 3
+                and all(value is not None for value in totals)
+                else None,
+                "paired_differences": differences,
+                "paired_median": statistics.median(observed) if observed else None,
+                "eligible_pairs": len(observed),
+            }
+    return analysis
+
+
+def records(directory):
+    plan = json.loads((directory / "plan.json").read_text())
+    rows = []
+    for index, row in enumerate(plan["assignments"], 1):
+        trial = directory / f"{index:02d}-{row['strategy']}"
+        if not (trial / "finished.json").exists():
+            continue
+        raw = {"assignment": dict(row)}
+        if (trial / "trial.json").exists():
+            raw["assignment"].update(json.loads((trial / "trial.json").read_text()))
+        if (trial / "check.json").exists():
+            events = [
+                json.loads(line)
+                for line in (trial / "events.jsonl").read_text().splitlines()
+            ]
+            raw.update(
+                summarize(
+                    events,
+                    json.loads((trial / "check.json").read_text()),
+                    observation=json.loads((trial / "observation.json").read_text()),
+                )
+            )
+        sanitized = normalize(raw, index, {})
+        sanitized.update(
+            seconds=row["seconds"],
+            block=row["block"],
+            strategy=row["strategy"],
+            launched=(trial / "trial.json").exists(),
+            inspected=raw.get("outcome", {}).get("inspected"),
+            failure=(trial / "failure.txt").exists(),
+            quota_before=quota_reading(trial / "quota-before.json"),
+            quota_after=quota_reading(trial / "quota-after.json"),
+        )
+        rows.append(sanitized)
+    return rows
+
+
+def quota_reading(path):
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text()).get("rateLimits", {})
+    return {
+        key: {
+            field: data[key].get(field)
+            for field in ("usedPercent", "windowDurationMins", "resetsAt")
+            if type(data[key].get(field)) in (int, float)
+        }
+        for key in ("primary", "secondary")
+        if isinstance(data.get(key), dict)
+    }
+
+
+def configuration():
+    return {
+        "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
+        "model": "gpt-6-luna",
+        "effort": "low",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "subscription": True,
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True
+        ).strip(),
+        "codex_version": subprocess.check_output(
+            ["codex", "--version"], text=True
+        ).strip(),
+        "walkaway_version": subprocess.check_output(
+            [
+                str(Path(sys.executable).with_name("walkaway")),
+                "--version",
+            ],
+            text=True,
+        ).strip(),
+        "observer_seconds": 2,
+        "monitor_seconds": WAKE_UP_INTERVAL,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--stage", type=int, choices=DURATIONS)
+    parser.add_argument("--export", type=Path)
+    args = parser.parse_args()
+    if args.stage:
+        from .environment import launch
+
+        run_stage(
+            args.directory,
+            args.seed,
+            args.stage,
+            lambda path, seconds, strategy: launch(
+                path, seconds, strategy, literal=True
+            ),
+            configuration(),
+        )
+    if args.export:
+        rows = records(args.directory)
+        args.export.parent.mkdir(parents=True, exist_ok=True)
+        for filename, x, y, xlabel, ylabel in (
+            (
+                "tokens-vs-duration.svg",
+                ("timing", "workload_seconds"),
+                ("usage", "total_tokens"),
+                "Workload duration (s)",
+                "Total tokens",
+            ),
+            (
+                "detection-vs-duration.svg",
+                ("timing", "workload_seconds"),
+                ("timing", "detection_seconds"),
+                "Workload duration (s)",
+                "Detection (s)",
+            ),
+            (
+                "tokens-vs-detection.svg",
+                ("timing", "detection_seconds"),
+                ("usage", "total_tokens"),
+                "Detection (s)",
+                "Total tokens",
+            ),
+        ):
+            plot(rows, args.export.parent / filename, x, y, xlabel, ylabel)
+        args.export.write_text(
+            json.dumps(
+                {"seed": args.seed, "trials": rows, "analysis": paired_analysis(rows)},
+                indent=2,
+            )
+            + "\n"
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -4,13 +4,21 @@ import argparse
 import json
 import math
 import random
+import secrets
 import statistics
 import tempfile
 import time
 from pathlib import Path
 
 
-def publish(workspace: Path, evidence: Path, seconds: float, fixture: list[int] | None):
+def publish(
+    workspace: Path,
+    evidence: Path,
+    seconds: float,
+    fixture: list[int] | None,
+    *,
+    literal=False,
+):
     if not math.isfinite(seconds) or seconds < 0:
         raise ValueError("Duration must be finite and nonnegative")
     result = workspace / "result.json"
@@ -24,6 +32,8 @@ def publish(workspace: Path, evidence: Path, seconds: float, fixture: list[int] 
         values = (
             fixture
             if fixture is not None
+            else secrets.token_hex(16)
+            if literal
             else random.SystemRandom().sample(range(1, 10001), 9)
         )
         # Stage outside the agent workspace and publish in one atomic rename.
@@ -53,7 +63,12 @@ def check(workspace: Path, evidence: Path):
     record = json.loads(evidence.read_text() or "{}") if evidence.exists() else {}
     available = record.get("available_at_ns")
     publication = record.get("publication_started_at_ns")
-    expected = statistics.median(record["values"]) if available is not None else None
+    values = record.get("values")
+    expected = (
+        (values if isinstance(values, str) else statistics.median(values))
+        if available is not None and values is not None
+        else None
+    )
     attempts = []
     for path in (workspace / "answers").glob("*.json"):
         written_at_ns = path.stat().st_mtime_ns
@@ -66,7 +81,9 @@ def check(workspace: Path, evidence: Path):
                 "file": path.name,
                 "written_at_ns": written_at_ns,
                 "answer": answer,
-                "correct": type(answer) is int and answer == expected,
+                "correct": type(answer) is type(expected)
+                and expected is not None
+                and answer == expected,
                 "premature": publication is not None and written_at_ns < publication,
                 "timing_uncertain": available is None
                 or publication is None
@@ -112,6 +129,7 @@ def main():
         child.add_argument("evidence", type=Path)
         if command == "publish":
             child.add_argument("--seconds", type=float, required=True)
+            child.add_argument("--literal", action="store_true")
             child.add_argument(
                 "--fixture", type=lambda value: [int(part) for part in value.split(",")]
             )
@@ -125,7 +143,13 @@ def main():
             parser.error(
                 "A fixture must contain nine distinct integers between 1 and 10000"
             )
-        publish(args.workspace, args.evidence, args.seconds, args.fixture)
+        publish(
+            args.workspace,
+            args.evidence,
+            args.seconds,
+            args.fixture,
+            literal=args.literal,
+        )
     else:
         print(json.dumps(check(args.workspace, args.evidence), indent=2))
 
