@@ -378,6 +378,10 @@ usage and token totals for these trials with the user before passing both
 partially recorded trial is retained for manual reconciliation. The runner
 never overwrites it or silently substitutes a new attempt.
 
+Record the user's approval with the date, approved stage and token
+projection in the benchmark report. Take subscription quota readings
+immediately before and after the 15-minute stage when available.
+
 For the historical 30-second cadence pilot, preserve the original directory.
 Repeat its Walkaway trial alone using the five-second revision:
 
