@@ -65,3 +65,7 @@ will be updated using the measured 15-minute observations.
 The seeded order remains native, native sleep, Walkaway at 15 minutes;
 Walkaway, native, native sleep at 60 minutes. The historical Walkaway
 observation is excluded from the nine-trial comparison.
+
+On 2026-12-22 at 13:47 UTC, the user explicitly approved the
+15-minute stage at the projected 2,343,411 total tokens on
+subscription-only access. The 60-minute stage awaits a separate review.
