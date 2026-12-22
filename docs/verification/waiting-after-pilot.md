@@ -44,13 +44,24 @@ Reconcile interruptions before resuming. Never rerun to replace a failure.
 | Duration | Trials | Workload time | Start condition |
 | --- | ---: | ---: | --- |
 | 2 minutes | 9 | 18 min | Offline checks pass |
-| 15 minutes | 9 | 2 h 15 min | User approves after two-minute review |
-| 60 minutes | 9 | 9 h | User approves after 15-minute review |
+| 15 minutes | 9 | 2 h 15 min | Two-minute stage verified |
+| 60 minutes | 9 | 9 h | 15-minute stage verified |
 
 Use subscription access only. Capture available quota readings before and
 after each stage. Report tokens, outcomes, quota rounding and concurrent use.
-Present the next stage projection and assumptions before requesting approval.
-The 11 h 33 min total excludes setup, follow-up and review time.
+Record next-stage projections for context. The implementing agent advances
+autonomously through all three stages without user approval between stages.
+
+The implementing agent must delegate each stage from its own Conversation
+using `walkaway run --label "<stage>" -- <stage command>`. Record the job ID
+and end the turn after handoff. On Wake-up check `walkaway status`, exit code,
+saved output and trial records before starting the next stage. Reconcile any
+uncertain handoff or partial stage before retrying. A scored trial failure
+remains data and does not block progression. Preserve subscription-only access
+if a quota limit interrupts the run. Keep this orchestration outside the trial
+Conversations so native agents still have no access to Walkaway.
+
+The 11 h 33 min total excludes setup, follow-up and verification time.
 
 ## Analysis
 
