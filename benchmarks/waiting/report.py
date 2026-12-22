@@ -181,21 +181,29 @@ def outcome_matrix(trials):
 
 def plot(trials, output, x_field, y_field, x_label, y_label):
     missing = []
+    noncorrect = []
+    shows_tokens = ("usage", "total_tokens") in (x_field, y_field)
     fig, ax = plt.subplots(figsize=(10, max(5, 2 + len(trials) * 0.19)))
     for trial in trials:
-        x = trial["usage" if x_field == "total_tokens" else "timing"][x_field]
-        y = trial["usage" if y_field == "total_tokens" else "timing"][y_field]
+        x = trial[x_field[0]][x_field[1]]
+        y = trial[y_field[0]][y_field[1]]
         strategy = trial["assigned_strategy"]
         status = trial["status"]
         label = f"{trial['trial']} {strategy} ({status})"
-        incomplete_usage = (
-            "total_tokens" in (x_field, y_field)
-            and trial["usage"]["usage_missing"] is not False
-        )
+        incomplete_usage = shows_tokens and trial["usage"]["usage_missing"] is not False
         if x is None or y is None:
             missing.append(label)
             continue
-        ax.scatter(x, y, color=COLORS[strategy], marker=MARKERS[status], s=65)
+        if status != "correct":
+            noncorrect.append(label)
+        ax.scatter(
+            x,
+            y,
+            color=COLORS[strategy],
+            marker=MARKERS[status],
+            s=65,
+            zorder=2 if status == "correct" else 3,
+        )
         point_label = trial["trial"] + ("*" if incomplete_usage else "")
         ax.annotate(point_label, (x, y), xytext=(5, 5), textcoords="offset points")
 
@@ -210,15 +218,19 @@ def plot(trials, output, x_field, y_field, x_label, y_label):
     ]
     ax.legend(handles=handles, loc="best", ncols=2)
     # Keep a dedicated list of all trials that cannot be located on these axes.
-    if missing:
+    if missing or noncorrect:
         fig.subplots_adjust(bottom=0.18, right=0.63)
-        fig.text(0.67, 0.86, "Missing coordinates", weight="bold")
-        fig.text(0.67, 0.81, "\n".join(missing), va="top", fontsize=9)
+        sections = []
+        if missing:
+            sections.append("\n".join(["Missing coordinates", *missing]))
+        if noncorrect:
+            sections.append("\n".join(["Plotted failures / unresolved", *noncorrect]))
+        fig.text(0.67, 0.86, "\n\n".join(sections), va="top", fontsize=9)
     else:
         fig.tight_layout()
-    if "total_tokens" in (x_field, y_field):
+    if shows_tokens:
         fig.text(0.02, 0.015, "* Token usage incomplete or unverified", fontsize=9)
-        if not missing:
+        if not (missing or noncorrect):
             fig.subplots_adjust(bottom=0.17)
     fig.savefig(output, metadata={"Date": None})
     plt.close(fig)
@@ -254,22 +266,22 @@ def main():
     for filename, x_field, y_field, x_label, y_label in (
         (
             "tokens-vs-duration.svg",
-            "workload_seconds",
-            "total_tokens",
+            ("timing", "workload_seconds"),
+            ("usage", "total_tokens"),
             "Workload duration (s)",
             "Total tokens",
         ),
         (
             "detection-vs-duration.svg",
-            "workload_seconds",
-            "detection_seconds",
+            ("timing", "workload_seconds"),
+            ("timing", "detection_seconds"),
             "Workload duration (s)",
             "Detection latency (s)",
         ),
         (
             "tokens-vs-detection.svg",
-            "detection_seconds",
-            "total_tokens",
+            ("timing", "detection_seconds"),
+            ("usage", "total_tokens"),
             "Detection latency (s)",
             "Total tokens",
         ),

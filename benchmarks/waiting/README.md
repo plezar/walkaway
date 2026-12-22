@@ -503,7 +503,8 @@ The output directory contains:
 - `tokens-vs-duration.svg`, `detection-vs-duration.svg`, and
   `tokens-vs-detection.svg`. Color identifies assigned strategy, marker shape
   identifies outcome, and each point is labeled with its row number. A side
-  list retains trials missing one or both coordinates. An asterisk indicates
+  list retains trials missing one or both coordinates and identifies plotted
+  failures and unresolved attempts even if their markers overlap. An asterisk indicates
   token usage with incomplete or unverified counter evidence.
 
 All three strategies have matrix rows, including strategies with zero attempts.

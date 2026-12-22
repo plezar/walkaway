@@ -4,8 +4,51 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "benchmarks/waiting/report.py"
+
+
+SVG = "{http://www.w3.org/2000/svg}"
+
+
+def plotted_points(figure):
+    root = ElementTree.fromstring(figure)
+    groups = list(root.iter(f"{SVG}g"))
+
+    def data_coordinate(position, axis):
+        ticks = [
+            group for group in groups if group.get("id", "").startswith(f"{axis}tick_")
+        ]
+        tick_values = []
+        for tick in ticks[:2]:
+            label = tick.find(f".//{SVG}text")
+            marker = tick.find(f".//{SVG}use")
+            assert label is not None and label.text is not None and marker is not None
+            tick_values.append((float(marker.attrib[axis]), float(label.text)))
+        (pixel_a, value_a), (pixel_b, value_b) = tick_values
+        return value_a + (position - pixel_a) * (value_b - value_a) / (
+            pixel_b - pixel_a
+        )
+
+    points = []
+    for group in groups:
+        if not group.get("id", "").startswith("PathCollection_"):
+            continue
+        marker = group.find(f".//{SVG}use")
+        shape = group.find(f".//{SVG}path")
+        assert marker is not None and shape is not None
+        points.append(
+            (
+                data_coordinate(float(marker.attrib["x"]), "x"),
+                data_coordinate(float(marker.attrib["y"]), "y"),
+                marker.attrib["style"],
+                shape.attrib["d"],
+            )
+        )
+    return points
 
 
 def test_report_from_controlled_records(tmp_path):
@@ -81,7 +124,21 @@ def test_report_from_controlled_records(tmp_path):
         "detection-vs-duration.svg",
         "tokens-vs-detection.svg",
     }
+    expected = {
+        "tokens-vs-duration.svg": [(121, 100), (122, 70)],
+        "detection-vs-duration.svg": [(121, 2)],
+        "tokens-vs-detection.svg": [(2, 100)],
+    }
     for name, figure in figures.items():
+        points = plotted_points(figure)
+        assert len(points) == len(expected[name])
+        for point, coordinates in zip(points, expected[name]):
+            assert point[:2] == pytest.approx(coordinates)
+        assert "#0072b2" in points[0][2]
+        assert "C " in points[0][3]  # Circular success marker.
+        if len(points) == 2:
+            assert "#d55e00" in points[1][2]
+            assert points[1][3].count("L ") == 11  # X-shaped failure marker.
         assert b"native-sleep" in figure
         assert b"Missing coordinates" in figure
         assert b"03 native-sleep (unresolved)" in figure
