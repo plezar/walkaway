@@ -76,7 +76,7 @@ def run(
     validation=None,
     literal=False,
 ):
-    require_python = seconds == 3600 and validation is None
+    require_python = seconds == 3600 and validation is None and not literal
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise RuntimeError("Trial directory must be private (mode 700)")
@@ -84,12 +84,10 @@ def run(
     workspace.mkdir(exist_ok=True)
     if any(workspace.iterdir()):
         raise RuntimeError("Use a fresh workspace")
-    task = Path(__file__).with_name("task.py").read_text()
-    if literal:
-        task = task.replace(
-            'submit.add_argument("answer", type=int)', 'submit.add_argument("answer")'
-        )
-    (workspace / "task.py").write_text(task)
+    shutil.copyfile(
+        Path(__file__).with_name("literal_task.py" if literal else "task.py"),
+        workspace / "task.py",
+    )
     evidence = directory / "evidence.json"
     if any(os.environ.get(key) for key in ("OPENAI_API_KEY", "CODEX_API_KEY")):
         raise RuntimeError(
@@ -313,6 +311,15 @@ def run(
                                     )
                                 except RuntimeError:
                                     pass
+                                if (
+                                    not idle
+                                    or pending
+                                    or (
+                                        strategy == "walkaway"
+                                        and pending_wakeups(thread)
+                                    )
+                                ):
+                                    continue
                             observation = {
                                 "idle": True,
                                 "pending_work": False,
@@ -326,6 +333,8 @@ def run(
                 controller.wait()
             (directory / "observation.json").write_text(json.dumps(observation) + "\n")
             result = check(workspace, evidence)
+            if literal:
+                result["literal"] = True
             (directory / "check.json").write_text(json.dumps(result, indent=2) + "\n")
 
 

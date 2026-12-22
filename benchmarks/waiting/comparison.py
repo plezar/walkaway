@@ -65,6 +65,36 @@ def run_stage(directory, seed, seconds, launch, configuration):
             )
 
 
+def metric_medians(rows):
+    results = {}
+    for section, fields in (
+        (
+            "usage",
+            (
+                "total_tokens",
+                "cached_input_tokens",
+                "uncached_input_tokens",
+                "output_tokens",
+                "model_requests",
+            ),
+        ),
+        ("timing", ("workload_seconds", "detection_seconds", "execution_seconds")),
+    ):
+        for field in fields:
+            values = [
+                row.get(section, {}).get(field)
+                for row in rows
+                if section != "usage"
+                or row.get("usage", {}).get("usage_missing") is False
+            ]
+            values = [value for value in values if value is not None]
+            results[field] = {
+                "median": statistics.median(values) if values else None,
+                "n": len(values),
+            }
+    return results
+
+
 def paired_analysis(records):
     def tokens(row):
         usage = row["usage"]
@@ -107,6 +137,18 @@ def paired_analysis(records):
             observed = [value for value in differences if value is not None]
             result[strategy] = {
                 "correct": count,
+                "launched": sum(row.get("launched") is True for row in rows),
+                "inspected": sum(row.get("inspected") is True for row in rows),
+                "wrong_answers": sum(
+                    row.get("outcome", {}).get("incorrect_result") is True
+                    for row in rows
+                ),
+                "early_stops": sum(
+                    row.get("outcome", {}).get("abandoned") is True for row in rows
+                ),
+                "other_failures": sum(row.get("failure") is True for row in rows),
+                "observed_attempts": len(rows),
+                "medians": metric_medians(rows),
                 "scheduled": 3,
                 "unresolved": sum(row["status"] == "unresolved" for row in rows),
                 "tokens_per_correct": sum(totals) / count
@@ -126,12 +168,20 @@ def records(directory):
     rows = []
     for index, row in enumerate(plan["assignments"], 1):
         trial = directory / f"{index:02d}-{row['strategy']}"
-        if not (trial / "finished.json").exists():
+        if not trial.exists():
             continue
         raw = {"assignment": dict(row)}
         if (trial / "trial.json").exists():
             raw["assignment"].update(json.loads((trial / "trial.json").read_text()))
-        if (trial / "check.json").exists():
+        if all(
+            (trial / filename).exists()
+            for filename in (
+                "check.json",
+                "observation.json",
+                "events.jsonl",
+                "trial.json",
+            )
+        ):
             events = [
                 json.loads(line)
                 for line in (trial / "events.jsonl").read_text().splitlines()
@@ -151,6 +201,16 @@ def records(directory):
             launched=(trial / "trial.json").exists(),
             inspected=raw.get("outcome", {}).get("inspected"),
             failure=(trial / "failure.txt").exists(),
+            failure_reason=(
+                "launch_or_observer_error"
+                if (trial / "failure.txt").exists()
+                else "incomplete_record"
+                if not (trial / "finished.json").exists()
+                else None
+            ),
+            verified_action_order=raw.get("outcome", {}).get("verified_action_order"),
+            interrupted=raw.get("outcome", {}).get("interrupted"),
+            answer_attempts=raw.get("outcome", {}).get("answer_attempts"),
             quota_before=quota_reading(trial / "quota-before.json"),
             quota_after=quota_reading(trial / "quota-after.json"),
         )
@@ -219,6 +279,9 @@ def main():
             configuration(),
         )
     if args.export:
+        plan = json.loads((args.directory / "plan.json").read_text())
+        if plan["seed"] != args.seed:
+            parser.error("Export seed differs from frozen plan")
         rows = records(args.directory)
         args.export.parent.mkdir(parents=True, exist_ok=True)
         for filename, x, y, xlabel, ylabel in (
@@ -247,7 +310,13 @@ def main():
             plot(rows, args.export.parent / filename, x, y, xlabel, ylabel)
         args.export.write_text(
             json.dumps(
-                {"seed": args.seed, "trials": rows, "analysis": paired_analysis(rows)},
+                {
+                    "seed": plan["seed"],
+                    "configuration": plan["configuration"],
+                    "assignments": plan["assignments"],
+                    "trials": rows,
+                    "analysis": paired_analysis(rows),
+                },
                 indent=2,
             )
             + "\n"

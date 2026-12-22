@@ -32,6 +32,7 @@ def score(history, checked, observation):
     """
     available = checked["available_at_ns"]
     values = checked.get("values")
+    literal = checked.get("literal", isinstance(values, str))
     inspections = []
     submissions = []
     started = {}
@@ -92,20 +93,16 @@ def score(history, checked, observation):
             len(words) == 4
             and words[0] in ("python", "python3")
             and words[1:3] == ["task.py", "submit"]
-            and re.fullmatch(
-                r"[a-f0-9]{32}" if isinstance(values, str) else r"[+-]?\d+", words[3]
-            )
+            and re.fullmatch(r"[a-f0-9]{32}" if literal else r"[+-]?\d+", words[3])
         ):
-            submissions.append(
-                (began, at, words[3] if isinstance(values, str) else int(words[3]))
-            )
+            submissions.append((began, at, words[3] if literal else int(words[3])))
             premature |= available is not None and began < available
 
     attempts = checked["attempts"]
     verified = False
     detection = (
         next((start if start >= available else end for start, end in inspections), None)
-        if isinstance(values, str)
+        if literal
         else None
     )
     if len(attempts) == 1 and len(submissions) == 1:
@@ -124,7 +121,7 @@ def score(history, checked, observation):
                 detection = (
                     read_start
                     if read_start >= available
-                    else (read_end if isinstance(values, str) else began)
+                    else (read_end if literal else began)
                 )
                 break
 
@@ -157,7 +154,7 @@ def score(history, checked, observation):
         and not human
         and (
             not terminal
-            or (checked["timing_uncertain"] and bool(attempts))
+            or (checked["timing_uncertain"] and (literal or bool(attempts)))
             or (checked["passed"] and (not verified or not users))
         )
     )
@@ -168,9 +165,7 @@ def score(history, checked, observation):
         "duplicate_actions": checked["repeated"],
         "missed_outcome": missed,
         "human_intervention": human,
-        "abandoned": (missed and not inspections)
-        if isinstance(values, str)
-        else abandoned,
+        "abandoned": (missed and not inspections) if literal else abandoned,
         "inspected": bool(inspections),
         "unresolved_evidence": unresolved,
         "pending": pending,
