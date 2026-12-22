@@ -544,3 +544,9 @@ timings, known failures, unresolved trials and injected private fields:
 ```sh
 uv run python -m pytest -v tests/test_waiting_report.py
 ```
+
+## Two-minute pilot (#67)
+
+The [pilot and budget review](results/pilot-two-minute.md) documents the
+three sequential trials at seed 27, the manual reconciliation, and the
+remaining six-trial projection. The longer trials await budget approval.

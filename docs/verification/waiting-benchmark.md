@@ -1,6 +1,6 @@
 # Does Walkaway save Codex tokens while preserving timely, reliable autonomous continuation?
 
-This is an experiment plan. No comparative results are available yet.
+The two-minute pilot has completed. See the [results and budget review](../../benchmarks/waiting/results/pilot-two-minute.md). The remaining six trials await user approval.
 
 ## Comparison
 
