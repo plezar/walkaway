@@ -19,8 +19,24 @@ def test_seeded_pilot_stops_after_one_trial_per_strategy(tmp_path):
     run(tmp_path, 27, launch)
     assert len(calls) == 3
     run(tmp_path, 27, launch, reviewed=True)
+    assert calls == list(assignments(27))[:6]
+    run(tmp_path, 27, launch, reviewed=True)
+    assert len(calls) == 6
+    run(tmp_path, 27, launch, reviewed=True, final_reviewed=True)
     assert calls == list(assignments(27))
     assert [seconds for seconds, _ in calls] == [120] * 3 + [900] * 3 + [3600] * 3
+
+
+def test_final_stage_cannot_skip_review_of_fifteen_minute_trials(tmp_path):
+    import pytest
+
+    def launch(directory, seconds, strategy):
+        (directory / "check.json").write_text("{}")
+
+    run(tmp_path, 27, launch)
+    with pytest.raises(ValueError, match="Complete and review"):
+        run(tmp_path, 27, launch, reviewed=True, final_reviewed=True)
+    assert len(list(tmp_path.glob("*/check.json"))) == 3
 
 
 def test_review_cannot_be_skipped(tmp_path):

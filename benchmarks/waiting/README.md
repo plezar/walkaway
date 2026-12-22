@@ -370,11 +370,29 @@ uv run python benchmarks/waiting/pilot.py "$pilot_dir" --seed 27
 
 The manifest records the seed, assignments, and order before launches. The
 runner runs only three 120-second trials, one per strategy. Inspect and
-summarize each local trial, then obtain the user's review of remaining usage
-before passing `--reviewed` with the same directory and seed. This resumes
-with the three 900-second trials and then the three 3600-second trials. A
+summarize each local trial, then obtain the user's explicit approval of the
+15-minute budget before passing `--reviewed` with the same directory and
+seed. This resumes with the three 900-second trials. Review subscription
+usage and token totals for these trials with the user before passing both
+`--reviewed --final-reviewed` to start the three 3600-second trials. A
 partially recorded trial is retained for manual reconciliation. The runner
 never overwrites it or silently substitutes a new attempt.
+
+For the historical 30-second cadence pilot, preserve the original directory.
+Repeat its Walkaway trial alone using the five-second revision:
+
+```sh
+repeat_dir=$(mktemp -d /tmp/waiting-repeat.XXXXXX)
+git rev-parse HEAD > "$repeat_dir/revision.txt"
+uv run python benchmarks/waiting/environment.py "$repeat_dir" \
+    --seconds 120 --strategy walkaway
+```
+
+For the remaining stages use a fresh private pilot directory with the same
+seed and manifest. Link its first two trial directories to the original
+native trials and its third trial directory to this completed repeat. This
+keeps the original results intact. Record the checkout revision and effective
+monitor intervals for each subsequent Walkaway trial.
 
 For separate instrumentation validation, start fresh directories and explicitly
 request the idle and active delivery variants, respectively. These validation

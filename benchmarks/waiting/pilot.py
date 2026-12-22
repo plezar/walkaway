@@ -22,7 +22,7 @@ def assignments(seed):
         yield from ((seconds, strategy) for strategy in order)
 
 
-def run(directory, seed, launch, *, reviewed=False):
+def run(directory, seed, launch, *, reviewed=False, final_reviewed=False):
     """Serialize trials, preserving assignment even on an interrupted run."""
     plan = {"seed": seed, "assignments": list(map(list, assignments(seed)))}
     if directory.stat().st_mode & 0o077:
@@ -35,18 +35,21 @@ def run(directory, seed, launch, *, reviewed=False):
             not observation.exists() or exhausted(json.loads(observation.read_text()))
         )
 
-    if reviewed and not all(
+    if final_reviewed and not reviewed:
+        raise ValueError("Complete and review each preceding stage before continuing")
+    reviewed_count = 6 if final_reviewed else 3 if reviewed else 0
+    if reviewed_count and not all(
         complete(directory / f"{index:02d}-{strategy}")
-        for index, (_, strategy) in enumerate(plan["assignments"][:3], 1)
+        for index, (_, strategy) in enumerate(plan["assignments"][:reviewed_count], 1)
     ):
-        raise ValueError("Complete and review the first three trials before continuing")
+        raise ValueError("Complete and review each preceding stage before continuing")
     if manifest.exists():
         if json.loads(manifest.read_text()) != plan:
             raise ValueError("Existing pilot plan differs")
     else:
         manifest.write_text(json.dumps(plan, indent=2) + "\n")
     for index, (seconds, strategy) in enumerate(plan["assignments"], 1):
-        if index > 3 and not reviewed:
+        if index > reviewed_count + 3:
             break
         trial = directory / f"{index:02d}-{strategy}"
         if complete(trial):
@@ -62,9 +65,20 @@ if __name__ == "__main__":
     parser.add_argument(
         "--reviewed",
         action="store_true",
-        help="User reviewed shortest trials and authorized continuation",
+        help="User reviewed shortest trials and authorized the 15-minute stage",
+    )
+    parser.add_argument(
+        "--final-reviewed",
+        action="store_true",
+        help="User reviewed the 15-minute stage and authorized the 60-minute stage",
     )
     args = parser.parse_args()
     from environment import launch
 
-    run(args.directory.resolve(), args.seed, launch, reviewed=args.reviewed)
+    run(
+        args.directory.resolve(),
+        args.seed,
+        launch,
+        reviewed=args.reviewed,
+        final_reviewed=args.final_reviewed,
+    )

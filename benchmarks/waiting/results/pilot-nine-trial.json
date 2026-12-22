@@ -1,0 +1,201 @@
+{
+  "seed": 27,
+  "trials": [
+    {
+      "assignment": {
+        "strategy": "native",
+        "seconds": 120.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "timing": {
+        "workload_seconds": 120.008555,
+        "detection_seconds": 1.644657,
+        "execution_seconds": 1.54447822
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 7,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "usage": {
+        "total_tokens": 187951,
+        "cached_input_tokens": 173761,
+        "uncached_input_tokens": 13640,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 550,
+        "model_requests": 11,
+        "observed_usage_increments": 11,
+        "context_growth_tokens": 6410,
+        "estimated_api_equivalent_usd": 0.00337661,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "verified_action_order": true,
+        "answer_attempts": 1
+      },
+      "verification": "automated and transcript review"
+    },
+    {
+      "assignment": {
+        "strategy": "native-sleep",
+        "seconds": 120.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "timing": {
+        "workload_seconds": 120.006284,
+        "detection_seconds": 13.990311,
+        "execution_seconds": 1.801454474
+      },
+      "observed_choices": {
+        "sleep": 4,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 8,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "usage": {
+        "total_tokens": 235892,
+        "cached_input_tokens": 221631,
+        "uncached_input_tokens": 13751,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 510,
+        "model_requests": 14,
+        "observed_usage_increments": 14,
+        "context_growth_tokens": 6474,
+        "estimated_api_equivalent_usd": 0.0038464099999999998,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "verified_action_order": true,
+        "answer_attempts": 1
+      },
+      "verification": "automated and transcript review"
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 187728,
+        "cached_input_tokens": 170584,
+        "uncached_input_tokens": 16447,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 697,
+        "model_requests": 10,
+        "observed_usage_increments": 10,
+        "context_growth_tokens": 9196,
+        "estimated_api_equivalent_usd": 0.00369904,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "human_intervention": false,
+        "abandoned": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": true,
+        "attempted_trials": 1,
+        "answer_attempts": 1
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 2,
+        "command_execution": 8,
+        "wake_up": 1
+      },
+      "timing": {
+        "workload_seconds": 120.003728,
+        "detection_seconds": 7.2608,
+        "execution_seconds": 1.899128687
+      },
+      "turns_completed": 2,
+      "assignment": {
+        "strategy": "walkaway",
+        "seconds": 120.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": true,
+        "walkaway_version": "walkaway 0.4.2",
+        "walkaway_revision": "4006cb0609525d28cf06336de4e5a85ba1821cb3",
+        "local_wake_up_interval_seconds": 5,
+        "remote_policy_check_interval_seconds": 30
+      },
+      "verification": "Automated checker and all 10 cumulative usage increments independently matched to the transcript; initial turn ended before publication, genuine Wake-up started the second turn; dataset read and correct single submission followed.",
+      "wake_up_latency_seconds": 3.641604,
+      "delegated_exit_latency_seconds": 0.013061,
+      "first_turn_tokens": 105081
+    }
+  ],
+  "historical_comparison": {
+    "source": "pilot-two-minute.json",
+    "trial": 3,
+    "local_wake_up_interval_seconds": 30,
+    "remote_policy_check_interval_seconds": 30,
+    "walkaway_revision": "496bc7194734d1c6bc832b81203df1f2da110b5f",
+    "revision_evidence": "Reconstructed from the Git history and original launch time; the runtime source retained a 30-second monitor loop."
+  }
+}
