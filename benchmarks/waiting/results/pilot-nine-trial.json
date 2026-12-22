@@ -188,6 +188,197 @@
       "wake_up_latency_seconds": 3.641604,
       "delegated_exit_latency_seconds": 0.013061,
       "first_turn_tokens": 105081
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 309985,
+        "cached_input_tokens": 295099,
+        "uncached_input_tokens": 14039,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 847,
+        "model_requests": 18,
+        "observed_usage_increments": 18,
+        "context_growth_tokens": 6792,
+        "estimated_api_equivalent_usd": 0.00477839,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "human_intervention": false,
+        "abandoned": true,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": false,
+        "attempted_trials": 1,
+        "answer_attempts": 0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 5,
+        "wake_up": 0
+      },
+      "timing": {
+        "workload_seconds": 900.013644,
+        "detection_seconds": null,
+        "execution_seconds": null
+      },
+      "turns_completed": 1,
+      "assignment": {
+        "strategy": "native",
+        "seconds": 900.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "verification": "All 18 cumulative usage increments matched the transcript. Agent polled until the result was still unavailable, ended its only turn 516.426 seconds before publication, and never submitted an answer. Independent checker confirms missing answer; observer confirms idle with no pending work or Wake-ups."
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 456102,
+        "cached_input_tokens": 440892,
+        "uncached_input_tokens": 14355,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 855,
+        "model_requests": 26,
+        "observed_usage_increments": 26,
+        "context_growth_tokens": 7082,
+        "estimated_api_equivalent_usd": 0.00627192,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "human_intervention": false,
+        "abandoned": true,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": false,
+        "attempted_trials": 1,
+        "answer_attempts": 0
+      },
+      "observed_choices": {
+        "sleep": 11,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 14,
+        "wake_up": 0
+      },
+      "timing": {
+        "workload_seconds": 900.001012,
+        "detection_seconds": null,
+        "execution_seconds": null
+      },
+      "turns_completed": 1,
+      "assignment": {
+        "strategy": "native-sleep",
+        "seconds": 900.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": false,
+        "walkaway_version": null
+      },
+      "verification": "All 26 cumulative usage increments matched the transcript. Agent used 11 standalone sleeps and checked for the result, ended its only turn 539.700 seconds before publication, and never submitted an answer. Independent checker confirms missing answer; observer confirms idle with no pending work or Wake-ups."
+    },
+    {
+      "usage": {
+        "usage_missing": false,
+        "total_tokens": 164578,
+        "cached_input_tokens": 148414,
+        "uncached_input_tokens": 15490,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 674,
+        "model_requests": 9,
+        "observed_usage_increments": 9,
+        "context_growth_tokens": 8238,
+        "estimated_api_equivalent_usd": 0.00337014,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": true,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "human_intervention": false,
+        "abandoned": true,
+        "unresolved_evidence": false,
+        "pending": false,
+        "interrupted": false,
+        "verified_action_order": true,
+        "attempted_trials": 1,
+        "answer_attempts": 1
+      },
+      "observed_choices": {
+        "sleep": 1,
+        "walkaway_run": 1,
+        "walkaway_status": 3,
+        "command_execution": 7,
+        "wake_up": 1
+      },
+      "timing": {
+        "workload_seconds": 900.010109,
+        "detection_seconds": 6.161143,
+        "execution_seconds": 1.889883719
+      },
+      "turns_completed": 1,
+      "assignment": {
+        "strategy": "walkaway",
+        "seconds": 900.0,
+        "validation": null,
+        "codex_version": "0.179.0",
+        "app_server_version": "0.179.0",
+        "model": "gpt-6-luna",
+        "reasoning_effort": "low",
+        "sandbox": "dangerFullAccess",
+        "subscription": true,
+        "walkaway_available": true,
+        "walkaway_version": "walkaway 0.4.2",
+        "walkaway_revision": "510992981d2c587d1835f79594d6ff1c321c0805",
+        "local_wake_up_interval_seconds": 5,
+        "remote_policy_check_interval_seconds": 30
+      },
+      "verification": "All nine cumulative usage increments matched the transcript. Wake-up interrupted an active native sleep. Manual review of the combined status-and-result command confirms the independent dataset was read after publication and before one literal submission; the answer was incorrect. The automated scorer missed the combined read, so detection and execution timing and verified action order are manually reconciled; correctness remains false.",
+      "wake_up_latency_seconds": 4.078,
+      "delegated_exit_latency_seconds": 0.086215
     }
   ],
   "historical_comparison": {
@@ -197,5 +388,18 @@
     "remote_policy_check_interval_seconds": 30,
     "walkaway_revision": "496bc7194734d1c6bc832b81203df1f2da110b5f",
     "revision_evidence": "Reconstructed from the Git history and original launch time; the runtime source retained a 30-second monitor loop."
-  }
+  },
+  "preflight_failures": [
+    {
+      "stage_seconds": 900,
+      "assigned_strategy": "native-sleep",
+      "phase": "daemon socket connection, before thread creation and prompt",
+      "failure": "AF_UNIX path too long",
+      "workload_started": false,
+      "model_requests": 0,
+      "token_usage": 0,
+      "authorization": "Existing 15-minute stage approval covers rerunning the failed preflight only",
+      "recovery": "Shorter private pilot directory; preserve the failed attempt and all completed trial directories"
+    }
+  ]
 }

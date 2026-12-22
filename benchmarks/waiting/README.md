@@ -398,6 +398,13 @@ native trials and its third trial directory to this completed repeat. This
 keeps the original results intact. Record the checkout revision and effective
 monitor intervals for each subsequent Walkaway trial.
 
+Choose a short temporary directory prefix, such as `/tmp/w68.XXXXXX`.
+The resolved path to the app-server Unix socket includes the strategy's
+trial name and Codex home. An overly long path can fail before the
+Conversation starts. Preserve the failed preflight directory, and resume
+from a shorter private directory linking the completed trials and copying
+the same manifest.
+
 For separate instrumentation validation, start fresh directories and explicitly
 request the idle and active delivery variants, respectively. These validation
 prompts include mechanical instructions for exercising the delivery path and
