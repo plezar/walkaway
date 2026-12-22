@@ -184,3 +184,7 @@ observations remain under the original protocol. Task-correctness and
 follow-up token comparisons across durations must account for the amendment.
 The additional calculation request may modestly increase the one-hour
 token estimate for agents that reach the follow-up.
+
+On 2026-12-22 at 14:51 UTC, the user approved the 60-minute stage on
+subscription-only access after reviewing the updated full-duration
+projection of 6,577,985 tokens and the Python-calculation amendment.
