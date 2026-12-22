@@ -58,6 +58,20 @@ def test_strategy_prompts_only_add_agreed_preference():
     ) == prompt("native")
 
 
+def test_one_hour_trials_require_python_calculation_for_every_strategy():
+    from benchmarks.waiting.native_trial import prompt
+
+    instruction = (
+        "After inspecting the completed dataset, use a separate Python tool "
+        "command to calculate the median (for example, using statistics.median) "
+        "before submitting the answer."
+    )
+    for strategy in ("native", "native-sleep", "walkaway"):
+        assert prompt(strategy, require_python=True) == (
+            prompt(strategy) + "\n\n" + instruction
+        )
+
+
 def test_pending_observation_does_not_qualify_for_review(tmp_path):
     import pytest
 

@@ -405,6 +405,15 @@ Conversation starts. Preserve the failed preflight directory, and resume
 from a shorter private directory linking the completed trials and copying
 the same manifest.
 
+For the 60-minute stage, every strategy receives an additional identical
+instruction to use a separate Python command (for example, using
+`statistics.median`) after inspecting the completed dataset and before
+submitting the answer. This protocol amendment follows the 15-minute
+Walkaway trial's arithmetic error. The observer records whether the
+instruction was followed; the independent answer checker still determines
+correctness. Earlier durations preserve their original instructions and
+outcomes.
+
 For separate instrumentation validation, start fresh directories and explicitly
 request the idle and active delivery variants, respectively. These validation
 prompts include mechanical instructions for exercising the delivery path and

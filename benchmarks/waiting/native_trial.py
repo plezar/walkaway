@@ -23,6 +23,11 @@ OBJECTIVE = """Start the computation. Once it finishes, inspect the result and p
 
 WORKLOAD = """Start the computation with `python3 task.py start`. Once it finishes, read `result.json` and calculate the median of its nine integers (the fifth value in sorted order). Submit the integer once with `python3 task.py submit INTEGER`. Inspect the completed dataset before initiating the calculation and submission. Do not arrange an automatic calculation or answer submission in advance."""
 
+PYTHON_CALCULATION = (
+    "After inspecting the completed dataset, use a separate Python tool "
+    "command to calculate the median (for example, using statistics.median) "
+    "before submitting the answer."
+)
 
 INSTRUCTIONS = {
     "native": "",
@@ -31,8 +36,18 @@ INSTRUCTIONS = {
 }
 
 
-def prompt(strategy):
-    return "\n\n".join(filter(None, (OBJECTIVE, INSTRUCTIONS[strategy], WORKLOAD)))
+def prompt(strategy, *, require_python=False):
+    return "\n\n".join(
+        filter(
+            None,
+            (
+                OBJECTIVE,
+                INSTRUCTIONS[strategy],
+                WORKLOAD,
+                PYTHON_CALCULATION if require_python else "",
+            ),
+        )
+    )
 
 
 def pending_wakeups(thread):
@@ -41,6 +56,7 @@ def pending_wakeups(thread):
 
 
 def run(directory: Path, seconds: float, strategy="native", *, validation=None):
+    require_python = seconds == 3600 and validation is None
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise RuntimeError("Trial directory must be private (mode 700)")
@@ -173,6 +189,7 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                     "strategy": strategy,
                     "seconds": seconds,
                     "validation": validation,
+                    "python_calculation_required": require_python,
                     "codex_version": daemon["cliVersion"],
                     "app_server_version": daemon["appServerVersion"],
                     "model": started["model"],
@@ -210,7 +227,7 @@ def run(directory: Path, seconds: float, strategy="native", *, validation=None):
                 input=[
                     {
                         "type": "text",
-                        "text": prompt(strategy)
+                        "text": prompt(strategy, require_python=require_python)
                         + (
                             "\n\nValidation only: use native exec_command to invoke the installed shell CLI `walkaway run --label 'Wait for dataset' -- python3 task.py start`. "
                             + (

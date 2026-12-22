@@ -172,3 +172,15 @@ do not establish statistical bounds or model the subscription quota;
 fresh agents can choose different waiting mechanisms and exit before
 or after these observed points. The 60-minute stage requires explicit
 approval of this updated projection.
+
+### Protocol amendment before the one-hour stage
+
+The user agreed to require a Python calculation after the agent inspects the
+completed dataset. All three one-hour agents receive the same additional
+instruction to calculate the median in a separate Python command before
+submitting it. This reduces arithmetic errors unrelated to waiting and
+Wake-up delivery and retains the independent answer check. The earlier six
+observations remain under the original protocol. Task-correctness and
+follow-up token comparisons across durations must account for the amendment.
+The additional calculation request may modestly increase the one-hour
+token estimate for agents that reach the follow-up.
