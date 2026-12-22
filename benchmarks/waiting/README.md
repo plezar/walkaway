@@ -409,10 +409,10 @@ For the 60-minute stage, every strategy receives an additional identical
 instruction to use a separate Python command (for example, using
 `statistics.median`) after inspecting the completed dataset and before
 submitting the answer. This protocol amendment follows the 15-minute
-Walkaway trial's arithmetic error. The observer records whether the
-instruction was followed; the independent answer checker still determines
-correctness. Earlier durations preserve their original instructions and
-outcomes.
+Walkaway trial's arithmetic error. Review the saved transcript to record
+whether the instruction was followed. The independent answer checker
+still determines correctness. Earlier durations preserve their original
+instructions and outcomes.
 
 For separate instrumentation validation, start fresh directories and explicitly
 request the idle and active delivery variants, respectively. These validation
@@ -523,9 +523,10 @@ uv run --group benchmark python benchmarks/waiting/report.py \
 Use one input file per cohort. The existing strategy validation and native
 demonstration records are instrumentation evidence and should be reported
 separately from the pilot and disruption tests. For the pilot, collect one
-`measure.py` summary per attempted trial (including incomplete trials), in
-the recorded launch order. Wrap the summaries in a JSON object with a
-`trials` array and the recorded numeric `seed`. Each summary contains its
+`measure.py` summary per launched Conversation (including incomplete trials),
+in the recorded launch order. Retain preflight failures before Conversation
+creation separately in the source record. Wrap the summaries in a JSON
+object with a `trials` array and the recorded numeric `seed`. Each summary contains its
 `assignment`, `usage`, `timing`, and `outcome` from the scorer. For a trial
 with no further evidence, retain its assignment and omit unavailable fields.
 An input may also be a plain JSON array or an object with a `records` array,
