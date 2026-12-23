@@ -841,6 +841,66 @@ test -f report.ready
     assert not Path("queue-checks").exists()
 
 
+@pytest.mark.parametrize("outcome", ["succeeded", "failed"])
+def test_watch_existing_local_workload_once(cli, outcome):
+    policy = Path(__file__).resolve().parents[1] / "skills/walkaway/check-local-outcome"
+    turns = []
+    # The producer has its own lifecycle and publishes its terminal result
+    # atomically, after the watch has been registered.
+    with (
+        subprocess.Popen(
+            [
+                "/bin/sh",
+                "-c",
+                (
+                    "echo started >> starts; read -r outcome && "
+                    'printf "%s\\n" "$outcome" > outcome.tmp && mv outcome.tmp outcome'
+                ),
+            ],
+            stdin=subprocess.PIPE,
+            text=True,
+        ) as producer,
+        unix_serve(
+            idle_daemon_responder(turns, "local-watch-turn"), "daemon.sock"
+        ) as server,
+    ):
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            deadline = time.monotonic() + 5
+            while not Path("starts").exists():
+                assert time.monotonic() < deadline, "Producer did not start"
+                time.sleep(0.02)
+            submitted = cli(
+                "run", "--label", "Watch local workload", "--policy", str(policy)
+            )
+            [waiting] = cli("monitor", "--once")
+            assert waiting["state"] == "watching"
+            assert waiting["wake_up"] is None
+            assert turns == []
+            assert producer.poll() is None
+
+            producer.communicate(outcome + "\n", timeout=5)
+            assert producer.returncode == 0
+            [delivered] = cli("monitor", "--once")
+            assert delivered["id"] == submitted["id"]
+            assert delivered["state"] == "condition-met"
+            assert delivered["wake_up"]["state"] == "delivered"
+            assert delivered["wake_up"]["turn_id"] == "local-watch-turn"
+            assert cli("monitor", "--once") == [delivered]
+        finally:
+            if producer.poll() is None:
+                producer.kill()
+
+    [turn] = turns
+    assert turn["threadId"] == "original"
+    assert (
+        f'Watch {submitted["id"]} "Watch local workload" met its Rendezvous condition'
+        in turn["input"][0]["text"]
+    )
+    assert Path("starts").read_text() == "started\n"
+    assert Path("outcome").read_text() == outcome + "\n"
+
+
 def test_run_requires_a_command_or_policy(cli):
     result = subprocess.run(
         ["walkaway", "run"], check=False, capture_output=True, text=True

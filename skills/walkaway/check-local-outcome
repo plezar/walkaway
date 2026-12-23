@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run from the existing workload's dedicated working directory.
+[ -e outcome ] || exit 1
+result=$(cat outcome) || exit 2
+case "$result" in
+    succeeded|failed) exit 0 ;;
+    *) echo "Invalid workload outcome: $result" >&2; exit 2 ;;
+esac

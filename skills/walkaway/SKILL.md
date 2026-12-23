@@ -69,12 +69,23 @@ away. Do not repeat that reminder on later handoffs in the same session.
 Run Walkaway from the originating conversation so it inherits that
 conversation's address from the environment. Never set, override, or unset
 the environment variables that identify the conversation, and never
-substitute another conversation's address. Run `walkaway run --label "Describe the job" -- COMMAND [ARG ...]`
+substitute another conversation's address.
+
+Before starting a workload, decide how to hand it off. If it has yet to start,
+let Walkaway launch it. If it is already running (including a command started
+by a background tool or a previous turn), register a policy-only watch using
+its existing run reference and outcome evidence. Never pass its start command
+to Walkaway again.
+
+### Launch new local work
+
+Run `walkaway run --label "Describe the job" -- COMMAND [ARG ...]`
 in the intended project working directory. Always pass a short `--label`
 describing the job’s purpose (one line, at most 80 characters). Local delegation needs no SSH or
 scheduler configuration. Walkaway checks monitor and conversation access
 before launch. On a preflight error, report the diagnostic and continue ordinary
-execution and polling under the user's resource rules. Do not require a
+execution and polling under the user's resource rules if the workload has
+not started or a watch cannot be registered. Do not require a
 session restart to continue their task. If acceptance is uncertain, inspect
 `walkaway status` and reconcile before retrying or falling back.
 
@@ -82,6 +93,43 @@ After an accepted handoff, report the job ID, finish independent work, and
 end the turn so Walkaway can wake the conversation. On Wake-up, inspect
 `walkaway status`, the exit code, and saved output before continuing the
 original task. A Wake-up alone does not prove success.
+
+### Watch existing local work
+
+Suppose a local computation is already running in a dedicated run directory
+and its producer publishes an `outcome` file containing either `succeeded`
+or `failed` by atomically renaming a temporary file at completion. From that
+directory, save the example [check-local-outcome](./check-local-outcome) as
+an executable at `./check-local-outcome` and run:
+
+```sh
+chmod +x ./check-local-outcome
+walkaway run --label "Wait for local computation" --policy ./check-local-outcome
+```
+
+Use the [policy-writing skill](../rendezvous-policy/SKILL.md) to adapt the
+check to the original workload's actual evidence. Confirm the evidence is
+specific to the current run, published only when the condition is met, and
+accessible to the monitor. A PID disappearing or a partial output file
+appearing cannot establish a successful outcome. A producer that can fail
+without publishing an outcome needs a separate trustworthy failure signal.
+A policy-only watch has no launch stdout or launch exit code. The example
+wakes for either recorded outcome. After acceptance, report the watch's job ID,
+finish independent work, and end the turn. On Wake-up, inspect `walkaway status`,
+read the outcome file, and check the original workload's saved logs or results
+to determine what happened.
+
+If a launch was accidentally duplicated or a handoff failed, report the
+diagnostic and inspect `walkaway status` to determine which job or watch was
+accepted. Reconcile uncertain acceptance before registering another watch.
+Check the original workload independently. A failed duplicate command's
+exit code describes that attempt. If the original workload remains active,
+reuse any accepted watch covering it, or register a policy-only watch for
+that workload. If registration is unavailable, continue monitoring the
+original work by its existing reference under the user's resource rules.
+Do not restart the workload as part of recovery.
+
+### Scheduler work
 
 For scheduler work, follow the site's access and resource rules and read its
 scheduler guide. Use `walkaway run --label "Describe the job" --policy ./check-result -- COMMAND [ARG ...]`
