@@ -83,11 +83,12 @@ Run `walkaway run --label "Describe the job" -- COMMAND [ARG ...]`
 in the intended project working directory. Always pass a short `--label`
 describing the job’s purpose (one line, at most 80 characters). Local delegation needs no SSH or
 scheduler configuration. Walkaway checks monitor and conversation access
-before launch. On a preflight error, report the diagnostic and continue ordinary
-execution and polling under the user's resource rules if the workload has
-not started or a watch cannot be registered. Do not require a
-session restart to continue their task. If acceptance is uncertain, inspect
-`walkaway status` and reconcile before retrying or falling back.
+before launch. On a preflight error, report the diagnostic. If acceptance is
+uncertain, inspect `walkaway status` and reconcile before retrying or falling
+back. Once you confirm the workload has never started, you can launch it
+directly and poll it under the user's resource rules. For work that has
+already started, follow the watch and recovery instructions below. Do not
+require a session restart to continue the task.
 
 After an accepted handoff, report the job ID, finish independent work, and
 end the turn so Walkaway can wake the conversation. On Wake-up, inspect
