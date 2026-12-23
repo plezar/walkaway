@@ -421,8 +421,12 @@ def comparison_tradeoff_plot(trials, output):
     plt.close(fig)
 
 
-def repeated_comparison_figures(trials, output):
+def repeated_comparison_figures(trials, output, durations=DURATIONS):
     """Show each scheduled attempt on its own row or in its duration panel."""
+    count = len(durations)
+    height = 2.5 + 3 * count
+    # Margins are fractions of the height, set for the three-duration figure.
+    margin = 11.5 / height
     plt.rcParams.update({"svg.hashsalt": "walkaway-waiting", "svg.fonttype": "none"})
     for filename, section, metric, title, xlabel in (
         (
@@ -440,18 +444,26 @@ def repeated_comparison_figures(trials, output):
             "Seconds after publication",
         ),
     ):
-        fig, axes = plt.subplots(3, 1, figsize=(10, 11.5), sharex=True)
-        fig.subplots_adjust(left=0.20, right=0.96, top=0.87, bottom=0.085, hspace=0.65)
-        fig.suptitle(title, fontsize=19, fontweight="bold", y=0.97)
+        fig, axes = plt.subplots(
+            count, 1, figsize=(10, height), sharex=True, squeeze=False
+        )
+        fig.subplots_adjust(
+            left=0.20,
+            right=0.96,
+            top=1 - 0.13 * margin,
+            bottom=0.085 * margin,
+            hspace=0.65,
+        )
+        fig.suptitle(title, fontsize=19, fontweight="bold", y=1 - 0.03 * margin)
         fig.text(
             0.5,
-            0.93,
+            1 - 0.07 * margin,
             "Each row is one attempt, grouped by randomized block",
             ha="center",
             fontsize=11,
         )
         maximum = max((t[section][metric] or 0 for t in trials), default=1) or 1
-        for ax, duration in zip(axes, DURATIONS):
+        for ax, duration in zip(axes[:, 0], durations):
             rows = sorted(
                 (t for t in trials if t["target_seconds"] == duration),
                 key=lambda t: (t["block"], STRATEGIES.index(t["assigned_strategy"])),
@@ -520,12 +532,15 @@ def repeated_comparison_figures(trials, output):
             loc="lower center",
             ncols=3,
             frameon=False,
-            bbox_to_anchor=(0.5, 0.045),
+            # The published three-duration figure keeps its original layout.
+            bbox_to_anchor=(0.5, 0.045 if count == len(DURATIONS) else 0),
         )
         fig.savefig(output / filename, metadata={"Date": None})
         plt.close(fig)
 
-    fig, axes = plt.subplots(1, 3, figsize=(12.5, 5.2), sharey=True)
+    fig, axes = plt.subplots(
+        1, count, figsize=(5 + 2.5 * count, 5.2), sharey=True, squeeze=False
+    )
     fig.subplots_adjust(left=0.10, right=0.98, top=0.78, bottom=0.24, wspace=0.17)
     fig.suptitle(
         "Token consumption and detection latency",
@@ -540,7 +555,7 @@ def repeated_comparison_figures(trials, output):
         ha="center",
         fontsize=11,
     )
-    for ax, duration in zip(axes, DURATIONS):
+    for ax, duration in zip(axes[0], durations):
         missing = []
         ax.set(title=duration_label(duration), xlabel="Detection (s)", yscale="log")
         ax.grid(alpha=0.2)
@@ -579,7 +594,7 @@ def repeated_comparison_figures(trials, output):
                 color="#475569",
             )
         ax.set_xlim(left=0)
-    axes[0].set_ylabel("Total tokens")
+    axes[0, 0].set_ylabel("Total tokens")
     handles = [
         Line2D(
             [],

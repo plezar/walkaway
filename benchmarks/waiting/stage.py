@@ -1,0 +1,167 @@
+"""Run the scheduled trials of one stage under a frozen plan."""
+
+import json
+import random
+import subprocess
+import time
+
+from walkaway.cli import WAKE_UP_INTERVAL
+
+from .environment import EnvironmentDrift, installed_versions, verify
+from .native_trial import MODEL, OBSERVER_SECONDS, comparison_prompt
+from .pilot import DURATIONS, STRATEGIES
+from .storage import exclusive, write_json
+
+BLOCKS = 3
+
+
+def assignments(seed, durations=DURATIONS):
+    rng = random.Random(seed)
+    rows = []
+    for seconds in durations:
+        for block in range(1, BLOCKS + 1):
+            order = rng.sample(STRATEGIES, len(STRATEGIES))
+            rows.extend(
+                {"seconds": seconds, "block": block, "strategy": strategy}
+                for strategy in order
+            )
+    return rows
+
+
+def configuration(frozen=None):
+    """Observe the current settings, using the release a frozen plan pinned."""
+    release = frozen.get("daemon_release") if frozen else None
+    return {
+        "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
+        "model": MODEL,
+        "effort": "low",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "subscription": True,
+        "revision": subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True
+        ).strip(),
+        **installed_versions(release),
+        "observer_seconds": OBSERVER_SECONDS,
+        "monitor_seconds": WAKE_UP_INTERVAL,
+    }
+
+
+def trial_directory(directory, index, strategy):
+    return directory / f"{index:02d}-{strategy}"
+
+
+def drift_stops(directory):
+    return sorted(directory.glob("drift-[0-9][0-9]"))
+
+
+def _record_drift(directory, index, trial, drift):
+    """Keep the evidence of a stop, and leave the schedule slot open."""
+    stop = directory / f"drift-{len(drift_stops(directory)) + 1:02d}"
+    stop.mkdir(mode=0o700)
+    if trial.exists():
+        # The daemon check precedes the Conversation, so this is no attempt.
+        trial.rename(stop / trial.name)
+    write_json(
+        stop / "drift.json",
+        {
+            "trial": f"{index:02d}",
+            "expected": drift.expected,
+            "observed": drift.observed,
+            "detected_at_ns": time.time_ns(),
+        },
+    )
+
+
+def _frozen_plan(directory, seed, seconds, observe, durations):
+    manifest = directory / "plan.json"
+    schedule = assignments(seed, durations)
+    if manifest.exists():
+        plan = json.loads(manifest.read_text())
+        if plan["seed"] != seed or plan["assignments"] != schedule:
+            raise ValueError("Frozen plan differs")
+        return plan
+    if seconds != durations[0]:
+        raise ValueError("Previous stage missing")
+    settings = observe(None)
+    if missing := [key for key, value in settings.items() if value is None]:
+        raise RuntimeError(f"Cannot freeze an unknown {', '.join(missing)}")
+    plan = {"seed": seed, "assignments": schedule, "configuration": settings}
+    write_json(manifest, plan)
+    return plan
+
+
+def _hold(directory):
+    return exclusive(
+        directory / "stage.lock", "A stage is already running in this directory"
+    )
+
+
+def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
+    """Launch each unattempted trial of a stage once, in the frozen order.
+
+    `observe` returns the current configuration, given the frozen one or None.
+    Every trial is preceded by a comparison of the two. A difference stops the
+    stage, and an interrupted trial blocks it, until `reconcile_run`.
+    """
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Use a private directory")
+    with _hold(directory):
+        for stop in drift_stops(directory):
+            if not (stop / "reconciled.json").exists():
+                raise ValueError(f"Reconcile {stop.name} before resuming")
+        plan = _frozen_plan(directory, seed, seconds, observe, durations)
+        frozen = plan["configuration"]
+        for index, row in enumerate(plan["assignments"], 1):
+            trial = trial_directory(directory, index, row["strategy"])
+            finished = trial / "finished.json"
+            if row["seconds"] < seconds and not finished.exists():
+                raise ValueError("Previous stage incomplete")
+            if row["seconds"] != seconds or finished.exists():
+                continue
+            if trial.exists():
+                raise ValueError(f"Reconcile the interrupted {trial.name} first")
+            try:
+                verify(frozen, observe(frozen))
+                trial.mkdir(mode=0o700)
+                try:
+                    launch(trial, seconds, row["strategy"], frozen)
+                except EnvironmentDrift:
+                    raise
+                except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    # Keep failure evidence in the private directory.
+                    (trial / "failure.txt").write_text(str(exc))
+            except EnvironmentDrift as drift:
+                _record_drift(directory, index, trial, drift)
+                raise
+            write_json(finished, {"failed": (trial / "failure.txt").exists()})
+
+
+def reconcile_run(directory, note, retire):
+    """Accept reviewed stops and interrupted trials so that the run can resume.
+
+    An interrupted trial is closed with the evidence it has. It keeps its slot
+    and is never launched again. `retire` stops what the trial left running.
+    """
+    record = {"note": note, "reconciled_at_ns": time.time_ns()}
+    names = []
+    with _hold(directory):
+        for stop in drift_stops(directory):
+            if not (stop / "reconciled.json").exists():
+                write_json(stop / "reconciled.json", record)
+                names.append(stop.name)
+        plan = json.loads((directory / "plan.json").read_text())
+        for index, row in enumerate(plan["assignments"], 1):
+            trial = trial_directory(directory, index, row["strategy"])
+            if not trial.exists() or (trial / "finished.json").exists():
+                continue
+            with exclusive(
+                trial / "observer.lock", f"{trial.name} is still being observed"
+            ):
+                retire(trial)
+                write_json(
+                    trial / "finished.json",
+                    {"failed": (trial / "failure.txt").exists(), "reconciled": record},
+                )
+            names.append(trial.name)
+    return names

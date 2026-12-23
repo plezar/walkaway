@@ -2,68 +2,49 @@
 
 import argparse
 import json
-import random
 import statistics
-import subprocess
-import sys
 from pathlib import Path
 
-from walkaway.cli import WAKE_UP_INTERVAL
-
-from .environment import daemon_package
-from .measure import summarize
+from .environment import launch, retire
+from .evidence import delegated_jobs, summarize_trial
 from .native_trial import comparison_prompt
+from .outcomes import (
+    JOB_STATES,
+    failure_reasons,
+    handoffs,
+    reconcile,
+    total_handoffs,
+)
 from .pilot import DURATIONS, STRATEGIES
-from .report import normalize, repeated_comparison_figures
+from .report import (
+    flag,
+    normalize,
+    number,
+    repeated_comparison_figures,
+    safe_setting,
+)
+from .stage import (
+    BLOCKS,
+    assignments,
+    configuration,
+    drift_stops,
+    reconcile_run,
+    run_stage,
+    trial_directory,
+)
+from .storage import read_json
 
-
-def assignments(seed):
-    rng = random.Random(seed)
-    rows = []
-    for seconds in DURATIONS:
-        for block in range(1, 4):
-            order = rng.sample(STRATEGIES, len(STRATEGIES))
-            rows.extend(
-                {"seconds": seconds, "block": block, "strategy": strategy}
-                for strategy in order
-            )
-    return rows
-
-
-def run_stage(directory, seed, seconds, launch, configuration):
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Use a private directory")
-    plan = {
-        "seed": seed,
-        "assignments": assignments(seed),
-        "configuration": configuration,
-    }
-    manifest = directory / "plan.json"
-    if manifest.exists():
-        if json.loads(manifest.read_text()) != plan:
-            raise ValueError("Frozen plan differs")
-    elif seconds == DURATIONS[0]:
-        manifest.write_text(json.dumps(plan, indent=2) + "\n")
-    else:
-        raise ValueError("Previous stage missing")
-    for index, row in enumerate(plan["assignments"], 1):
-        trial = directory / f"{index:02d}-{row['strategy']}"
-        finished = trial / "finished.json"
-        if row["seconds"] < seconds:
-            if not finished.exists():
-                raise ValueError("Previous stage incomplete")
-        elif row["seconds"] == seconds:
-            if finished.exists():
-                continue
-            trial.mkdir(mode=0o700)
-            try:
-                launch(trial, seconds, row["strategy"])
-            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-                # Keep failure evidence in the private directory.
-                (trial / "failure.txt").write_text(str(exc))
-            finished.write_text(
-                json.dumps({"failed": (trial / "failure.txt").exists()})
-            )
+SETTING_PATTERNS = {
+    "model": r"gpt-[a-z0-9.-]{1,40}",
+    "effort": r"none|minimal|low|medium|high|xhigh",
+    "approval": r"never|on-request|on-failure|untrusted",
+    "sandbox": r"danger-full-access|workspace-write|read-only",
+    "revision": r"[0-9a-f]{40}",
+    "codex_version": r"codex-cli \d+\.\d+\.\d+",
+    "walkaway_version": r"walkaway \d+\.\d+\.\d+",
+    "daemon_release": r"\d+\.\d+\.\d+-(aarch64|x86_64)-apple-darwin",
+    "daemon_version": r"\d+\.\d+\.\d+",
+}
 
 
 def metric_medians(rows):
@@ -96,7 +77,7 @@ def metric_medians(rows):
     return results
 
 
-def paired_analysis(records):
+def paired_analysis(records, durations=DURATIONS):
     def tokens(row):
         usage = row["usage"]
         return (
@@ -107,7 +88,7 @@ def paired_analysis(records):
         return row["status"] == "correct" and tokens(row) is not None
 
     analysis = {}
-    for seconds in DURATIONS:
+    for seconds in durations:
         stage = [row for row in records if row["seconds"] == seconds]
         groups = {
             strategy: [row for row in stage if row["strategy"] == strategy]
@@ -119,7 +100,7 @@ def paired_analysis(records):
             totals = [tokens(row) for row in rows]
             differences = []
             if strategy != "walkaway":
-                for block in range(1, 4):
+                for block in range(1, BLOCKS + 1):
                     pair = [
                         row
                         for row in rows + groups["walkaway"]
@@ -137,8 +118,17 @@ def paired_analysis(records):
                     )
             observed = [value for value in differences if value is not None]
             result[strategy] = {
-                "correct": count,
-                "launched": sum(row.get("launched") is True for row in rows),
+                **reconcile(rows, BLOCKS),
+                "unsuccessful": [
+                    {
+                        "trial": row["trial"],
+                        "status": row["status"],
+                        "reasons": failure_reasons(row),
+                    }
+                    for row in rows
+                    if row["status"] != "correct"
+                ],
+                "handoffs": total_handoffs(rows),
                 "inspected": sum(row.get("inspected") is True for row in rows),
                 "wrong_answers": sum(
                     row.get("outcome", {}).get("incorrect_result") is True
@@ -148,13 +138,10 @@ def paired_analysis(records):
                     row.get("outcome", {}).get("abandoned") is True for row in rows
                 ),
                 "other_failures": sum(row.get("failure") is True for row in rows),
-                "observed_attempts": len(rows),
                 "medians": metric_medians(rows),
-                "scheduled": 3,
-                "unresolved": sum(row["status"] == "unresolved" for row in rows),
                 "tokens_per_correct": sum(totals) / count
                 if count
-                and len(rows) == 3
+                and len(rows) == BLOCKS
                 and all(value is not None for value in totals)
                 else None,
                 "paired_differences": differences,
@@ -164,172 +151,191 @@ def paired_analysis(records):
     return analysis
 
 
+def public_schedule(plan):
+    """Rebuild the schedule from the seed instead of copying the saved rows."""
+    durations = tuple(dict.fromkeys(row["seconds"] for row in plan["assignments"]))
+    schedule = assignments(plan["seed"], durations)
+    saved = [{key: row[key] for key in schedule[0]} for row in plan["assignments"]]
+    if saved != schedule or not set(durations) <= set(DURATIONS):
+        raise ValueError("The saved schedule does not follow from its seed")
+    return schedule
+
+
+def public_configuration(settings):
+    """Keep recognized settings only, with None for an unexpected value."""
+    public = {}
+    if "prompts" in settings:
+        prompts = settings["prompts"]
+        public["prompts"] = {
+            strategy: comparison_prompt(strategy)
+            if isinstance(prompts, dict)
+            and prompts.get(strategy) == comparison_prompt(strategy)
+            else None
+            for strategy in STRATEGIES
+        }
+    for key, pattern in SETTING_PATTERNS.items():
+        if key in settings:
+            public[key] = safe_setting(settings[key], pattern)
+    if "subscription" in settings:
+        public["subscription"] = flag(settings["subscription"])
+    for key in ("observer_seconds", "monitor_seconds"):
+        if key in settings:
+            public[key] = number(settings[key])
+    return public
+
+
+def environment_stops(directory):
+    """List the drift that stopped a stage before a Conversation could start."""
+    stops = []
+    for stop in drift_stops(directory):
+        saved = read_json(stop / "drift.json") or {}
+        versions = {
+            key: value if isinstance(value, dict) else {}
+            for key, value in ((k, saved.get(k)) for k in ("expected", "observed"))
+        }
+        stops.append(
+            {
+                "trial": safe_setting(saved.get("trial"), r"\d\d"),
+                "expected": public_configuration(versions["expected"]),
+                "observed": public_configuration(versions["observed"]),
+                "reconciled": (stop / "reconciled.json").exists(),
+            }
+        )
+    return stops
+
+
 def records(directory):
     plan = json.loads((directory / "plan.json").read_text())
     rows = []
-    for index, row in enumerate(plan["assignments"], 1):
-        trial = directory / f"{index:02d}-{row['strategy']}"
+    for index, row in enumerate(public_schedule(plan), 1):
+        trial = trial_directory(directory, index, row["strategy"])
         if not trial.exists():
             continue
-        raw = {"assignment": dict(row)}
-        if (trial / "trial.json").exists():
-            raw["assignment"].update(json.loads((trial / "trial.json").read_text()))
-        if all(
-            (trial / filename).exists()
-            for filename in (
-                "check.json",
-                "observation.json",
-                "events.jsonl",
-                "trial.json",
-            )
-        ):
-            events = [
-                json.loads(line)
-                for line in (trial / "events.jsonl").read_text().splitlines()
-            ]
-            raw.update(
-                summarize(
-                    events,
-                    json.loads((trial / "check.json").read_text()),
-                    observation=json.loads((trial / "observation.json").read_text()),
-                )
-            )
-        sanitized = normalize(raw, index, {})
-        jobs = [
-            json.loads(path.read_text())
-            for path in (trial / "walkaway-state").glob("*.json")
-        ]
+        summary = summarize_trial(trial, literal=True)
+        outcome = summary["outcome"]
+        settings = read_json(trial / "trial.json") or {}
+        # The frozen schedule decides the assignment, whatever the trial saved.
+        sanitized = normalize({**summary, "assignment": {**settings, **row}}, index, {})
+        sanitized["outcome"].update(
+            {
+                key: flag(outcome[key])
+                for key in ("unmatched_wake_up", "misrouted_wake_up")
+            }
+        )
         sanitized.update(
             seconds=row["seconds"],
             block=row["block"],
             strategy=row["strategy"],
             launched=(trial / "trial.json").exists(),
-            inspected=raw.get("outcome", {}).get("inspected"),
+            event_stream_complete=summary["event_stream_complete"],
+            inspected=outcome.get("inspected"),
             failure=(trial / "failure.txt").exists(),
-            failure_reason=(
-                "launch_or_observer_error"
-                if (trial / "failure.txt").exists()
-                else "incomplete_record"
-                if not (trial / "finished.json").exists()
-                else "early_stop"
-                if raw.get("outcome", {}).get("abandoned") is True
-                else None
-            ),
-            delegated_jobs=[
-                {
-                    "state": job.get("state")
-                    if job.get("state") in ("succeeded", "failed", "running")
-                    else None,
-                    "exit_code": job.get("exit_code")
-                    if type(job.get("exit_code")) is int
-                    else None,
-                    "wake_up_delivered": (job.get("wake_up") or {}).get("state")
-                    == "delivered",
-                }
-                for job in jobs
-            ],
-            verified_action_order=raw.get("outcome", {}).get("verified_action_order"),
-            interrupted=raw.get("outcome", {}).get("interrupted"),
-            answer_attempts=raw.get("outcome", {}).get("answer_attempts"),
+            finished=(trial / "finished.json").exists(),
+            reconciled="reconciled" in (read_json(trial / "finished.json") or {}),
+            observation_complete=summary["observation_complete"],
+            delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
+            verified_action_order=outcome.get("verified_action_order"),
+            interrupted=outcome.get("interrupted"),
+            answer_attempts=outcome.get("answer_attempts"),
             quota_before=quota_reading(trial / "quota-before.json"),
             quota_after=quota_reading(trial / "quota-after.json"),
+        )
+        if sanitized["finished"] and not sanitized["launched"]:
+            # The prompt is only sent after trial.json is saved.
+            sanitized["status"] = "failed"
+            sanitized["outcome"].update(
+                correct_continuation=False, unresolved_evidence=False
+            )
+        sanitized.update(
+            failure_reasons=failure_reasons(sanitized), handoffs=handoffs(sanitized)
         )
         rows.append(sanitized)
     return rows
 
 
+def public_job(job):
+    wake = job.get("wake_up")
+    return {
+        "state": job.get("state") if job.get("state") in JOB_STATES else None,
+        "exit_code": number(job.get("exit_code")),
+        "wake_up_delivered": isinstance(wake, dict)
+        and wake.get("state") == "delivered",
+    }
+
+
 def quota_reading(path):
-    if not path.exists():
+    limits = (read_json(path) or {}).get("rateLimits")
+    if not isinstance(limits, dict):
         return None
-    data = json.loads(path.read_text()).get("rateLimits", {})
     return {
         key: {
-            field: data[key].get(field)
+            field: number(limits[key][field])
             for field in ("usedPercent", "windowDurationMins", "resetsAt")
-            if type(data[key].get(field)) in (int, float)
+            if number(limits[key].get(field)) is not None
         }
         for key in ("primary", "secondary")
-        if isinstance(data.get(key), dict)
+        if isinstance(limits.get(key), dict)
     }
 
 
-def configuration(daemon_release=None):
-    return {
-        "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
-        "model": "gpt-6-luna",
-        "effort": "low",
-        "approval": "never",
-        "sandbox": "danger-full-access",
-        "subscription": True,
-        "revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True
-        ).strip(),
-        "codex_version": subprocess.check_output(
-            ["codex", "--version"], text=True
-        ).strip(),
-        "walkaway_version": subprocess.check_output(
-            [
-                str(Path(sys.executable).with_name("walkaway")),
-                "--version",
-            ],
-            text=True,
-        ).strip(),
-        "daemon_release": daemon_package(daemon_release).name,
-        "observer_seconds": 2,
-        "monitor_seconds": WAKE_UP_INTERVAL,
+def export(directory, seed, output):
+    """Publish the allowlisted records, analysis and figures of one cohort."""
+    plan = json.loads((directory / "plan.json").read_text())
+    if plan["seed"] != seed:
+        raise ValueError("Export seed differs from frozen plan")
+    schedule = public_schedule(plan)
+    durations = tuple(dict.fromkeys(row["seconds"] for row in schedule))
+    rows = records(directory)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    repeated_comparison_figures(rows, output.parent, durations)
+    public = {
+        "seed": number(plan["seed"]),
+        "configuration": public_configuration(plan["configuration"]),
+        "assignments": schedule,
+        "environment_stops": environment_stops(directory),
+        "reconciliation": reconcile(rows, len(schedule)),
+        "trials": rows,
+        "analysis": paired_analysis(rows, durations),
     }
+    output.write_text(json.dumps(public, indent=2) + "\n")
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument(
+        "--durations",
+        type=int,
+        nargs="+",
+        choices=DURATIONS,
+        default=DURATIONS,
+        help="Stages in the cohort. Frozen with the plan by its first stage.",
+    )
     parser.add_argument("--stage", type=int, choices=DURATIONS)
+    parser.add_argument(
+        "--reconcile",
+        metavar="NOTE",
+        help="Close reviewed drift stops and interrupted trials. The note is private.",
+    )
     parser.add_argument("--export", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.reconcile:
+        for name in reconcile_run(args.directory, args.reconcile, retire):
+            print(f"Reconciled {name}")
     if args.stage:
-        from .environment import launch
-
-        manifest = args.directory / "plan.json"
-        frozen = (
-            json.loads(manifest.read_text())["configuration"]
-            if manifest.exists()
-            else {}
-        )
-        settings = configuration(frozen.get("daemon_release"))
         run_stage(
             args.directory,
             args.seed,
             args.stage,
-            lambda path, seconds, strategy: launch(
-                path,
-                seconds,
-                strategy,
-                literal=True,
-                daemon_release=settings["daemon_release"],
+            lambda trial, seconds, strategy, frozen: launch(
+                trial, seconds, strategy, literal=True, frozen=frozen
             ),
-            settings,
+            configuration,
+            tuple(sorted(set(args.durations))),
         )
     if args.export:
-        plan = json.loads((args.directory / "plan.json").read_text())
-        if plan["seed"] != args.seed:
-            parser.error("Export seed differs from frozen plan")
-        rows = records(args.directory)
-        args.export.parent.mkdir(parents=True, exist_ok=True)
-        repeated_comparison_figures(rows, args.export.parent)
-        args.export.write_text(
-            json.dumps(
-                {
-                    "seed": plan["seed"],
-                    "configuration": plan["configuration"],
-                    "assignments": plan["assignments"],
-                    "trials": rows,
-                    "analysis": paired_analysis(rows),
-                },
-                indent=2,
-            )
-            + "\n"
-        )
+        export(args.directory, args.seed, args.export)
 
 
 if __name__ == "__main__":

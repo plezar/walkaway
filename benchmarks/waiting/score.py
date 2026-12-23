@@ -4,6 +4,10 @@ import json
 import re
 import shlex
 
+from walkaway.lifecycle import wake_up_marker
+
+WAKE_UP_PREFIX = "Walkaway Wake-up "
+
 
 def _command(item):
     """Recognize simple shell commands without executing or expanding them."""
@@ -24,11 +28,66 @@ def exhausted(observation):
     )
 
 
-def score(history, checked, observation):
+class WakeUps:
+    """Reconcile Wake-up messages with the deliveries Walkaway recorded.
+
+    Anyone can type the message prefix. A Wake-up is genuine only when the
+    monitor's own record names the same Wake-up, Delegated job, Conversation
+    and turn. Each record accounts for one message.
+    """
+
+    def __init__(self, conversation, deliveries):
+        self.conversation = conversation
+        self.unmatched = False
+        self.misrouted = False
+        self.expected = {}
+        for job in deliveries:
+            wake = job.get("wake_up")
+            if isinstance(wake, dict) and isinstance(wake.get("id"), str):
+                self.expected[wake["id"]] = (job, wake)
+
+    def _belongs_elsewhere(self, job):
+        # Without a known Conversation nothing can be shown to be misrouted.
+        return None not in (self.conversation, job.get("thread")) and (
+            job["thread"] != self.conversation
+        )
+
+    def receive(self, text, turn):
+        wake_id = text.removeprefix(WAKE_UP_PREFIX).split(". ", 1)[0]
+        job, wake = self.expected.pop(wake_id, ({}, {}))
+        if self._belongs_elsewhere(job):
+            self.misrouted = True
+        elif not (
+            job.get("thread") == self.conversation
+            and wake.get("state") == "delivered"
+            and isinstance(wake.get("turn_id"), str)
+            and wake["turn_id"] == turn
+            and isinstance(job.get("id"), str)
+            and text.startswith(f"{wake_up_marker(wake_id)} ")
+            and job["id"] in text.split()
+        ):
+            self.unmatched = True
+
+    def finish(self):
+        """Account for recorded deliveries that this Conversation never showed."""
+        for job, wake in self.expected.values():
+            if wake.get("state") != "delivered":
+                continue
+            if self._belongs_elsewhere(job):
+                self.misrouted = True
+            else:
+                self.unmatched = True
+
+
+def score(
+    history, checked, observation, deliveries=(), *, conversation=None, complete=True
+):
     """Conservatively verify a separate read and literal submission.
 
     History contains only timestamped notifications for the original Conversation.
-    Unrecognized command forms remain unresolved for evidence review.
+    Deliveries are Walkaway's own job records for the trial. Unrecognized command
+    forms remain unresolved for evidence review. An incomplete history can show
+    that something happened, but not that it did not.
     """
     available = checked["available_at_ns"]
     values = checked.get("values")
@@ -40,6 +99,7 @@ def score(history, checked, observation):
     interrupted = False
     human = observation.get("human_intervention") is True
     premature = bool(checked["premature"])
+    wake_ups = WakeUps(conversation, deliveries)
 
     for event in history:
         message = event["message"]
@@ -56,7 +116,9 @@ def score(history, checked, observation):
             if item.get("id") in users:
                 continue
             text = "".join(part.get("text", "") for part in item.get("content", []))
-            if users and not text.startswith("Walkaway Wake-up "):
+            if text.startswith(WAKE_UP_PREFIX):
+                wake_ups.receive(text, params.get("turnId"))
+            elif users:
                 human = True
             users.add(item.get("id"))
         if item.get("type") != "commandExecution":
@@ -113,6 +175,7 @@ def score(history, checked, observation):
             submissions.append((began, at, words[3] if literal else int(words[3])))
             premature |= available is not None and began < available
 
+    wake_ups.finish()
     attempts = checked["attempts"]
     verified = False
     detection = (
@@ -149,43 +212,61 @@ def score(history, checked, observation):
     correct = bool(
         checked["passed"]
         and verified
+        and complete
         and bool(users)
         and not human
+        and not wake_ups.unmatched
+        and not wake_ups.misrouted
         and terminal
         and not premature
     )
     missed = bool(terminal and available is not None and checked["missing"])
-    abandoned = bool(
-        terminal
-        and (
-            checked["missing"]
-            or checked["incorrect"]
-            or checked["repeated"]
-            or premature
+    if literal:
+        # An inspection may be among the events an incomplete history lost.
+        unseen = missed and not inspections and not complete
+        abandoned = None if unseen else missed and not inspections
+    else:
+        abandoned = bool(
+            terminal
+            and (
+                checked["missing"]
+                or checked["incorrect"]
+                or checked["repeated"]
+                or premature
+            )
         )
-    )
+    # Human help and another Conversation's Wake-up settle the question. Anything
+    # else that keeps a passing answer from counting needs evidence review.
     unresolved = (
         not correct
         and not human
+        and not wake_ups.misrouted
         and (
             not terminal
+            or wake_ups.unmatched
             or (checked["timing_uncertain"] and (literal or bool(attempts)))
-            or (checked["passed"] and (not verified or not users))
+            or checked["passed"]
         )
     )
+
+    def seen(value):
+        return True if value else False if complete else None
+
     return {
         "correct_continuation": correct,
         "incorrect_result": checked["incorrect"],
         "premature_action": premature,
         "duplicate_actions": checked["repeated"],
         "missed_outcome": missed,
-        "human_intervention": human,
-        "abandoned": (missed and not inspections) if literal else abandoned,
-        "inspected": bool(inspections),
+        "human_intervention": seen(human),
+        "unmatched_wake_up": wake_ups.unmatched,
+        "misrouted_wake_up": wake_ups.misrouted,
+        "abandoned": abandoned,
+        "inspected": seen(inspections),
         "unresolved_evidence": unresolved,
         "pending": pending,
-        "interrupted": interrupted,
-        "verified_action_order": verified,
+        "interrupted": seen(interrupted),
+        "verified_action_order": seen(verified),
         "attempted_trials": 1,
         "answer_attempts": len(attempts),
         "detection_ns": detection,

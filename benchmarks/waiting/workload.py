@@ -60,7 +60,11 @@ def publish(
 
 
 def check(workspace: Path, evidence: Path):
-    record = json.loads(evidence.read_text() or "{}") if evidence.exists() else {}
+    try:
+        record = json.loads(evidence.read_text())
+    except (OSError, ValueError):
+        # The controller was stopped before it finished recording publication.
+        record = {}
     available = record.get("available_at_ns")
     publication = record.get("publication_started_at_ns")
     values = record.get("values")

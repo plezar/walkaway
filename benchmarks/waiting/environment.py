@@ -10,44 +10,76 @@ from pathlib import Path
 
 from walkaway.service import launch_agent
 
+BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
+
+
+class EnvironmentDrift(RuntimeError):
+    """The actual environment differs from the frozen plan."""
+
+    def __init__(self, expected, observed):
+        self.expected = {
+            key: value for key, value in expected.items() if observed.get(key) != value
+        }
+        self.observed = {key: observed.get(key) for key in self.expected}
+        super().__init__(
+            "Environment differs from the frozen plan: "
+            + ", ".join(
+                f"{key} expected {value!r}, found {self.observed[key]!r}"
+                for key, value in self.expected.items()
+            )
+        )
+
+
+def verify(expected, observed):
+    if any(observed.get(key) != value for key, value in expected.items()):
+        raise EnvironmentDrift(expected, observed)
+
+
+def codex_installation():
+    return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+
 
 def daemon_package(release=None):
-    original = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    packages = original / "packages/app-server-daemon"
+    packages = codex_installation() / "packages/app-server-daemon"
     if release is not None:
         return (packages / "releases" / release).resolve(strict=True)
     return (packages / "current").resolve(strict=True)
 
 
-def launch(
-    directory, seconds, strategy, *, validation=None, literal=False, daemon_release=None
-):
-    directory = directory.resolve()
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Trial directory must be private")
-    original = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    home = directory / "codex"
-    home.mkdir(mode=0o700)
-    tools = directory / "tools"
-    tools.mkdir()
-    state = directory / "walkaway-state"
-    state.mkdir(mode=0o700)
-    path = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
-    if shutil.which("walkaway", path=path):
-        raise RuntimeError("Base PATH exposes Walkaway")
-    if strategy == "walkaway":
-        command = Path(sys.executable).with_name("walkaway")
-        if not command.is_file():
-            raise RuntimeError("Run with the repository virtual environment")
-        (tools / "walkaway").symlink_to(command)
-        skill = Path(__file__).resolve().parents[2] / "skills/walkaway"
-        shutil.copytree(skill, home / "skills/walkaway")
-    path = f"{tools}:{path}"
+def installed_versions(release=None):
+    """Read the versions a trial would get, with None for whatever is missing."""
+
+    def output(command, path):
+        try:
+            return subprocess.check_output(
+                command, text=True, timeout=30, env={**os.environ, "PATH": path}
+            ).strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    try:
+        package = daemon_package(release)
+        daemon = json.loads((package / "codex-package.json").read_text())["version"]
+        name = package.name
+    except (OSError, ValueError, KeyError):
+        name = daemon = None
+    walkaway = str(Path(sys.executable).with_name("walkaway"))
+    return {
+        # Trials find Codex on their own search path, not on the caller's.
+        "codex_version": output(["codex", "--version"], BASE_PATH),
+        "walkaway_version": output([walkaway, "--version"], os.environ["PATH"]),
+        "daemon_release": name,
+        "daemon_version": daemon,
+    }
+
+
+def trial_environment(directory):
+    """The variables for a trial's own Codex home, tools and Walkaway state."""
     environment = dict(
         os.environ,
-        CODEX_HOME=str(home),
-        WALKAWAY_HOME=str(state),
-        PATH=path,
+        CODEX_HOME=str(directory / "codex"),
+        WALKAWAY_HOME=str(directory / "walkaway-state"),
+        PATH=f"{directory / 'tools'}:{BASE_PATH}",
         WAITING_BENCHMARK_ISOLATED="1",
     )
     for key in (
@@ -57,6 +89,64 @@ def launch(
         "CLAUDE_CODE_SESSION_ID",
     ):
         environment.pop(key, None)
+    return environment
+
+
+def running_versions(environment):
+    daemon = json.loads(
+        subprocess.check_output(
+            ["codex", "app-server", "daemon", "version"], env=environment, timeout=30
+        )
+    )
+    return {
+        "codex_version": f"codex-cli {daemon.get('cliVersion')}",
+        "daemon_version": daemon.get("appServerVersion"),
+    }
+
+
+def retire(directory):
+    """Stop a trial's own monitor and daemon and remove its copied credentials."""
+    directory = directory.resolve()
+    label, plist = launch_agent(directory / "walkaway-state")
+    if plist.exists():
+        subprocess.run(
+            ["/bin/launchctl", "bootout", f"gui/{os.getuid()}/{label}"], check=False
+        )
+        plist.unlink(missing_ok=True)
+    try:
+        subprocess.run(
+            ["codex", "app-server", "daemon", "stop"],
+            env=trial_environment(directory),
+            check=False,
+        )
+    finally:
+        (directory / "codex/auth.json").unlink(missing_ok=True)
+
+
+def launch(
+    directory, seconds, strategy, *, validation=None, literal=False, frozen=None
+):
+    """Run one trial, after checking its running daemon against a frozen plan."""
+    directory = directory.resolve()
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Trial directory must be private")
+    if shutil.which("walkaway", path=BASE_PATH):
+        raise RuntimeError("Base PATH exposes Walkaway")
+    package = daemon_package(frozen["daemon_release"] if frozen else None)
+    home = directory / "codex"
+    home.mkdir(mode=0o700)
+    tools = directory / "tools"
+    tools.mkdir()
+    state = directory / "walkaway-state"
+    state.mkdir(mode=0o700)
+    if strategy == "walkaway":
+        command = Path(sys.executable).with_name("walkaway")
+        if not command.is_file():
+            raise RuntimeError("Run with the repository virtual environment")
+        (tools / "walkaway").symlink_to(command)
+        skill = Path(__file__).resolve().parents[2] / "skills/walkaway"
+        shutil.copytree(skill, home / "skills/walkaway")
+    environment = trial_environment(directory)
     config = f"""model = "gpt-6-luna"
 model_provider = "openai"
 model_reasoning_effort = "low"
@@ -66,24 +156,26 @@ forced_login_method = "chatgpt"
 allow_login_shell = false
 [shell_environment_policy]
 inherit = "core"
-set = {{ PATH = {json.dumps(path)}, CODEX_HOME = {json.dumps(str(home))}, WALKAWAY_HOME = {json.dumps(str(state))} }}
+set = {{ PATH = {json.dumps(environment["PATH"])}, CODEX_HOME = {json.dumps(str(home))}, WALKAWAY_HOME = {json.dumps(str(state))} }}
 [features]
 sleep_tool = true
 unified_exec = true
 hooks = false
 """
     (home / "config.toml").write_text(config)
-    package = home / "packages/app-server-daemon"
-    package.mkdir(parents=True)
-    (package / "current").symlink_to(daemon_package(daemon_release))
-    auth = home / "auth.json"
-    shutil.copyfile(original / "auth.json", auth)
-    auth.chmod(0o600)
-    label, plist = launch_agent(state)
+    packages = home / "packages/app-server-daemon"
+    packages.mkdir(parents=True)
+    (packages / "current").symlink_to(package)
     try:
+        auth = home / "auth.json"
+        shutil.copyfile(codex_installation() / "auth.json", auth)
+        auth.chmod(0o600)
         subprocess.run(
             ["codex", "app-server", "daemon", "start"], env=environment, check=True
         )
+        if frozen:
+            observed = running_versions(environment)
+            verify({key: frozen[key] for key in observed}, observed)
         if strategy == "walkaway":
             subprocess.run(["walkaway", "setup"], env=environment, check=True)
         args = [
@@ -101,15 +193,7 @@ hooks = false
             args.extend(["--validation", validation])
         subprocess.run(args, env=environment, check=True)
     finally:
-        if strategy == "walkaway":
-            subprocess.run(
-                ["/bin/launchctl", "bootout", f"gui/{os.getuid()}/{label}"], check=False
-            )
-            plist.unlink(missing_ok=True)
-        subprocess.run(
-            ["codex", "app-server", "daemon", "stop"], env=environment, check=False
-        )
-        auth.unlink(missing_ok=True)
+        retire(directory)
 
 
 if __name__ == "__main__":

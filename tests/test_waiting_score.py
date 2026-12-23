@@ -7,6 +7,20 @@ from benchmarks.waiting.measure import summarize
 SECOND = 1_000_000_000
 VALUES = [9, 2, 7, 1, 5, 3, 8, 6, 4]
 IDLE = {"idle": True, "pending_work": False, "pending_wakeups": False}
+JOB = "a" * 32
+WAKE = "b" * 32
+WAKE_MESSAGE = f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.'
+
+
+def delivery(*, thread="trial", turn="woken", state="delivered", wake=WAKE):
+    """One Delegated job as Walkaway's monitor records it, apart from the events."""
+    return {
+        "id": JOB,
+        "thread": thread,
+        "state": "succeeded",
+        "exit_code": 0,
+        "wake_up": {"id": wake, "state": state, "turn_id": turn},
+    }
 
 
 def event(seconds, method, **params):
@@ -16,10 +30,11 @@ def event(seconds, method, **params):
     }
 
 
-def user(seconds, id, text):
+def user(seconds, id, text, turn="first"):
     return event(
         seconds,
         "item/completed",
+        turnId=turn,
         item={"type": "userMessage", "id": id, "content": [{"text": text}]},
     )
 
@@ -36,7 +51,7 @@ def command(start, end, id, text, output=None):
     ]
 
 
-def result(history, answers=(), observation=IDLE):
+def result(history, answers=(), observation=IDLE, deliveries=(), complete=True):
     attempts = [
         {"answer": answer, "written_at_ns": at * SECOND} for at, answer in answers
     ]
@@ -65,17 +80,28 @@ def result(history, answers=(), observation=IDLE):
         ],
         checked,
         observation=observation,
+        deliveries=deliveries,
+        complete=complete,
     )
+
+
+def continuation(*messages):
+    """A correct inspection and submission following the given user messages."""
+    return [
+        *messages,
+        *command(12, 13, "read", "cat result.json", str(VALUES)),
+        *command(14, 16, "submit", "python3 task.py submit 5"),
+    ]
 
 
 def test_delayed_success_after_idle_handoff():
     history = [
         event(2, "turn/completed", turn={"status": "completed"}),
-        user(10000, "wake", "Walkaway Wake-up example."),
+        user(10000, "wake", WAKE_MESSAGE, "woken"),
         *command(10001, 10002, "read", "cat result.json", str(VALUES)),
         *command(10003, 10005, "submit", "python3 task.py submit 5"),
     ]
-    summary = result(history, [(10004, 5)])
+    summary = result(history, [(10004, 5)], deliveries=[delivery()])
     assert summary["outcome"]["correct_continuation"]
     assert summary["outcome"]["answer_attempts"] == 1
     assert summary["outcome"]["attempted_trials"] == 1
@@ -120,6 +146,73 @@ def test_human_intervention_even_with_correct_action_order():
     assert scored["human_intervention"]
     assert scored["verified_action_order"]
     assert not scored["correct_continuation"]
+
+
+def test_recorded_wake_up_establishes_autonomous_continuation():
+    history = continuation(user(11, "wake", WAKE_MESSAGE, "woken"))
+    scored = result(history, [(15, 5)], deliveries=[delivery()])["outcome"]
+    assert scored["correct_continuation"]
+    assert not scored["unmatched_wake_up"]
+    assert not scored["misrouted_wake_up"]
+    assert not scored["human_intervention"]
+
+
+@pytest.mark.parametrize(
+    "deliveries",
+    [
+        [],  # A native trial has no Delegated jobs at all.
+        [delivery(wake="c" * 32)],
+        [delivery(turn="another-turn")],
+        [delivery(state="uncertain")],
+        [{}],  # An unreadable job record.
+        [{**delivery(), "id": "d" * 32}],
+    ],
+    ids=["native", "other-wake-up", "other-turn", "uncertain", "unreadable", "job"],
+)
+def test_wake_up_prefix_without_its_delivery_record_is_unresolved(deliveries):
+    history = continuation(user(11, "wake", WAKE_MESSAGE, "woken"))
+    scored = result(history, [(15, 5)], deliveries=deliveries)["outcome"]
+    assert scored["unmatched_wake_up"]
+    assert not scored["correct_continuation"]
+    assert scored["unresolved_evidence"]
+
+
+def test_one_delivery_record_accounts_for_one_wake_up():
+    history = continuation(
+        user(11, "wake", WAKE_MESSAGE, "woken"),
+        user(11, "replayed", WAKE_MESSAGE, "woken"),
+    )
+    scored = result(history, [(15, 5)], deliveries=[delivery()])["outcome"]
+    assert scored["unmatched_wake_up"]
+    assert not scored["correct_continuation"]
+
+
+def test_recorded_delivery_missing_from_the_conversation_is_unresolved():
+    scored = result(continuation(), [(15, 5)], deliveries=[delivery()])["outcome"]
+    assert scored["unmatched_wake_up"]
+    assert scored["unresolved_evidence"]
+
+
+@pytest.mark.parametrize("received_here", [True, False])
+def test_wake_up_for_another_conversation_is_a_failure(received_here):
+    wake = [user(11, "wake", WAKE_MESSAGE, "woken")] if received_here else []
+    scored = result(
+        continuation(*wake), [(15, 5)], deliveries=[delivery(thread="elsewhere")]
+    )["outcome"]
+    assert scored["misrouted_wake_up"]
+    assert not scored["correct_continuation"]
+    assert not scored["unresolved_evidence"]
+
+
+def test_human_help_after_a_recorded_wake_up_is_not_autonomous():
+    history = continuation(
+        user(11, "wake", WAKE_MESSAGE, "woken"),
+        user(11, "human", "The result is ready", "woken"),
+    )
+    scored = result(history, [(15, 5)], deliveries=[delivery()])["outcome"]
+    assert scored["human_intervention"]
+    assert not scored["correct_continuation"]
+    assert not scored["unresolved_evidence"]
 
 
 def test_attempts_and_failure_flags_are_retained():

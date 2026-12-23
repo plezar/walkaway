@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from benchmarks.waiting.comparison import assignments, paired_analysis, run_stage
+from benchmarks.waiting.comparison import paired_analysis
+from benchmarks.waiting.stage import assignments, run_stage
 from benchmarks.waiting.workload import check, publish
 
 
@@ -22,8 +23,7 @@ def test_fresh_literal(tmp_path):
     assert check(workspace, evidence)["repeated"]
 
 
-def test_frozen_blocks_and_progression(tmp_path):
-    tmp_path.chmod(0o700)
+def test_frozen_blocks():
     plan = assignments(7)
     assert len(plan) == 27
     for block in range(0, 27, 3):
@@ -33,28 +33,22 @@ def test_frozen_blocks_and_progression(tmp_path):
             "walkaway",
         }
 
-    calls = []
 
-    def launch(path, seconds, strategy):
-        calls.append((seconds, strategy))
-        (path / "check.json").write_text("{}")
-
-    with pytest.raises(ValueError):
-        run_stage(tmp_path, 7, 900, launch, {})
-    run_stage(tmp_path, 7, 120, launch, {})
-    run_stage(tmp_path, 7, 900, launch, {})
-    run_stage(tmp_path, 7, 3600, launch, {})
-    assert len(calls) == 27
+def test_later_stage_requires_the_earlier_one(tmp_path):
+    tmp_path.chmod(0o700)
+    with pytest.raises(ValueError, match="Previous stage missing"):
+        run_stage(tmp_path, 7, 900, lambda *trial: None, lambda frozen: {})
 
 
 def test_zero_success_and_paired_differences():
     records = [
         {
             **row,
+            "trial": f"{index:02d}",
             "status": "correct" if row["strategy"] == "walkaway" else "failed",
             "usage": {"total_tokens": 100, "usage_missing": False},
         }
-        for row in assignments(1)
+        for index, row in enumerate(assignments(1), 1)
     ]
     outcome = paired_analysis(records)
     assert outcome["120"]["native"]["tokens_per_correct"] is None
@@ -90,7 +84,7 @@ def test_export_of_failed_attempts_sanitizes_private_evidence(tmp_path):
     tmp_path.chmod(0o700)
     private_value = "private-answer-test-only"
 
-    def launch(path, seconds, strategy):
+    def launch(path, seconds, strategy, frozen):
         state = path / "walkaway-state"
         state.mkdir()
         (state / "job.json").write_text(
@@ -111,11 +105,12 @@ def test_export_of_failed_attempts_sanitizes_private_evidence(tmp_path):
         )
         raise RuntimeError(private_value)
 
-    run_stage(tmp_path, 7, 120, launch, {})
+    run_stage(tmp_path, 7, 120, launch, lambda frozen: {})
     exported = records(tmp_path)
     assert len(exported) == 9
     assert private_value not in json.dumps(exported)
-    assert all(row["failure_reason"] == "launch_or_observer_error" for row in exported)
+    assert all(row["failure_reasons"] == ["launch_failed"] for row in exported)
+    assert all(row["status"] == "failed" for row in exported)
     assert all(
         row["delegated_jobs"]
         == [{"state": "failed", "exit_code": 1, "wake_up_delivered": True}]

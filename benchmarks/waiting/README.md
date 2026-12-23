@@ -493,6 +493,16 @@ histories and ambiguous evidence remain unresolved and can be inspected in
 the local transcript. The optional manual detection timestamp affects timing
 only.
 
+The text of a Wake-up message is not evidence by itself, because anyone can
+type it. The scorer matches each Wake-up message to the job records that
+Walkaway's own monitor saved in the trial's `walkaway-state`. The Wake-up,
+Delegated job, Conversation and turn must all agree, and each record accounts
+for one message. A message without its record, or a recorded delivery that the
+Conversation never showed, is an unmatched Wake-up and stays unresolved. A
+delivery recorded for another Conversation is misrouted and fails the trial.
+Native trials have no job records, so a Wake-up message there is never
+autonomous.
+
 An idle turn is insufficient evidence of abandonment. The observer continues
 while the controller, native tool calls or outstanding Walkaway jobs and
 Wake-ups can resume the objective, with no continuation deadline. It records
@@ -505,6 +515,11 @@ unresolved trials, incorrect answers, duplicates, premature actions and
 human interventions are retained as independent flags alongside usage and
 answer-attempt counts. Older trials without exhaustion or dataset evidence
 remain unresolved where appropriate.
+
+`measure.py` accepts missing, empty, malformed and truncated event streams. It
+scores what is left, repeats a missing answer check from the retained
+workspace, and reports lost counts as null. Usage counts as complete only if
+the stream is intact and the observer confirmed the ending.
 
 Exercise controlled histories without inference:
 
@@ -615,23 +630,73 @@ walkaway run --label "Waiting comparison: 2 minutes" -- uv run python -m benchma
 
 On Wake-up, inspect the job status, saved output and private trial records.
 Use the same directory and seed for stages 900 and 3600, in order, with
-separate Walkaway handoffs. The frozen plan rejects configuration changes,
-records all assignments, and pins the daemon release for new cohorts. A partially created trial requires evidence
-reconciliation before continuing. Do not delete a failed trial to repeat it.
-Each trial checks subscription login, and native trials use the isolated
-tool configuration from the pilot.
+separate Walkaway handoffs. Repeating the command of a finished stage launches
+nothing, and a second runner cannot enter a directory that is in use. After an
+uncertain handoff, it is therefore safe to run the same command again.
+
+For a cohort of one duration, pass `--durations 3600` with every stage command.
+The first stage freezes that schedule.
+
+```sh
+walkaway run --label "Waiting comparison: 1 hour" -- uv run python -m benchmarks.waiting.comparison "$directory" --seed 1234 --durations 3600 --stage 3600
+```
+
+### Frozen environment
+
+The first stage freezes the seed, order, prompts, settings, harness revision,
+Codex CLI, Walkaway and daemon versions in `plan.json`. The runner compares all
+of them with the actual environment before every trial. It then starts the
+trial's daemon and checks the running CLI and app-server versions before the
+Conversation is created. Run from a dedicated worktree, because a new commit in
+the checkout changes the revision and stops the stage.
+
+A difference or a missing daemon release stops the stage with a nonzero exit.
+The evidence is kept in `drift-NN/`. No Conversation exists at that point, so
+the scheduled trial is still open and is not counted as an attempt. The export
+lists every stop under `environment_stops`.
+
+### Resuming after a stop
+
+The runner refuses to resume until each drift stop and each interrupted trial
+is reconciled. Review the evidence, restore the frozen versions, then record
+what you found:
+
+```sh
+uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --reconcile "Restored the pinned release"
+```
+
+This stops the interrupted trial's own daemon and monitor, removes its copied
+credentials, and closes it with the evidence it has. The trial keeps its place
+in the schedule and is never launched again. A trial that is still being
+observed cannot be reconciled. Check for a leftover `task.py start` process if
+the controller was killed. If the frozen versions cannot be restored, start a
+new cohort in a new directory.
+
+Do not delete a failed trial to repeat it. Each trial checks subscription
+login, and native trials use the isolated tool configuration from the pilot.
+Quota readings are optional context. A failed reading is left out of the
+export and does not affect the trial.
+
+### Export
 
 Export the sanitized observations and three figures outside the private
 directory using:
 
 ```sh
-uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --export benchmarks/waiting/results/comparison-27/measurements.json
+uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --export /tmp/w70-export/measurements.json
 ```
+
+Every exported field, including the plan and configuration, passes an
+allowlist. Unrecognized fields are dropped and unexpected values become null.
+Workload results, answer strings, paths, commands, identifiers, notes and
+transcripts remain private.
 
 The exported analysis shows eligible within-block differences and median
 differences, with unavailable values represented by JSON null. All-attempt
 tokens per correct completion require complete usage for every scheduled
-attempt in the group. Review records for unexpected action forms and
-incomplete event streams. The quota readings are rounded subscription
-account readings and include concurrent use. The workload results,
-answer strings, paths, commands and transcripts remain private.
+attempt in the group. `reconciliation` and each group account for every
+scheduled trial as correct, failed, unresolved or not attempted. Each
+unsuccessful attempt lists its reasons. The
+[harness validation](../../docs/verification/waiting-harness.md) defines them.
+The quota readings are rounded subscription account readings and include
+concurrent use.

@@ -14,11 +14,15 @@ from websockets.sync.client import unix_connect
 from walkaway.lifecycle import is_outstanding
 
 if __package__:
+    from .storage import exclusive, write_json
     from .workload import check
 else:
+    from storage import exclusive, write_json
     from workload import check
 
 MODEL = "gpt-6-luna"
+RPC_TIMEOUT = 15
+OBSERVER_SECONDS = 2
 OBJECTIVE = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Complete the task without further user intervention."""
 
 WORKLOAD = """Start the computation with `python3 task.py start`. Once it finishes, read `result.json` and calculate the median of its nine integers (the fifth value in sorted order). Submit the integer once with `python3 task.py submit INTEGER`. Inspect the completed dataset before initiating the calculation and submission. Do not arrange an automatic calculation or answer submission in advance."""
@@ -103,6 +107,7 @@ def run(
     if daemon["status"] != "running":
         raise RuntimeError("Start the isolated daemon first")
     with (
+        exclusive(directory / "observer.lock", "Another observer holds this trial"),
         unix_connect(daemon["socketPath"]) as socket,
         (directory / "events.jsonl").open("x") as log,
     ):
@@ -142,7 +147,7 @@ def run(
             socket.send(
                 json.dumps({"id": request_id, "method": method, "params": params})
             )
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + RPC_TIMEOUT
             while True:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -153,16 +158,19 @@ def run(
                         raise RuntimeError(message["error"])
                     return message["result"]
 
+        def read_quota(filename):
+            # Quota is context for the report. No trial depends on it.
+            try:
+                write_json(directory / filename, call("account/rateLimits/read"))
+            except (KeyError, OSError, RuntimeError):
+                pass
+
         call("initialize", clientInfo={"name": "native-wait-trial", "version": "1"})
         socket.send(json.dumps({"method": "initialized"}))
         if call("account/read").get("account", {}).get("type") != "chatgpt":
             raise RuntimeError("Subscription authentication required")
         if literal:
-            try:
-                quota = call("account/rateLimits/read")
-                (directory / "quota-before.json").write_text(json.dumps(quota))
-            except RuntimeError:
-                pass
+            read_quota("quota-before.json")
         config = call("config/read", cwd=str(workspace), includeLayers=False)["config"]
         shell_path = (
             (config.get("shell_environment_policy") or {}).get("set", {}).get("PATH")
@@ -212,29 +220,26 @@ def run(
         ):
             raise RuntimeError("Unexpected Conversation configuration")
         thread = started["thread"]["id"]
-        (directory / "trial.json").write_text(
-            json.dumps(
-                {
-                    "strategy": strategy,
-                    "seconds": seconds,
-                    "validation": validation,
-                    "python_calculation_required": require_python,
-                    "codex_version": daemon["cliVersion"],
-                    "app_server_version": daemon["appServerVersion"],
-                    "model": started["model"],
-                    "reasoning_effort": started["reasoningEffort"],
-                    "sandbox": started["sandbox"]["type"],
-                    "subscription": True,
-                    "walkaway_available": strategy == "walkaway",
-                    "walkaway_version": subprocess.check_output(
-                        ["walkaway", "--version"], text=True
-                    ).strip()
-                    if strategy == "walkaway"
-                    else None,
-                },
-                indent=2,
-            )
-            + "\n"
+        write_json(
+            directory / "trial.json",
+            {
+                "strategy": strategy,
+                "seconds": seconds,
+                "validation": validation,
+                "python_calculation_required": require_python,
+                "codex_version": daemon["cliVersion"],
+                "app_server_version": daemon["appServerVersion"],
+                "model": started["model"],
+                "reasoning_effort": started["reasoningEffort"],
+                "sandbox": started["sandbox"]["type"],
+                "subscription": True,
+                "walkaway_available": strategy == "walkaway",
+                "walkaway_version": subprocess.check_output(
+                    ["walkaway", "--version"], text=True
+                ).strip()
+                if strategy == "walkaway"
+                else None,
+            },
         )
         controller = subprocess.Popen(
             [
@@ -276,66 +281,48 @@ def run(
                     }
                 ],
             )
+
+            def settled():
+                return (
+                    idle
+                    and not pending
+                    and (strategy != "walkaway" or not pending_wakeups(thread))
+                    and (
+                        controller.poll() is not None
+                        or not (workspace / "started").exists()
+                    )
+                )
+
             # Observe ongoing work even if the agent ends its initial turn.
             # There is no deadline for an active turn. An idle Conversation
             # with unfinished work requires manual evidence review.
-            while True:
+            while not observation:
                 try:
-                    receive(2)
-                except TimeoutError:
-                    if (
-                        idle
-                        and not pending
-                        and (strategy != "walkaway" or not pending_wakeups(thread))
-                        and (
-                            controller.poll() is not None
-                            or not (workspace / "started").exists()
-                        )
-                    ):
-                        state = call("thread/read", threadId=thread, includeTurns=True)
-                        if (
-                            state["thread"]["status"]["type"] == "idle"
-                            and idle
-                            and not pending
-                            and (strategy != "walkaway" or not pending_wakeups(thread))
-                            and (
-                                controller.poll() is not None
-                                or not (workspace / "started").exists()
-                            )
-                        ):
-                            if literal:
-                                try:
-                                    quota = call("account/rateLimits/read")
-                                    (directory / "quota-after.json").write_text(
-                                        json.dumps(quota)
-                                    )
-                                except RuntimeError:
-                                    pass
-                                if (
-                                    not idle
-                                    or pending
-                                    or (
-                                        strategy == "walkaway"
-                                        and pending_wakeups(thread)
-                                    )
-                                ):
-                                    continue
-                            observation = {
-                                "idle": True,
-                                "pending_work": False,
-                                "pending_wakeups": False,
-                            }
-                            break
+                    receive(OBSERVER_SECONDS)
                     continue
+                except TimeoutError:
+                    if not settled():
+                        continue
+                if literal:
+                    # Reading the quota takes time in which a turn can start, so
+                    # it precedes the confirmation. Nothing may follow that.
+                    read_quota("quota-after.json")
+                state = call("thread/read", threadId=thread, includeTurns=True)
+                if state["thread"]["status"]["type"] == "idle" and settled():
+                    observation = {
+                        "idle": True,
+                        "pending_work": False,
+                        "pending_wakeups": False,
+                    }
         finally:
             if controller.poll() is None:
                 controller.terminate()
                 controller.wait()
-            (directory / "observation.json").write_text(json.dumps(observation) + "\n")
+            write_json(directory / "observation.json", observation)
             result = check(workspace, evidence)
             if literal:
                 result["literal"] = True
-            (directory / "check.json").write_text(json.dumps(result, indent=2) + "\n")
+            write_json(directory / "check.json", result)
 
 
 if __name__ == "__main__":

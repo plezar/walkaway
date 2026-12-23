@@ -1,9 +1,9 @@
 """Summarize native trial counters and outcome timing without retaining raw messages."""
 
 if __package__:
-    from .score import score
+    from .score import exhausted, score
 else:
-    from score import score
+    from score import exhausted, score
 
 COUNTERS = (
     "inputTokens",
@@ -120,20 +120,45 @@ def observed_choices(notifications):
     return counts
 
 
-def summarize(events, checked, detection_ns=None, *, observation=None):
-    """Summarize usage, timing and independently scored continuation."""
-    thread_id = next(
-        event["message"]["result"]["thread"]["id"]
-        for event in events
-        if "instructionSources" in event["message"].get("result", {})
+def original_conversation(events):
+    """The Conversation the harness started, or None if its start was not saved."""
+    return next(
+        (
+            event["message"]["result"]["thread"]["id"]
+            for event in events
+            if "instructionSources" in (event["message"].get("result") or {})
+        ),
+        None,
     )
+
+
+def summarize(
+    events,
+    checked,
+    detection_ns=None,
+    *,
+    observation=None,
+    deliveries=(),
+    complete=True,
+):
+    """Summarize usage, timing and independently scored continuation."""
+    thread_id = original_conversation(events)
+    complete = complete and thread_id is not None
     history = [
         event
         for event in events
-        if event["message"].get("params", {}).get("threadId") == thread_id
+        if thread_id is not None
+        and event["message"].get("params", {}).get("threadId") == thread_id
     ]
     notifications = [event["message"] for event in history]
-    outcome = score(history, checked, observation or {})
+    outcome = score(
+        history,
+        checked,
+        observation or {},
+        deliveries,
+        conversation=thread_id,
+        complete=complete,
+    )
     if detection_ns is None:
         detection_ns = outcome["detection_ns"]
     snapshots = [
@@ -141,12 +166,20 @@ def summarize(events, checked, detection_ns=None, *, observation=None):
         for event in notifications
         if event.get("method") == "thread/tokenUsage/updated"
     ]
+    counters = usage(snapshots)
+    confirmed = exhausted(observation or {})
+    if not (complete and confirmed):
+        # Later requests may be missing, so these totals are lower bounds.
+        counters.update(usage_missing=True, model_requests=None)
+    choices = observed_choices(notifications)
     attempts = checked["attempts"]
     answer_ns = attempts[0]["written_at_ns"] if len(attempts) == 1 else None
     return {
-        "usage": usage(snapshots),
+        "usage": counters,
         "outcome": outcome,
-        "observed_choices": observed_choices(notifications),
+        "event_stream_complete": complete,
+        "observation_complete": confirmed,
+        "observed_choices": choices if complete else dict.fromkeys(choices),
         "timing": timing(
             checked["started_at_ns"],
             checked["available_at_ns"],
@@ -155,7 +188,9 @@ def summarize(events, checked, detection_ns=None, *, observation=None):
         ),
         "turns_completed": sum(
             event.get("method") == "turn/completed" for event in notifications
-        ),
+        )
+        if complete
+        else None,
         "answer_check": {
             key: checked[key]
             for key in (
@@ -185,20 +220,11 @@ if __name__ == "__main__":
         help="Manually verified first outcome-driven action timestamp",
     )
     args = parser.parse_args()
-    events = [
-        json.loads(line)
-        for line in (args.directory / "events.jsonl").read_text().splitlines()
-    ]
-    checked = json.loads((args.directory / "check.json").read_text())
-    observation = args.directory / "observation.json"
-    summary = summarize(
-        events,
-        checked,
-        args.detection_ns,
-        observation=json.loads(observation.read_text())
-        if observation.exists()
-        else None,
-    )
+    if __package__:
+        from .evidence import summarize_trial
+    else:
+        from evidence import summarize_trial
+    summary = summarize_trial(args.directory, detection_ns=args.detection_ns)
     metadata = args.directory / "trial.json"
     if metadata.exists():
         summary["assignment"] = json.loads(metadata.read_text())
