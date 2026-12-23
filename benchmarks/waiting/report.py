@@ -11,7 +11,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
-from matplotlib.ticker import StrMethodFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator, StrMethodFormatter
 
 if __package__:
     from .pilot import DURATIONS, STRATEGIES
@@ -418,6 +418,190 @@ def comparison_tradeoff_plot(trials, output):
             va="top",
         )
     fig.savefig(output, metadata={"Date": None})
+    plt.close(fig)
+
+
+def repeated_comparison_figures(trials, output):
+    """Show each scheduled attempt on its own row or in its duration panel."""
+    plt.rcParams.update({"svg.hashsalt": "walkaway-waiting", "svg.fonttype": "none"})
+    for filename, section, metric, title, xlabel in (
+        (
+            "tokens-vs-duration.svg",
+            "usage",
+            "total_tokens",
+            "Token consumption by duration",
+            "Total tokens",
+        ),
+        (
+            "detection-vs-duration.svg",
+            "timing",
+            "detection_seconds",
+            "Detection latency by duration",
+            "Seconds after publication",
+        ),
+    ):
+        fig, axes = plt.subplots(3, 1, figsize=(10, 11.5), sharex=True)
+        fig.subplots_adjust(left=0.20, right=0.96, top=0.87, bottom=0.085, hspace=0.65)
+        fig.suptitle(title, fontsize=19, fontweight="bold", y=0.97)
+        fig.text(
+            0.5,
+            0.93,
+            "Each row is one attempt, grouped by randomized block",
+            ha="center",
+            fontsize=11,
+        )
+        maximum = max((t[section][metric] or 0 for t in trials), default=1) or 1
+        for ax, duration in zip(axes, DURATIONS):
+            rows = sorted(
+                (t for t in trials if t["target_seconds"] == duration),
+                key=lambda t: (t["block"], STRATEGIES.index(t["assigned_strategy"])),
+            )
+            ax.set(
+                title=duration_label(duration), xlim=(0, maximum * 1.32), xlabel=xlabel
+            )
+            ax.set_yticks(
+                range(len(rows)),
+                [
+                    f"{t['trial']}  {STRATEGY_LABELS[t['assigned_strategy']]}"
+                    for t in rows
+                ],
+            )
+            ax.set_ylim(8.5, -0.5)
+            ax.grid(axis="x", alpha=0.18)
+            ax.set_axisbelow(True)
+            for spine in ax.spines.values():
+                spine.set_visible(False)
+            ax.tick_params(axis="both", length=0, labelsize=9)
+            for index, t in enumerate(rows):
+                if index in (3, 6):
+                    ax.axhline(index - 0.5, color="#d1d5db", linewidth=0.8)
+                value = t[section][metric]
+                if value is None:
+                    ax.text(
+                        maximum * 0.02,
+                        index,
+                        outcome_label(t) + " · unavailable",
+                        va="center",
+                        fontsize=8,
+                    )
+                    continue
+                color = COLORS[t["assigned_strategy"]]
+                status = t["status"]
+                ax.barh(
+                    index,
+                    value,
+                    height=0.56,
+                    color=color,
+                    alpha=1 if status == "correct" else 0.48,
+                )
+                ax.scatter(
+                    value, index, color=color, marker=MARKERS[status], s=35, zorder=3
+                )
+                label = f"{value:,.0f}" if section == "usage" else f"{value:.2f}"
+                if section == "usage" and t["usage"]["usage_missing"] is not False:
+                    label += "*"
+                ax.text(value + maximum * 0.025, index, label, va="center", fontsize=8)
+            ax.tick_params(axis="x", labelbottom=True)
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
+            if section == "usage":
+                ax.xaxis.set_major_formatter(
+                    FuncFormatter(
+                        lambda value, _pos: f"{value / 1e6:g}M" if value else "0"
+                    )
+                )
+        handles = [
+            Line2D(
+                [], [], color="#475569", marker=marker, linestyle="none", label=status
+            )
+            for status, marker in MARKERS.items()
+        ]
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncols=3,
+            frameon=False,
+            bbox_to_anchor=(0.5, 0.045),
+        )
+        fig.savefig(output / filename, metadata={"Date": None})
+        plt.close(fig)
+
+    fig, axes = plt.subplots(1, 3, figsize=(12.5, 5.2), sharey=True)
+    fig.subplots_adjust(left=0.10, right=0.98, top=0.78, bottom=0.24, wspace=0.17)
+    fig.suptitle(
+        "Token consumption and detection latency",
+        fontsize=19,
+        fontweight="bold",
+        y=0.96,
+    )
+    fig.text(
+        0.5,
+        0.88,
+        "Each point is a measured attempt. Token axis is logarithmic; horizontal scales vary.",
+        ha="center",
+        fontsize=11,
+    )
+    for ax, duration in zip(axes, DURATIONS):
+        missing = []
+        ax.set(title=duration_label(duration), xlabel="Detection (s)", yscale="log")
+        ax.grid(alpha=0.2)
+        for t in (t for t in trials if t["target_seconds"] == duration):
+            x, y = t["timing"]["detection_seconds"], t["usage"]["total_tokens"]
+            if x is None or y is None:
+                missing.append(
+                    f"{t['trial']} {STRATEGY_LABELS[t['assigned_strategy']]}"
+                )
+                continue
+            ax.scatter(
+                x,
+                y,
+                color=COLORS[t["assigned_strategy"]],
+                marker=MARKERS[t["status"]],
+                s=55,
+                edgecolors="white",
+            )
+            if t["status"] == "correct" and any(
+                job["state"] == "failed" for job in t.get("delegated_jobs", [])
+            ):
+                ax.annotate(
+                    f"{t['trial']}: recovered",
+                    (x, y),
+                    xytext=(9, -10),
+                    textcoords="offset points",
+                    fontsize=8,
+                )
+        if missing:
+            ax.text(
+                0.02,
+                0.02,
+                "Missing: " + ", ".join(missing),
+                transform=ax.transAxes,
+                fontsize=8,
+                color="#475569",
+            )
+        ax.set_xlim(left=0)
+    axes[0].set_ylabel("Total tokens")
+    handles = [
+        Line2D(
+            [],
+            [],
+            color=COLORS[s],
+            marker="o",
+            linestyle="none",
+            label=STRATEGY_LABELS[s],
+        )
+        for s in STRATEGIES
+    ] + [
+        Line2D([], [], color="#475569", marker=marker, linestyle="none", label=status)
+        for status, marker in MARKERS.items()
+    ]
+    fig.legend(
+        handles=handles,
+        loc="lower center",
+        ncols=3,
+        frameon=False,
+        bbox_to_anchor=(0.5, 0.01),
+    )
+    fig.savefig(output / "tokens-vs-detection.svg", metadata={"Date": None})
     plt.close(fig)
 
 

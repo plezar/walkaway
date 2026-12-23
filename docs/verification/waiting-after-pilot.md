@@ -6,6 +6,8 @@ The [original protocol](waiting-benchmark.md), #68 pilot and prompt diagnostics
 remain separate historical evidence. Start [#69](https://github.com/plezar/walkaway/issues/69)
 after #70 closes. Exclude all disruption trials from this comparison.
 
+[Completed comparison results and figures](../../benchmarks/waiting/results/comparison-27.md)
+
 ## Task and controls
 
 Give every fresh Codex Conversation this objective.

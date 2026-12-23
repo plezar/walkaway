@@ -89,6 +89,21 @@ def score(history, checked, observation):
                 and at >= available
             ):
                 inspections.append((began, at))
+            elif (
+                literal
+                and len(words) == 8
+                and words[:4] == ["walkaway", "status", "&&", "cat"]
+                and words[4].endswith(".out")
+                and words[5:]
+                in (["&&", "cat", "result.json"], ["&&", "cat", "./result.json"])
+                and began >= available
+                and item["aggregatedOutput"].rstrip().splitlines()[-1:]
+                == [json.dumps(values)]
+            ):
+                # The status and saved-output reads precede cat. The exact
+                # read start is unknown, so use command completion as an upper
+                # bound on detection time.
+                inspections.append((at, at))
         if (
             len(words) == 4
             and words[0] in ("python", "python3")

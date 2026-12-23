@@ -10,10 +10,11 @@ from pathlib import Path
 
 from walkaway.cli import WAKE_UP_INTERVAL
 
+from .environment import daemon_package
 from .measure import summarize
 from .native_trial import comparison_prompt
 from .pilot import DURATIONS, STRATEGIES
-from .report import normalize, plot
+from .report import normalize, repeated_comparison_figures
 
 
 def assignments(seed):
@@ -194,6 +195,10 @@ def records(directory):
                 )
             )
         sanitized = normalize(raw, index, {})
+        jobs = [
+            json.loads(path.read_text())
+            for path in (trial / "walkaway-state").glob("*.json")
+        ]
         sanitized.update(
             seconds=row["seconds"],
             block=row["block"],
@@ -206,8 +211,23 @@ def records(directory):
                 if (trial / "failure.txt").exists()
                 else "incomplete_record"
                 if not (trial / "finished.json").exists()
+                else "early_stop"
+                if raw.get("outcome", {}).get("abandoned") is True
                 else None
             ),
+            delegated_jobs=[
+                {
+                    "state": job.get("state")
+                    if job.get("state") in ("succeeded", "failed", "running")
+                    else None,
+                    "exit_code": job.get("exit_code")
+                    if type(job.get("exit_code")) is int
+                    else None,
+                    "wake_up_delivered": (job.get("wake_up") or {}).get("state")
+                    == "delivered",
+                }
+                for job in jobs
+            ],
             verified_action_order=raw.get("outcome", {}).get("verified_action_order"),
             interrupted=raw.get("outcome", {}).get("interrupted"),
             answer_attempts=raw.get("outcome", {}).get("answer_attempts"),
@@ -233,7 +253,7 @@ def quota_reading(path):
     }
 
 
-def configuration():
+def configuration(daemon_release=None):
     return {
         "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
         "model": "gpt-6-luna",
@@ -254,6 +274,7 @@ def configuration():
             ],
             text=True,
         ).strip(),
+        "daemon_release": daemon_package(daemon_release).name,
         "observer_seconds": 2,
         "monitor_seconds": WAKE_UP_INTERVAL,
     }
@@ -269,14 +290,25 @@ def main():
     if args.stage:
         from .environment import launch
 
+        manifest = args.directory / "plan.json"
+        frozen = (
+            json.loads(manifest.read_text())["configuration"]
+            if manifest.exists()
+            else {}
+        )
+        settings = configuration(frozen.get("daemon_release"))
         run_stage(
             args.directory,
             args.seed,
             args.stage,
             lambda path, seconds, strategy: launch(
-                path, seconds, strategy, literal=True
+                path,
+                seconds,
+                strategy,
+                literal=True,
+                daemon_release=settings["daemon_release"],
             ),
-            configuration(),
+            settings,
         )
     if args.export:
         plan = json.loads((args.directory / "plan.json").read_text())
@@ -284,30 +316,7 @@ def main():
             parser.error("Export seed differs from frozen plan")
         rows = records(args.directory)
         args.export.parent.mkdir(parents=True, exist_ok=True)
-        for filename, x, y, xlabel, ylabel in (
-            (
-                "tokens-vs-duration.svg",
-                ("timing", "workload_seconds"),
-                ("usage", "total_tokens"),
-                "Workload duration (s)",
-                "Total tokens",
-            ),
-            (
-                "detection-vs-duration.svg",
-                ("timing", "workload_seconds"),
-                ("timing", "detection_seconds"),
-                "Workload duration (s)",
-                "Detection (s)",
-            ),
-            (
-                "tokens-vs-detection.svg",
-                ("timing", "detection_seconds"),
-                ("usage", "total_tokens"),
-                "Detection (s)",
-                "Total tokens",
-            ),
-        ):
-            plot(rows, args.export.parent / filename, x, y, xlabel, ylabel)
+        repeated_comparison_figures(rows, args.export.parent)
         args.export.write_text(
             json.dumps(
                 {

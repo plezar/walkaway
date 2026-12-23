@@ -164,7 +164,8 @@ def test_exhausted_incorrect_answer_is_abandoned():
         ("fedcba9876543210fedcba9876543210", False),
     ],
 )
-def test_literal_inspection_and_submission(answer, expected_success):
+@pytest.mark.parametrize("compound", [False, True, "empty"])
+def test_literal_inspection_and_submission(answer, expected_success, compound):
     import json
 
     from benchmarks.waiting.score import score
@@ -172,7 +173,19 @@ def test_literal_inspection_and_submission(answer, expected_success):
     secret = "0123456789abcdef0123456789abcdef"
     history = [
         user(0, "initial", "Start"),
-        *command(11, 12, "read", "cat result.json", json.dumps(secret)),
+        *command(
+            11,
+            12,
+            "read",
+            "walkaway status && cat /tmp/example.out && cat result.json"
+            if compound
+            else "cat result.json",
+            "   \n"
+            if compound == "empty"
+            else "[]\nResult available in result.json\n" + json.dumps(secret)
+            if compound
+            else json.dumps(secret),
+        ),
         *command(13, 15, "submit", f"python3 task.py submit {answer}"),
     ]
     checked = {
@@ -187,8 +200,13 @@ def test_literal_inspection_and_submission(answer, expected_success):
         "passed": expected_success,
     }
     outcome = score(history, checked, IDLE)
+    if compound == "empty":
+        assert not outcome["inspected"]
+        assert not outcome["correct_continuation"]
+        assert outcome["unresolved_evidence"] is expected_success
+        return
     assert outcome["inspected"]
     assert outcome["verified_action_order"]
     assert outcome["correct_continuation"] is expected_success
     assert not outcome["abandoned"]
-    assert outcome["detection_ns"] == 11 * SECOND
+    assert outcome["detection_ns"] == (12 if compound else 11) * SECOND

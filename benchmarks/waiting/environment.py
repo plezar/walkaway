@@ -11,7 +11,17 @@ from pathlib import Path
 from walkaway.service import launch_agent
 
 
-def launch(directory, seconds, strategy, *, validation=None, literal=False):
+def daemon_package(release=None):
+    original = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    packages = original / "packages/app-server-daemon"
+    if release is not None:
+        return (packages / "releases" / release).resolve(strict=True)
+    return (packages / "current").resolve(strict=True)
+
+
+def launch(
+    directory, seconds, strategy, *, validation=None, literal=False, daemon_release=None
+):
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise ValueError("Trial directory must be private")
@@ -65,9 +75,7 @@ hooks = false
     (home / "config.toml").write_text(config)
     package = home / "packages/app-server-daemon"
     package.mkdir(parents=True)
-    (package / "current").symlink_to(
-        (original / "packages/app-server-daemon/current").resolve(strict=True)
-    )
+    (package / "current").symlink_to(daemon_package(daemon_release))
     auth = home / "auth.json"
     shutil.copyfile(original / "auth.json", auth)
     auth.chmod(0o600)

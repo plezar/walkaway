@@ -602,6 +602,8 @@ procedure above.
 
 ## Randomized 27-trial comparison (#70)
 
+[Results and figures](results/comparison-27.md) are available for the completed cohort.
+
 The [protocol](../../docs/verification/waiting-after-pilot.md) defines three
 independently shuffled blocks per duration. From the repository root create
 a short private path (long paths can exceed the daemon socket limit):
@@ -613,8 +615,8 @@ walkaway run --label "Waiting comparison: 2 minutes" -- uv run python -m benchma
 
 On Wake-up, inspect the job status, saved output and private trial records.
 Use the same directory and seed for stages 900 and 3600, in order, with
-separate Walkaway handoffs. The frozen plan rejects configuration changes
-and records all assignments. A partially created trial requires evidence
+separate Walkaway handoffs. The frozen plan rejects configuration changes,
+records all assignments, and pins the daemon release for new cohorts. A partially created trial requires evidence
 reconciliation before continuing. Do not delete a failed trial to repeat it.
 Each trial checks subscription login, and native trials use the isolated
 tool configuration from the pilot.
