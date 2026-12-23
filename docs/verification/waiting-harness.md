@@ -9,20 +9,23 @@ new trial was run.
 
 Every scheduled trial is correct, failed, unresolved or not attempted. A trial
 is unresolved when the evidence cannot settle it. Launched means that the
-Conversation was created. A trial that stopped earlier is a failed attempt,
-because the prompt was never sent.
+Conversation passed its configuration check and was ready for the prompt. A
+trial that stopped earlier is a failed attempt. The answer files are
+conclusive, so a wrong, early or repeated answer is a failure even if the
+event stream is damaged.
 
-Each unsuccessful attempt lists every reason that applies.
+Each unsuccessful attempt lists the reasons that apply.
 
 | Reason | Evidence |
 | --- | --- |
-| `launch_failed` | The attempt ended before a Conversation was created |
+| `launch_failed` | The attempt ended before the prompt was sent |
 | `observer_failed` | The launcher or observer reported an error |
 | `incomplete_record` | The runner never closed the trial |
 | `interrupted_attempt` | The trial was closed by reconciliation |
-| `incomplete_event_stream` | Events are missing, malformed or cut off |
+| `incomplete_event_stream` | Events are missing, malformed or fewer than the observer saved |
 | `unconfirmed_ending` | The observer never confirmed an idle Conversation |
-| `pending_work` | Work or a Wake-up was still outstanding |
+| `pending_work` | A command, Delegated job or Wake-up was open when observing stopped |
+| `never_started` | The agent ended without starting the computation |
 | `unpublished_result` | The controller recorded no publication |
 | `human_intervention` | Another user message appeared |
 | `unmatched_wake_up` | A Wake-up and Walkaway's delivery records disagree |
@@ -30,12 +33,12 @@ Each unsuccessful attempt lists every reason that applies.
 | `duplicate_submission` | More than one answer was submitted |
 | `premature_submission` | An answer preceded publication |
 | `incorrect_submission` | An answer was wrong |
-| `missing_submission` | No answer followed publication |
+| `missing_submission` | No answer followed publication, or the computation was never started and no answer exists |
 | `early_stop` | No answer and no inspection followed publication |
 | `unverified_action_order` | A correct answer without a verified separate read and submission |
 
 `handoffs` separates what happened to delegation. `attempted` counts observed
-`walkaway run` commands, `accepted` counts jobs that Walkaway recorded as
+`walkaway run` commands, without help requests or mentions, `accepted` counts jobs that Walkaway recorded as
 started, and `uncertain` counts job records without that confirmation.
 `failed_jobs` counts accepted jobs that failed. `recovered` marks a correct
 continuation after a refused handoff, an uncertain handoff or a failed job.
@@ -76,7 +79,13 @@ Differences to know about:
 - New exports add counts, handoffs, evidence flags and environment stops.
 - The original plan did not freeze a daemon release, so the published
   configuration has none. The app server changed from 0.179.0 to 0.180.0 after
-  trial 20. The current harness would have stopped before trial 21.
+  trial 20. The current harness pins the release, so a host update no longer
+  changes the trials. It stops only if the pinned release is gone or the
+  running versions differ.
+- The original trials did not save an event count, so a stream cut exactly
+  between two events cannot be detected in them. Their evidence review in the
+  [published report](../../benchmarks/waiting/results/comparison-27.md)
+  reconciled the final token counters.
 - `measure.py` gives the same scores as before for the nine-trial pilot. The
   earlier instrumentation trials from #61 and #64 have no saved observation, so
   it now marks their usage as unverified. Where their answer check was

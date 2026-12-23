@@ -4,15 +4,24 @@ import json
 import random
 import subprocess
 import time
+from pathlib import Path
 
 from walkaway.cli import WAKE_UP_INTERVAL
 
 from .environment import EnvironmentDrift, installed_versions, verify
-from .native_trial import MODEL, OBSERVER_SECONDS, comparison_prompt
+from .native_trial import (
+    APPROVAL,
+    EFFORT,
+    MODEL,
+    OBSERVER_SECONDS,
+    SANDBOX,
+    comparison_prompt,
+)
 from .pilot import DURATIONS, STRATEGIES
 from .storage import exclusive, write_json
 
 BLOCKS = 3
+REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 def assignments(seed, durations=DURATIONS):
@@ -28,19 +37,38 @@ def assignments(seed, durations=DURATIONS):
     return rows
 
 
+def source_revision(root=REPOSITORY):
+    """The commit that a trial runs, or None if its files have been changed.
+
+    Each trial loads the harness, Walkaway and its skill from the checkout.
+    """
+
+    def git(*command):
+        return subprocess.check_output(["git", *command], text=True, cwd=root).strip()
+
+    changed = git(
+        "status",
+        "--porcelain",
+        "--",
+        "benchmarks/waiting",
+        ":!benchmarks/waiting/results",
+        "src",
+        "skills",
+    )
+    return None if changed else git("rev-parse", "HEAD")
+
+
 def configuration(frozen=None):
     """Observe the current settings, using the release a frozen plan pinned."""
     release = frozen.get("daemon_release") if frozen else None
     return {
         "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
         "model": MODEL,
-        "effort": "low",
-        "approval": "never",
-        "sandbox": "danger-full-access",
+        "effort": EFFORT,
+        "approval": APPROVAL,
+        "sandbox": SANDBOX,
         "subscription": True,
-        "revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True
-        ).strip(),
+        "revision": source_revision(),
         **installed_versions(release),
         "observer_seconds": OBSERVER_SECONDS,
         "monitor_seconds": WAKE_UP_INTERVAL,
@@ -85,7 +113,7 @@ def _frozen_plan(directory, seed, seconds, observe, durations):
         raise ValueError("Previous stage missing")
     settings = observe(None)
     if missing := [key for key, value in settings.items() if value is None]:
-        raise RuntimeError(f"Cannot freeze an unknown {', '.join(missing)}")
+        raise RuntimeError(f"Cannot freeze a missing or modified {', '.join(missing)}")
     plan = {"seed": seed, "assignments": schedule, "configuration": settings}
     write_json(manifest, plan)
     return plan

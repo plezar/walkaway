@@ -1,9 +1,11 @@
 """Summarize native trial counters and outcome timing without retaining raw messages."""
 
+from pathlib import Path
+
 if __package__:
-    from .score import exhausted, score
+    from .score import exhausted, invocations, score
 else:
-    from score import exhausted, score
+    from score import exhausted, invocations, score
 
 COUNTERS = (
     "inputTokens",
@@ -113,10 +115,14 @@ def observed_choices(notifications):
             counts["sleep"] += 1
         elif item.get("type") == "commandExecution":
             counts["command_execution"] += 1
-            command = item.get("command", "")
-            for action in ("run", "status"):
-                if f"walkaway {action}" in command:
-                    counts[f"walkaway_{action}"] += 1
+            for words in invocations(item):
+                options = words[: words.index("--")] if "--" in words else words
+                if (
+                    Path(words[0]).name == "walkaway"
+                    and words[1:2] in (["run"], ["status"])
+                    and not {"-h", "--help"} & set(options)
+                ):
+                    counts[f"walkaway_{words[1]}"] += 1
     return counts
 
 
@@ -138,7 +144,7 @@ def summarize(
     detection_ns=None,
     *,
     observation=None,
-    deliveries=(),
+    jobs=(),
     complete=True,
 ):
     """Summarize usage, timing and independently scored continuation."""
@@ -155,7 +161,7 @@ def summarize(
         history,
         checked,
         observation or {},
-        deliveries,
+        jobs,
         conversation=thread_id,
         complete=complete,
     )
@@ -210,7 +216,6 @@ def summarize(
 if __name__ == "__main__":
     import argparse
     import json
-    from pathlib import Path
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)

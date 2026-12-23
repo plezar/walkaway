@@ -10,13 +10,15 @@ from .evidence import delegated_jobs, summarize_trial
 from .native_trial import comparison_prompt
 from .outcomes import (
     JOB_STATES,
+    count_outcomes,
     failure_reasons,
     handoffs,
-    reconcile,
     total_handoffs,
 )
 from .pilot import DURATIONS, STRATEGIES
 from .report import (
+    EFFORT_PATTERN,
+    MODEL_PATTERN,
     flag,
     normalize,
     number,
@@ -35,8 +37,8 @@ from .stage import (
 from .storage import read_json
 
 SETTING_PATTERNS = {
-    "model": r"gpt-[a-z0-9.-]{1,40}",
-    "effort": r"none|minimal|low|medium|high|xhigh",
+    "model": MODEL_PATTERN,
+    "effort": EFFORT_PATTERN,
     "approval": r"never|on-request|on-failure|untrusted",
     "sandbox": r"danger-full-access|workspace-write|read-only",
     "revision": r"[0-9a-f]{40}",
@@ -118,7 +120,7 @@ def paired_analysis(records, durations=DURATIONS):
                     )
             observed = [value for value in differences if value is not None]
             result[strategy] = {
-                **reconcile(rows, BLOCKS),
+                **count_outcomes(rows, BLOCKS),
                 "unsuccessful": [
                     {
                         "trial": row["trial"],
@@ -219,7 +221,7 @@ def records(directory):
         sanitized["outcome"].update(
             {
                 key: flag(outcome[key])
-                for key in ("unmatched_wake_up", "misrouted_wake_up")
+                for key in ("unmatched_wake_up", "misrouted_wake_up", "never_started")
             }
         )
         sanitized.update(
@@ -293,7 +295,7 @@ def export(directory, seed, output):
         "configuration": public_configuration(plan["configuration"]),
         "assignments": schedule,
         "environment_stops": environment_stops(directory),
-        "reconciliation": reconcile(rows, len(schedule)),
+        "reconciliation": count_outcomes(rows, len(schedule)),
         "trials": rows,
         "analysis": paired_analysis(rows, durations),
     }

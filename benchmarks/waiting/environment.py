@@ -10,6 +10,11 @@ from pathlib import Path
 
 from walkaway.service import launch_agent
 
+if __package__:
+    from .native_trial import APPROVAL, EFFORT, MODEL, SANDBOX
+else:
+    from native_trial import APPROVAL, EFFORT, MODEL, SANDBOX
+
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 
 
@@ -93,11 +98,19 @@ def trial_environment(directory):
 
 
 def running_versions(environment):
-    daemon = json.loads(
-        subprocess.check_output(
-            ["codex", "app-server", "daemon", "version"], env=environment, timeout=30
+    """Ask a trial's daemon for its versions, with None where it cannot say."""
+    try:
+        daemon = json.loads(
+            subprocess.check_output(
+                ["codex", "app-server", "daemon", "version"],
+                env=environment,
+                timeout=30,
+            )
         )
-    )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        daemon = None
+    if not isinstance(daemon, dict) or daemon.get("status") != "running":
+        return {"codex_version": None, "daemon_version": None}
     return {
         "codex_version": f"codex-cli {daemon.get('cliVersion')}",
         "daemon_version": daemon.get("appServerVersion"),
@@ -147,11 +160,11 @@ def launch(
         skill = Path(__file__).resolve().parents[2] / "skills/walkaway"
         shutil.copytree(skill, home / "skills/walkaway")
     environment = trial_environment(directory)
-    config = f"""model = "gpt-6-luna"
+    config = f"""model = "{MODEL}"
 model_provider = "openai"
-model_reasoning_effort = "low"
-approval_policy = "never"
-sandbox_mode = "danger-full-access"
+model_reasoning_effort = "{EFFORT}"
+approval_policy = "{APPROVAL}"
+sandbox_mode = "{SANDBOX}"
 forced_login_method = "chatgpt"
 allow_login_shell = false
 [shell_environment_policy]
@@ -170,8 +183,12 @@ hooks = false
         auth = home / "auth.json"
         shutil.copyfile(codex_installation() / "auth.json", auth)
         auth.chmod(0o600)
+        # A daemon that cannot start cannot confirm the frozen versions either.
+        # That stops the stage instead of using up its scheduled trials.
         subprocess.run(
-            ["codex", "app-server", "daemon", "start"], env=environment, check=True
+            ["codex", "app-server", "daemon", "start"],
+            env=environment,
+            check=frozen is None,
         )
         if frozen:
             observed = running_versions(environment)

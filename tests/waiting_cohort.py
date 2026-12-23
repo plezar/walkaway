@@ -10,6 +10,7 @@ SECOND = 1_000_000_000
 START = 1_700_000_000
 JOB = "a" * 32
 WAKE = "b" * 32
+WAKE_MESSAGE = f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.'
 THREAD = "original-conversation"
 IDLE = {"idle": True, "pending_work": False, "pending_wakeups": False}
 
@@ -80,6 +81,10 @@ def rewrite(path, change):
 
 
 def write_events(trial, events):
+    """Save a stream and the number of events the observer says it holds."""
+    observation = trial / "observation.json"
+    if observation.exists():
+        rewrite(observation, lambda saved: saved.update(events=len(events)))
     (trial / "events.jsonl").write_text(
         "".join(json.dumps(event) + "\n" for event in events)
     )
@@ -159,7 +164,7 @@ def write_correct_trial(trial, index, row):
                     user(
                         done + 1,
                         "wake",
-                        f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.',
+                        WAKE_MESSAGE,
                         "woken",
                     ),
                 ]
@@ -174,6 +179,7 @@ def write_correct_trial(trial, index, row):
             message(done + 8, "turn/completed", turn={"status": "completed"}),
         ],
     )
+    (trial / "workspace/started").touch()
     write_check(trial)
 
 

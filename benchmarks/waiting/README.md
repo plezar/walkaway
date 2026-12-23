@@ -519,7 +519,8 @@ remain unresolved where appropriate.
 `measure.py` accepts missing, empty, malformed and truncated event streams. It
 scores what is left, repeats a missing answer check from the retained
 workspace, and reports lost counts as null. Usage counts as complete only if
-the stream is intact and the observer confirmed the ending.
+the stream is intact and the observer confirmed the ending. The observer also
+saves how many events it wrote, so whole lost events are noticed.
 
 Exercise controlled histories without inference:
 
@@ -647,10 +648,12 @@ The first stage freezes the seed, order, prompts, settings, harness revision,
 Codex CLI, Walkaway and daemon versions in `plan.json`. The runner compares all
 of them with the actual environment before every trial. It then starts the
 trial's daemon and checks the running CLI and app-server versions before the
-Conversation is created. Run from a dedicated worktree, because a new commit in
-the checkout changes the revision and stops the stage.
+Conversation is created. Uncommitted changes to the harness, Walkaway or its
+skill count as a difference, and so does a new commit. Run from a dedicated
+worktree.
 
-A difference or a missing daemon release stops the stage with a nonzero exit.
+A difference, a missing daemon release, or a daemon that does not start or
+report its versions stops the stage with a nonzero exit.
 The evidence is kept in `drift-NN/`. No Conversation exists at that point, so
 the scheduled trial is still open and is not counted as an attempt. The export
 lists every stop under `environment_stops`.
@@ -674,6 +677,8 @@ new cohort in a new directory.
 
 Do not delete a failed trial to repeat it. Each trial checks subscription
 login, and native trials use the isolated tool configuration from the pilot.
+A failed login or Walkaway setup is a failed attempt and does not stop the
+stage, so check `codex login status` before the first handoff.
 Quota readings are optional context. A failed reading is left out of the
 export and does not affect the trial.
 

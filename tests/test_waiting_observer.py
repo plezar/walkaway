@@ -8,7 +8,7 @@ import threading
 import time
 
 import pytest
-from waiting_cohort import JOB, WAKE, delegated, write
+from waiting_cohort import JOB, WAKE, WAKE_MESSAGE, delegated, write
 from websockets.sync.server import unix_serve
 
 from benchmarks.waiting import native_trial
@@ -261,10 +261,9 @@ def test_outstanding_wake_up_keeps_the_observation_open(observe, outstanding):
         daemon.await_result()
         time.sleep(0.4)
         assert "thread/read" not in daemon.calls
-        text = f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.'
         write(daemon.trial / f"walkaway-state/{JOB}.json", after)
         write(daemon.jobs, [after])
-        daemon.turn(lambda: daemon.says(text, "woken"), daemon.follow_up)
+        daemon.turn(lambda: daemon.says(WAKE_MESSAGE, "woken"), daemon.follow_up)
 
     _, summary = observe(delegate, strategy="walkaway")
     assert summary["turns_completed"] == 2
@@ -275,8 +274,7 @@ def test_wake_up_text_in_a_native_trial_is_not_autonomous(observe):
     def prompted(daemon):
         daemon.says("Start the computation.")
         daemon.turn(daemon.launch_workload, daemon.await_result)
-        text = f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.'
-        daemon.turn(lambda: daemon.says(text, "woken"), daemon.follow_up)
+        daemon.turn(lambda: daemon.says(WAKE_MESSAGE, "woken"), daemon.follow_up)
 
     _, summary = observe(prompted)
     assert summary["outcome"]["unmatched_wake_up"]
@@ -284,9 +282,28 @@ def test_wake_up_text_in_a_native_trial_is_not_autonomous(observe):
     assert summary["outcome"]["unresolved_evidence"]
 
 
+def test_lost_connection_names_the_wake_up_that_was_outstanding(observe, tmp_path):
+    waiting = delegated(thread=THREAD, state="running", wake_up=None)
+
+    def vanish(daemon):
+        write(daemon.trial / f"walkaway-state/{JOB}.json", waiting)
+        write(daemon.jobs, [waiting])
+        daemon.says("Start the computation.")
+        daemon.turn(daemon.launch_workload)
+        daemon.await_result()
+        daemon.socket.close()
+
+    with pytest.raises(Exception, match="close|1000"):
+        observe(vanish, strategy="walkaway")
+    summary = summarize_trial(tmp_path / "trial", literal=True)
+    assert summary["outcome"]["pending"]
+    assert summary["outcome"]["unresolved_evidence"]
+
+
 def test_lost_connection_keeps_the_partial_evidence(observe, tmp_path):
     def vanish(daemon):
         daemon.says("Start the computation.")
+        daemon.begin("python3 task.py start")
         daemon.launch_workload()
         daemon.await_result()
         daemon.socket.close()
@@ -299,4 +316,5 @@ def test_lost_connection_keeps_the_partial_evidence(observe, tmp_path):
     summary = summarize_trial(trial, literal=True)
     assert not summary["observation_complete"]
     assert summary["outcome"]["unresolved_evidence"]
+    assert summary["outcome"]["pending"]  # The command never ended.
     assert summary["timing"]["workload_seconds"] >= 0.1

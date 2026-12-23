@@ -4,14 +4,16 @@ Everything here reads exported rows only, so the published cohort can be
 checked without its private evidence.
 """
 
+from walkaway.lifecycle import TERMINAL_OUTCOMES
+
 STATUSES = ("correct", "failed", "unresolved")
 # A Delegated job in one of these states was accepted by Walkaway. Any other
 # state, or an unreadable record, leaves the handoff uncertain.
-ACCEPTED_STATES = ("running", "succeeded", "failed", "watching", "condition-met")
+ACCEPTED_STATES = ("running", "watching", "condition-met", *sorted(TERMINAL_OUTCOMES))
 JOB_STATES = (*ACCEPTED_STATES, "unresolved", "uncertain")
 
 
-def reconcile(rows, scheduled):
+def count_outcomes(rows, scheduled):
     """Account for every scheduled trial exactly once."""
     return {
         "scheduled": scheduled,
@@ -29,19 +31,26 @@ def failure_reasons(row):
     if row.get("launched") is False:
         # The harness never sent the prompt, so there is nothing else to judge.
         return [
-            "incomplete_record" if row.get("finished") is False else "launch_failed"
+            "incomplete_record" if row.get("finished") is False else "launch_failed",
+            *(["interrupted_attempt"] if row.get("reconciled") is True else []),
         ]
     outcome = row.get("outcome", {})
+    never_started = outcome.get("never_started") is True
     reasons = [
         reason
         for reason, present in (
+            ("never_started", never_started),
             ("human_intervention", outcome.get("human_intervention") is True),
             ("misrouted_wake_up", outcome.get("misrouted_wake_up") is True),
             ("unmatched_wake_up", outcome.get("unmatched_wake_up") is True),
             ("duplicate_submission", outcome.get("duplicate_actions") is True),
             ("premature_submission", outcome.get("premature_action") is True),
             ("incorrect_submission", outcome.get("incorrect_result") is True),
-            ("missing_submission", outcome.get("missed_outcome") is True),
+            (
+                "missing_submission",
+                outcome.get("missed_outcome") is True
+                or (never_started and row.get("answer_attempts") == 0),
+            ),
             ("early_stop", outcome.get("abandoned") is True),
             ("pending_work", outcome.get("pending") is True),
             ("observer_failed", row.get("failure") is True),
@@ -51,7 +60,8 @@ def failure_reasons(row):
             ("unconfirmed_ending", row.get("observation_complete") is False),
             (
                 "unpublished_result",
-                row.get("timing", {}).get("workload_seconds") is None,
+                not never_started
+                and row.get("timing", {}).get("workload_seconds") is None,
             ),
         )
         if present

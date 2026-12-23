@@ -21,6 +21,9 @@ else:
     from workload import check
 
 MODEL = "gpt-6-luna"
+EFFORT = "low"
+APPROVAL = "never"
+SANDBOX = "danger-full-access"
 RPC_TIMEOUT = 15
 OBSERVER_SECONDS = 2
 OBJECTIVE = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Complete the task without further user intervention."""
@@ -114,12 +117,14 @@ def run(
         pending = set()
         thread = None
         idle = False
+        saved = 0
 
         def receive(timeout=None):
-            nonlocal idle
+            nonlocal idle, saved
             message = json.loads(socket.recv(timeout=timeout))
             log.write(json.dumps({"at_ns": time.time_ns(), "message": message}) + "\n")
             log.flush()
+            saved += 1
             params = message.get("params", {})
             item = params.get("item", {})
             if thread is not None and params.get("threadId") == thread:
@@ -204,19 +209,19 @@ def run(
             cwd=str(workspace),
             model=MODEL,
             modelProvider="openai",
-            approvalPolicy="never",
-            sandbox="danger-full-access" if isolated else "workspace-write",
-            config={"model_reasoning_effort": "low"},
+            approvalPolicy=APPROVAL,
+            sandbox=SANDBOX if isolated else "workspace-write",
+            config={"model_reasoning_effort": EFFORT},
         )
         if (
-            started["approvalPolicy"] != "never"
+            started["approvalPolicy"] != APPROVAL
             or started["sandbox"]["type"]
             != ("dangerFullAccess" if isolated else "workspaceWrite")
             or started["sandbox"].get("networkAccess", False)
             or started["instructionSources"]
             or started["modelProvider"] != "openai"
             or started["model"] != MODEL
-            or started["reasoningEffort"] != "low"
+            or started["reasoningEffort"] != EFFORT
         ):
             raise RuntimeError("Unexpected Conversation configuration")
         thread = started["thread"]["id"]
@@ -258,7 +263,7 @@ def run(
             call(
                 "turn/start",
                 threadId=thread,
-                effort="low",
+                effort=EFFORT,
                 input=[
                     {
                         "type": "text",
@@ -313,11 +318,15 @@ def run(
                         "idle": True,
                         "pending_work": False,
                         "pending_wakeups": False,
+                        "events": saved,
                     }
         finally:
             if controller.poll() is None:
                 controller.terminate()
                 controller.wait()
+            if not observation and pending:
+                # Not an ending, only the work that was open when observing stopped.
+                observation = {"pending_work": True}
             write_json(directory / "observation.json", observation)
             result = check(workspace, evidence)
             if literal:

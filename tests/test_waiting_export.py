@@ -23,6 +23,12 @@ def truncate(path):
     path.write_text(text[: len(text) - 40])
 
 
+def drop_lines(path, start, end):
+    """Lose whole events, which leaves every remaining line well formed."""
+    lines = path.read_text().splitlines(keepends=True)
+    path.write_text("".join(lines[:start] + lines[end:]))
+
+
 def drop_middle_line(path):
     lines = path.read_text().splitlines(keepends=True)
     path.write_text("".join([*lines[:3], '{"at_ns": 17, "mess\n', *lines[4:]]))
@@ -38,8 +44,20 @@ def drop_middle_line(path):
         lambda trial: (trial / "events.jsonl").write_text('[1]\n{"at_ns": 1}\n'),
         lambda trial: (trial / "events.jsonl").unlink(),
         lambda trial: write_events(trial, read_events(trial)[1:]),
+        lambda trial: drop_lines(trial / "events.jsonl", -2, None),
+        lambda trial: drop_lines(trial / "events.jsonl", 3, 4),
     ],
-    ids=["empty", "truncated", "gap", "binary", "shape", "absent", "no-start"],
+    ids=[
+        "empty",
+        "truncated",
+        "gap",
+        "binary",
+        "shape",
+        "absent",
+        "no-start",
+        "cut-between-lines",
+        "lost-line",
+    ],
 )
 def test_damaged_event_stream_leaves_other_trials_unaffected(tmp_path, damage):
     trials = write_cohort(tmp_path)
@@ -94,15 +112,23 @@ def test_unreadable_job_record_is_unresolved(tmp_path):
     ]
 
 
-def test_artifacts_establish_failure_without_an_event_stream(tmp_path):
+@pytest.mark.parametrize("damage", ["empty", "truncated"])
+def test_artifacts_establish_the_same_failure_for_every_strategy(tmp_path, damage):
     """A wrong answer file is conclusive however little of the stream is left."""
-    trials = write_cohort(tmp_path)
-    write_answer(trials[0], "one", "f" * 32, 1_700_000_125)
-    write_check(trials[0])
-    truncate(trials[0] / "events.jsonl")
-    row = exported(tmp_path)["01"]
-    assert row["status"] == "failed"
-    assert row["outcome"]["incorrect_result"] is True
+    for trial in write_cohort(tmp_path):
+        write_answer(trial, "one", "f" * 32, 1_700_000_125)
+        write_check(trial)
+        if damage == "empty":
+            (trial / "events.jsonl").write_text("")
+        else:
+            truncate(trial / "events.jsonl")
+    for row in exported(tmp_path).values():
+        assert row["status"] == "failed"
+        assert row["outcome"]["unmatched_wake_up"] is None
+        assert set(row["failure_reasons"]) == {
+            "incorrect_submission",
+            "incomplete_event_stream",
+        }
 
 
 def test_missing_answer_with_a_damaged_stream_leaves_inspection_unknown(tmp_path):
@@ -125,6 +151,27 @@ def test_interrupted_controller_leaves_the_result_unresolved(tmp_path):
     row = exported(tmp_path)["01"]
     assert row["status"] == "unresolved"
     assert row["timing"]["workload_seconds"] is None
+
+
+@pytest.mark.parametrize(
+    "evidence",
+    [
+        "[]",
+        "null",
+        '{"started_at_ns": "soon", "available_at_ns": [], "values": {}}',
+        '{"available_at_ns": 5, "publication_started_at_ns": 4, "values": ["x"]}',
+    ],
+)
+def test_misshapen_controller_evidence_never_stops_the_export(tmp_path, evidence):
+    trials = write_cohort(tmp_path)
+    before = exported(tmp_path)
+    (trials[0] / "check.json").unlink()
+    (trials[0] / "evidence.json").write_text(evidence)
+    (trials[0] / "workspace/answers/unreadable.json").mkdir()
+    after = exported(tmp_path)
+    assert after.pop("01")["status"] != "correct"
+    before.pop("01")
+    assert after == before
 
 
 def test_plan_assignment_outranks_the_trial_record(tmp_path):

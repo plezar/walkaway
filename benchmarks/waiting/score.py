@@ -4,9 +4,9 @@ import json
 import re
 import shlex
 
-from walkaway.lifecycle import wake_up_marker
+from walkaway.lifecycle import is_outstanding, wake_up_marker
 
-WAKE_UP_PREFIX = "Walkaway Wake-up "
+WAKE_UP_PREFIX = wake_up_marker("").removesuffix(".")
 
 
 def _command(item):
@@ -18,6 +18,28 @@ def _command(item):
         return words
     except ValueError:
         return []
+
+
+def invocations(item):
+    """List the simple commands that a shell command line would run."""
+    text = item.get("command", "")
+    try:
+        words = shlex.split(text)
+        if len(words) == 3 and words[1] in ("-c", "-lc"):
+            text = words[2]
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
+        lexer.whitespace = " \t\r"
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        commands = [[]]
+        for word in lexer:
+            if set(word) <= set(";&|()\n"):
+                commands.append([])
+            else:
+                commands[-1].append(word)
+    except ValueError:
+        return []
+    return [command for command in commands if command]
 
 
 def exhausted(observation):
@@ -36,12 +58,12 @@ class WakeUps:
     and turn. Each record accounts for one message.
     """
 
-    def __init__(self, conversation, deliveries):
+    def __init__(self, conversation, jobs):
         self.conversation = conversation
         self.unmatched = False
         self.misrouted = False
         self.expected = {}
-        for job in deliveries:
+        for job in jobs:
             wake = job.get("wake_up")
             if isinstance(wake, dict) and isinstance(wake.get("id"), str):
                 self.expected[wake["id"]] = (job, wake)
@@ -68,24 +90,25 @@ class WakeUps:
         ):
             self.unmatched = True
 
-    def finish(self):
-        """Account for recorded deliveries that this Conversation never showed."""
+    def finish(self, complete):
+        """Account for recorded deliveries that this Conversation never showed.
+
+        An incomplete history may simply have lost the message.
+        """
         for job, wake in self.expected.values():
             if wake.get("state") != "delivered":
                 continue
             if self._belongs_elsewhere(job):
                 self.misrouted = True
-            else:
+            elif complete:
                 self.unmatched = True
 
 
-def score(
-    history, checked, observation, deliveries=(), *, conversation=None, complete=True
-):
+def score(history, checked, observation, jobs=(), *, conversation=None, complete=True):
     """Conservatively verify a separate read and literal submission.
 
     History contains only timestamped notifications for the original Conversation.
-    Deliveries are Walkaway's own job records for the trial. Unrecognized command
+    Jobs are Walkaway's own records of the Delegated jobs. Unrecognized command
     forms remain unresolved for evidence review. An incomplete history can show
     that something happened, but not that it did not.
     """
@@ -99,7 +122,7 @@ def score(
     interrupted = False
     human = observation.get("human_intervention") is True
     premature = bool(checked["premature"])
-    wake_ups = WakeUps(conversation, deliveries)
+    wake_ups = WakeUps(conversation, jobs)
 
     for event in history:
         message = event["message"]
@@ -175,7 +198,7 @@ def score(
             submissions.append((began, at, words[3] if literal else int(words[3])))
             premature |= available is not None and began < available
 
-    wake_ups.finish()
+    wake_ups.finish(complete)
     attempts = checked["attempts"]
     verified = False
     detection = (
@@ -204,8 +227,17 @@ def score(
                 break
 
     terminal = exhausted(observation)
+    # With a confirmed ending, the agent can no longer start the computation.
+    never_started = terminal and checked.get("started") is False
+    premature |= never_started and bool(attempts)
     pending = any(
         observation.get(key) is True for key in ("pending_work", "pending_wakeups")
+    ) or (
+        not terminal
+        and any(
+            job.get("thread") == conversation and "state" in job and is_outstanding(job)
+            for job in jobs
+        )
     )
     if observation.get("idle") is False:
         pending = True
@@ -235,16 +267,20 @@ def score(
                 or premature
             )
         )
-    # Human help and another Conversation's Wake-up settle the question. Anything
-    # else that keeps a passing answer from counting needs evidence review.
+    # Human help, another Conversation's Wake-up and a bad answer settle the
+    # question. Anything else that keeps a passing answer from counting needs
+    # evidence review.
     unresolved = (
         not correct
         and not human
         and not wake_ups.misrouted
         and (
             not terminal
-            or wake_ups.unmatched
-            or (checked["timing_uncertain"] and (literal or bool(attempts)))
+            or (
+                checked["timing_uncertain"]
+                and not never_started
+                and (literal or bool(attempts))
+            )
             or checked["passed"]
         )
     )
@@ -259,9 +295,10 @@ def score(
         "duplicate_actions": checked["repeated"],
         "missed_outcome": missed,
         "human_intervention": seen(human),
-        "unmatched_wake_up": wake_ups.unmatched,
+        "unmatched_wake_up": seen(wake_ups.unmatched),
         "misrouted_wake_up": wake_ups.misrouted,
         "abandoned": abandoned,
+        "never_started": never_started,
         "inspected": seen(inspections),
         "unresolved_evidence": unresolved,
         "pending": pending,

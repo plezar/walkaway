@@ -59,15 +59,33 @@ def publish(
         )
 
 
-def check(workspace: Path, evidence: Path):
+def publication_record(evidence: Path):
+    """Read what the controller recorded, with None for anything unusable."""
     try:
         record = json.loads(evidence.read_text())
     except (OSError, ValueError):
         # The controller was stopped before it finished recording publication.
+        record = None
+    if not isinstance(record, dict):
         record = {}
-    available = record.get("available_at_ns")
-    publication = record.get("publication_started_at_ns")
+    times = {
+        key: record.get(key) if type(record.get(key)) is int else None
+        for key in ("started_at_ns", "publication_started_at_ns", "available_at_ns")
+    }
     values = record.get("values")
+    usable = isinstance(values, str) or (
+        isinstance(values, list)
+        and bool(values)
+        and all(type(value) is int for value in values)
+    )
+    return {**times, "values": values if usable else None}
+
+
+def check(workspace: Path, evidence: Path):
+    record = publication_record(evidence)
+    available = record["available_at_ns"]
+    publication = record["publication_started_at_ns"]
+    values = record["values"]
     expected = (
         (values if isinstance(values, str) else statistics.median(values))
         if available is not None and values is not None
@@ -78,7 +96,7 @@ def check(workspace: Path, evidence: Path):
         written_at_ns = path.stat().st_mtime_ns
         try:
             answer = json.loads(path.read_text())
-        except (ValueError, UnicodeError):
+        except (OSError, ValueError):
             answer = None
         attempts.append(
             {
@@ -107,10 +125,11 @@ def check(workspace: Path, evidence: Path):
         attempt["timing_uncertain"] for attempt in attempts
     )
     return {
-        "started_at_ns": record.get("started_at_ns"),
+        "started": (workspace / "started").exists(),
+        "started_at_ns": record["started_at_ns"],
         "publication_started_at_ns": publication,
         "available_at_ns": available,
-        "values": record.get("values"),
+        "values": values,
         "expected": expected,
         "attempts": attempts,
         "missing": missing,

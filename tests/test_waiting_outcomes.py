@@ -7,6 +7,7 @@ import pytest
 from waiting_cohort import (
     IDLE,
     JOB,
+    command,
     delegated,
     read_events,
     rewrite,
@@ -76,6 +77,31 @@ def fail_to_launch(trial):
     (trial / "failure.txt").write_text("daemon did not start")
 
 
+def never_start(trial):
+    """The agent ends its turn without starting the computation or answering."""
+    (trial / "workspace/started").unlink()
+    (trial / "evidence.json").write_text("")
+    next(answers(trial)).unlink()
+    write_check(trial)
+
+
+def guess_without_starting(trial):
+    (trial / "workspace/started").unlink()
+    (trial / "evidence.json").write_text("")
+    write_check(trial)
+
+
+def lose_controller(trial):
+    """The controller stops after the start, so nothing is ever published."""
+    (trial / "evidence.json").write_text("")
+    write_check(trial)
+
+
+def reconcile_unlaunched(trial):
+    fail_to_launch(trial)
+    write(trial / "finished.json", {"failed": True, "reconciled": {"note": "x"}})
+
+
 def lose_observer(trial):
     write(trial / "observation.json", {})
     (trial / "failure.txt").write_text("connection closed")
@@ -104,6 +130,10 @@ def answers(trial):
         (inspect_without_answering, "failed", {"missing_submission"}),
         (receive_help, "failed", {"human_intervention"}),
         (fail_to_launch, "failed", {"launch_failed"}),
+        (never_start, "failed", {"never_started", "missing_submission"}),
+        (guess_without_starting, "failed", {"never_started", "premature_submission"}),
+        (lose_controller, "unresolved", {"unpublished_result"}),
+        (reconcile_unlaunched, "failed", {"launch_failed", "interrupted_attempt"}),
         (lose_observer, "unresolved", {"observer_failed", "unconfirmed_ending"}),
         (stop_runner, "unresolved", {"incomplete_record", "unconfirmed_ending"}),
         (leave_work_pending, "unresolved", {"pending_work", "unconfirmed_ending"}),
@@ -127,7 +157,9 @@ def test_every_unsuccessful_attempt_is_explained(tmp_path, change, status, reaso
     assert group["scheduled"] == group["observed_attempts"] == 3
     assert group["correct"] == 2
     assert group[status] == 1
-    assert group["launched"] == (2 if change is fail_to_launch else 3)
+    assert group["launched"] == (
+        2 if change in (fail_to_launch, reconcile_unlaunched) else 3
+    )
     assert group["unsuccessful"] == [
         {
             "trial": changed[0]["trial"],
@@ -151,11 +183,11 @@ def test_unverified_submission_order_is_explained(tmp_path):
 
 
 def test_unattempted_trials_stay_in_the_denominator(tmp_path):
-    from benchmarks.waiting.outcomes import reconcile
+    from benchmarks.waiting.outcomes import count_outcomes
 
     write_cohort(tmp_path)
     rows = records(tmp_path)
-    assert reconcile(rows, 27) == {
+    assert count_outcomes(rows, 27) == {
         "scheduled": 27,
         "observed_attempts": 9,
         "not_attempted": 18,
@@ -212,6 +244,28 @@ def test_handoff_acceptance_job_failure_and_recovery_are_distinct(
     assert group["attempted"] == 3
     assert group["accepted"] == 2 + handoffs["accepted"]
     assert group["recovered"] == int(handoffs["recovered"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "walkaway run --help",
+        "rg 'walkaway run' SKILL.md",
+        "echo walkaway run",
+        "/bin/zsh -c 'cat SKILL.md; walkaway run -h'",
+    ],
+)
+def test_mentioning_the_command_is_not_a_handoff(tmp_path, text):
+    trials = write_cohort(tmp_path)
+    trial = next(path for path in trials if path.name.endswith("walkaway"))
+    events = read_events(trial)
+    write_events(
+        trial, [*events[:2], *command(1, 2, "look", text, "usage"), *events[2:]]
+    )
+    row = next(r for r in records(tmp_path) if r["trial"] == trial.name[:2])
+    assert row["status"] == "correct"
+    assert row["handoffs"]["attempted"] == 1
+    assert row["handoffs"]["recovered"] is False
 
 
 def test_original_cohort_reproduces_its_published_analysis():

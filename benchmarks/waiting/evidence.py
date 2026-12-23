@@ -84,6 +84,10 @@ def summarize_trial(trial, *, literal=False, detection_ns=None):
     """Summarize whatever evidence one trial directory still holds."""
     events, complete = read_events(trial / "events.jsonl")
     observation = read_json(trial / "observation.json")
+    # Whole lost events leave no trace in the stream itself. Trials before #72
+    # did not save this count.
+    saved = (observation or {}).get("events", len(events))
+    complete = complete and saved == len(events)
     jobs = delegated_jobs(trial)
     try:
         return summarize(
@@ -91,7 +95,7 @@ def summarize_trial(trial, *, literal=False, detection_ns=None):
             read_check(trial, literal=literal),
             detection_ns,
             observation=observation,
-            deliveries=jobs,
+            jobs=jobs,
             complete=complete,
         )
     except (AttributeError, KeyError, TypeError, ValueError):
@@ -101,5 +105,6 @@ def summarize_trial(trial, *, literal=False, detection_ns=None):
             _repeat_check(trial, literal),
             detection_ns,
             observation=observation,
+            jobs=jobs,
             complete=False,
         )

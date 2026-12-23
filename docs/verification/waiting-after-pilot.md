@@ -43,6 +43,10 @@ Record the seed and full schedule before launch. At each duration run three
 blocks sequentially. Independently shuffle the three strategies within each
 block and run each once. Keep every attempt, including preflight failures.
 Reconcile interruptions before resuming. Never rerun to replace a failure.
+From #72 on, one kind of stop is not an attempt. If the environment differs
+from the frozen plan, the stage stops before a Conversation exists, the
+evidence is kept and exported as an environment stop, and the scheduled trial
+runs after reconciliation.
 
 | Duration | Trials | Workload time | Start condition |
 | --- | ---: | ---: | --- |

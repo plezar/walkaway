@@ -15,6 +15,7 @@ from benchmarks.waiting.stage import (
     configuration,
     reconcile_run,
     run_stage,
+    source_revision,
 )
 from benchmarks.waiting.storage import exclusive
 
@@ -132,7 +133,7 @@ def test_drift_found_after_the_daemon_starts_keeps_its_evidence(stage):
         if name.startswith("02") and len(stage.launched) == 2:
             (path / "daemon.log").write_text("started 0.180.0")
             raise EnvironmentDrift(
-                {"app_server_version": "0.179.0"}, {"app_server_version": "0.180.0"}
+                {"daemon_version": "0.179.0"}, {"daemon_version": "0.180.0"}
             )
 
     stage.outcome = start_wrong_daemon
@@ -255,8 +256,9 @@ def host(tmp_path, monkeypatch):
         f"""#!/bin/sh
 echo "$*" >> {tmp_path}/codex.log
 case "$*" in
+  "app-server daemon start") [ ! -e {tmp_path}/broken-start ] ;;
   --version) echo "codex-cli $(cat {tmp_path}/cli)" ;;
-  "app-server daemon version") printf '{{"status":"running","cliVersion":"%s","appServerVersion":"%s"}}' "$(cat {tmp_path}/cli)" "$(cat {tmp_path}/daemon)" ;;
+  "app-server daemon version") [ ! -e {tmp_path}/broken-version ] || {{ cat {tmp_path}/broken-version; exit; }}; printf '{{"status":"%s","cliVersion":"%s","appServerVersion":"%s"}}' "$([ -e {tmp_path}/broken-start ] && echo stopped || echo running)" "$(cat {tmp_path}/cli)" "$(cat {tmp_path}/daemon)" ;;
 esac
 """
     )
@@ -268,6 +270,8 @@ esac
     monkeypatch.setattr(
         "benchmarks.waiting.environment.BASE_PATH", f"{binaries}:/usr/bin:/bin"
     )
+    # The checkout under test may hold uncommitted work.
+    monkeypatch.setattr("benchmarks.waiting.stage.source_revision", lambda: "a" * 40)
     return tmp_path
 
 
@@ -334,3 +338,60 @@ def test_running_daemon_is_checked_before_the_conversation(host, monkeypatch, ch
     assert os.readlink(trial / "codex/packages/app-server-daemon/current").endswith(
         frozen["daemon_release"]
     )
+
+
+@pytest.mark.parametrize("broken", ["start", "silent", "garbled", "misshapen"])
+def test_unverifiable_daemon_stops_the_stage_instead_of_using_its_slots(host, broken):
+    run = host / "run"
+    run.mkdir(mode=0o700)
+    name = "broken-start" if broken == "start" else "broken-version"
+    (host / name).write_text({"garbled": "not json", "misshapen": "[]"}.get(broken, ""))
+
+    def go():
+        run_stage(
+            run,
+            7,
+            120,
+            lambda trial, seconds, strategy, frozen: launch(
+                trial, seconds, "native", literal=True, frozen=frozen
+            ),
+            configuration,
+        )
+
+    with pytest.raises(EnvironmentDrift, match="daemon_version"):
+        go()
+    assert not list(run.glob("[0-9]*"))  # Every slot is still open.
+    assert list((run / "drift-01").glob("01-*/codex/config.toml"))
+    assert not list(run.rglob("auth.json"))
+    with pytest.raises(ValueError, match="[Rr]econcile"):
+        go()
+
+
+def test_uncommitted_harness_changes_have_no_revision(tmp_path):
+    def git(*command):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *command],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    skill = tmp_path / "skills/walkaway/SKILL.md"
+    results = tmp_path / "benchmarks/waiting/results"
+    for path in (skill, results / "old.json"):
+        path.parent.mkdir(parents=True)
+        path.write_text("committed")
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "x")
+    revision = source_revision(tmp_path)
+    assert revision is not None and len(revision) == 40
+    # New results and unrelated files do not change what a trial runs.
+    (results / "new.json").write_text("{}")
+    (tmp_path / "notes.md").write_text("x")
+    assert source_revision(tmp_path) == revision
+    skill.write_text("edited")
+    assert source_revision(tmp_path) is None
+    git("checkout", "-q", "--", ".")
+    (tmp_path / "skills/walkaway/extra.md").write_text("untracked")
+    assert source_revision(tmp_path) is None

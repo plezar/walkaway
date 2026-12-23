@@ -41,6 +41,8 @@ USAGE_FIELDS = (
     "estimated_api_equivalent_usd",
 )
 TIMING_FIELDS = ("workload_seconds", "detection_seconds", "execution_seconds")
+MODEL_PATTERN = r"gpt-[a-z0-9.-]{1,40}"
+EFFORT_PATTERN = r"none|minimal|low|medium|high|xhigh"
 PRICING_FIELDS = ("uncached_input", "cached_input", "cache_write_input", "output")
 COLORS = dict(zip(STRATEGIES, ("#0072B2", "#009E73", "#D55E00")))
 MARKERS = {"correct": "o", "failed": "X", "unresolved": "^"}
@@ -125,11 +127,11 @@ def normalize(record, index, environment):
         ),
         "model": safe_setting(
             assignment.get("model", record.get("resolved_model")),
-            r"gpt-[a-z0-9.-]{1,40}",
+            MODEL_PATTERN,
         ),
         "reasoning_effort": safe_setting(
             assignment.get("reasoning_effort", record.get("reasoning_effort")),
-            r"none|minimal|low|medium|high|xhigh",
+            EFFORT_PATTERN,
         ),
         "codex_version": safe_setting(
             assignment.get("codex_version") or assignment.get("cli_version"),
