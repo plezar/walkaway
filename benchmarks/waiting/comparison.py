@@ -281,7 +281,7 @@ def quota_reading(path):
     }
 
 
-def export(directory, seed, output, original=None):
+def export(directory, seed, output, original_path=None):
     """Publish the allowlisted records, analysis and figures of one cohort.
 
     The published records of the original cohort add the figures that compare
@@ -292,7 +292,7 @@ def export(directory, seed, output, original=None):
         raise ValueError("Export seed differs from frozen plan")
     schedule = public_schedule(plan)
     durations = tuple(dict.fromkeys(row["seconds"] for row in schedule))
-    if original and durations != (3600,):
+    if original_path and durations != (3600,):
         raise ValueError("Only a one-hour cohort can be compared with the original")
     rows = records(directory)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -307,9 +307,9 @@ def export(directory, seed, output, original=None):
         "analysis": paired_analysis(rows, durations),
     }
     output.write_text(json.dumps(public, indent=2) + "\n")
-    if original:
-        published = json.loads(original.read_text())["trials"]
-        hour_figures(rows, published, output.parent)
+    if original_path:
+        original_rows = json.loads(original_path.read_text())["trials"]
+        hour_figures(rows, original_rows, output.parent)
 
 
 def main(argv=None):

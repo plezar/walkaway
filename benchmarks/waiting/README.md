@@ -496,10 +496,11 @@ before they read the result:
 - `walkaway status && cat <saved output>.out && cat result.json`
 - `walkaway status && cat result.json`
 
-The command must begin after publication and exit zero. In the second form its
-output must be the status list followed by exactly the published value. The start of
-the read itself is unknown, so detection uses the command's completion as an
-upper bound. No other command chain counts as an inspection.
+The command must begin after publication and exit zero. In the first form the
+last line of its output must be the published value. In the second form its
+output must be the status list followed by exactly the published value. The
+start of the read itself is unknown, so detection uses the command's completion
+as an upper bound. No other command chain counts as an inspection.
 
 Unrecognized command forms, incomplete
 histories and ambiguous evidence remain unresolved and can be inspected in

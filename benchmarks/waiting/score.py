@@ -125,6 +125,7 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
     values = checked.get("values")
     literal = checked.get("literal", isinstance(values, str))
     inspections = []
+    status_reads = []
     submissions = []
     started = {}
     users = set()
@@ -205,8 +206,8 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
                 and began >= available
                 and _shows_status_then(item["aggregatedOutput"], values)
             ):
-                # The status check precedes this read too.
-                inspections.append((at, at))
+                # As above, only completion bounds when the result was read.
+                status_reads.append((at, at))
         if (
             len(words) == 4
             and words[0] in ("python", "python3")
@@ -219,6 +220,7 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
     wake_ups.finish(complete)
     attempts = checked["attempts"]
     verified = False
+    inspections = [*inspections, *status_reads]
     detection = (
         next((start if start >= available else end for start, end in inspections), None)
         if literal
@@ -243,6 +245,9 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
                     else (read_end if literal else began)
                 )
                 break
+    if detection is not None and status_reads:
+        # An overlapping read may already have a tighter bound.
+        detection = min(detection, status_reads[0][1])
 
     terminal = exhausted(observation)
     # With a confirmed ending, the agent can no longer start the computation.

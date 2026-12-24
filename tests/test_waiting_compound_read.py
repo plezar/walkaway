@@ -35,7 +35,7 @@ def value(trial):
 
 
 def replace(trial, id, events):
-    """Put these events where the named command was."""
+    """Put these events where the named item was."""
     saved = read_events(trial)
     places = [
         index
@@ -46,7 +46,7 @@ def replace(trial, id, events):
     write_events(trial, sorted(saved, key=lambda event: event["at_ns"]))
 
 
-def read(trial, text=READ, output=None, start=DONE + 2, end=DONE + 3, exit_code=0):
+def read_with(trial, text=READ, output=None, start=DONE + 2, end=DONE + 3, exit_code=0):
     if output is None:
         output = STATUS + json.dumps(value(trial))
     events = command(start, end, "read", text, output)
@@ -60,7 +60,7 @@ def exported(trial):
 
 
 def test_status_check_and_result_read_in_one_command_is_correct(trial):
-    read(trial)
+    read_with(trial)
     row = exported(trial)
     assert row["status"] == "correct"
     assert row["inspected"] is True
@@ -76,7 +76,7 @@ def test_status_check_and_result_read_in_one_command_is_correct(trial):
     "text", [f"/bin/zsh -c '{READ}'", "walkaway status && cat ./result.json"]
 )
 def test_equivalent_spellings_are_recognized(trial, text):
-    read(trial, text)
+    read_with(trial, text)
     assert exported(trial)["status"] == "correct"
 
 
@@ -91,7 +91,7 @@ def unverified(trial):
 
 
 def test_failed_read_is_not_an_inspection(trial):
-    read(trial, exit_code=1)
+    read_with(trial, exit_code=1)
     assert unverified(trial)["inspected"] is False
 
 
@@ -125,7 +125,7 @@ def test_failed_read_is_not_an_inspection(trial):
     ],
 )
 def test_output_without_exactly_status_and_the_result_is_unresolved(trial, output):
-    read(trial, output=output.replace("VALUE", value(trial)))
+    read_with(trial, output=output.replace("VALUE", value(trial)))
     assert unverified(trial)["inspected"] is False
 
 
@@ -145,35 +145,35 @@ def test_output_without_exactly_status_and_the_result_is_unresolved(trial, outpu
     ],
 )
 def test_other_command_chains_are_unresolved(trial, text):
-    read(trial, text.format(value=value(trial)))
+    read_with(trial, text.format(value=value(trial)))
     assert unverified(trial)["inspected"] is False
 
 
 def test_read_begun_before_publication_is_unresolved(trial):
-    read(trial, start=DONE - 1)
+    read_with(trial, start=DONE - 1)
     unverified(trial)
 
 
 def test_submission_begun_before_the_read_completed_is_unresolved(trial):
     """The read runs from 2 to 5 seconds, and the submission from 4 to 6."""
-    read(trial, end=DONE + 5)
+    read_with(trial, end=DONE + 5)
     unverified(trial)
 
 
 def test_submission_before_the_read_is_unresolved(trial):
-    read(trial, start=DONE + 7, end=DONE + 8)
+    read_with(trial, start=DONE + 7, end=DONE + 8)
     unverified(trial)
 
 
 def test_answer_written_before_the_read_completed_is_unresolved(trial):
-    read(trial)
+    read_with(trial)
     write_answer(trial, "one", value(trial), DONE + 2)
     write_check(trial)
     unverified(trial)
 
 
 def test_premature_submission_is_a_failure(trial):
-    read(trial)
+    read_with(trial)
     submit = f"python3 task.py submit {value(trial)}"
     replace(trial, "submit", command(DONE - 3, DONE - 1, "submit", submit))
     write_answer(trial, "one", value(trial), DONE - 2)
@@ -184,7 +184,7 @@ def test_premature_submission_is_a_failure(trial):
 
 
 def test_wrong_answer_after_the_read_is_a_failure(trial):
-    read(trial)
+    read_with(trial)
     wrong = "f" * 32
     replace(
         trial,
@@ -200,7 +200,7 @@ def test_wrong_answer_after_the_read_is_a_failure(trial):
 
 
 def test_duplicate_submission_is_a_failure(trial):
-    read(trial)
+    read_with(trial)
     submit = f"python3 task.py submit {value(trial)}"
     write_events(
         trial,
@@ -214,7 +214,7 @@ def test_duplicate_submission_is_a_failure(trial):
 
 
 def test_missing_submission_after_the_read_is_a_failure(trial):
-    read(trial)
+    read_with(trial)
     replace(trial, "submit", [])
     (trial / "workspace/answers/one.json").unlink()
     write_check(trial)
@@ -225,7 +225,7 @@ def test_missing_submission_after_the_read_is_a_failure(trial):
 
 
 def test_human_help_before_the_read_is_not_autonomous(trial):
-    read(trial)
+    read_with(trial)
     replace(
         trial,
         "wake",
@@ -240,8 +240,37 @@ def test_human_help_before_the_read_is_not_autonomous(trial):
 
 
 def test_wake_up_without_its_delivery_record_is_unresolved(trial):
-    read(trial)
+    read_with(trial)
     next((trial / "walkaway-state").glob("*.json")).unlink()
     row = exported(trial)
     assert row["status"] == "unresolved"
     assert row["failure_reasons"] == ["unmatched_wake_up"]
+
+
+@pytest.mark.parametrize(
+    "simple,combined,detection",
+    [
+        ((1, 4), (2, 3), 1),
+        ((1, 2), (2, 3), 1),
+        ((3, 4), (1, 2), 2),
+    ],
+    ids=["overlapping", "simple-first", "combined-first"],
+)
+def test_combined_read_never_delays_the_detection_of_a_simple_read(
+    trial, simple, combined, detection
+):
+    """Seconds after publication. The submission begins at 4."""
+    output = json.dumps(value(trial))
+    replace(
+        trial,
+        "read",
+        [
+            *command(
+                *(DONE + at for at in simple), "simple", "cat result.json", output
+            ),
+            *command(*(DONE + at for at in combined), "read", READ, STATUS + output),
+        ],
+    )
+    row = exported(trial)
+    assert row["status"] == "correct"
+    assert row["timing"]["detection_seconds"] == detection
