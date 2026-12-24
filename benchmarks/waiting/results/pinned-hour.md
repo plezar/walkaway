@@ -1,0 +1,125 @@
+# One-hour waits with Codex CLI and daemon pinned to 0.180.0
+
+All three native agents and all three Walkaway agents inspected the result and submitted it correctly once. Two of three native sleep agents did so. **Walkaway used 103,338 tokens at the median and native used 2,168,906.** The native agents acted sooner, with a median detection delay of 2.61 seconds versus 6.89 seconds for Walkaway.
+
+[Sanitized records, frozen prompts and analysis](pinned-hour/measurements.json) · [Original comparison](comparison-27.md) · [Protocol](../../../docs/verification/waiting-after-pilot.md)
+
+## Outcomes by assignment
+
+Each cell gives trial number and outcome. The nine scheduled trials all launched and finished in order. Eight succeeded, one failed and zero remained unresolved after review. There were no environment stops, replacements, wrong answers, duplicate submissions, premature actions or human interventions.
+
+| Block | Native | Native sleep | Walkaway |
+| --- | --- | --- | --- |
+| 1 | 02 correct | 01 correct | 03 correct, same turn |
+| 2 | 06 correct | 04 stopped early | 05 correct, new turn |
+| 3 | 07 correct | 09 correct | 08 correct, new turn |
+
+**Native.** All three kept the original command running and polled its terminal with empty input (114, 114 and 112 interactions respectively). Trial 06 also tried reading before publication, got a missing-file error and read again successfully after publication.
+
+**Native sleep.** Trials 01 and 09 each used 54 sleep calls alongside terminal checks. Trial 04 used 17 sleeps. Its last message said it would continue waiting, but its turn ended 2,055 seconds before publication. The command eventually succeeded. The observer confirmed an idle Conversation with no pending work, result inspection or answer. The reason the agent ended its turn is unknown.
+
+**Walkaway.** All three handoffs were accepted, all three jobs exited zero and all three Wake-ups arrived. In 03 a Wake-up interrupted a requested 12-hour sleep in the active turn. In 05 and 08 the initial turn ended and delivery started a second turn. Every agent checked job status and read the result. No delegation required recovery.
+
+## Individual observations
+
+Cached and uncached counts partition input. Cache writes were zero throughout. Requests count distinct cumulative usage increases across all turns. Detection runs from publication to the first verified result read, using command start for a simple read and command completion for the combined read in 05. Execution runs from that point to the answer file write. Both are in seconds. The dash marks an unavailable observation.
+
+| Trial | Assignment | Cached | Uncached | Output | Total tokens | Requests | Detection | Execution |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 | Native sleep | 1,686,565 | 9,212 | 3,394 | 1,699,171 | 113 | 9.68 | 1.64 |
+| 02 | Native | 2,147,007 | 15,463 | 5,430 | 2,167,900 | 119 | 2.57 | 2.12 |
+| 03 | Walkaway | 106,847 | 6,390 | 634 | 113,871 | 8 | 10.67 | 2.19 |
+| 04 | Native sleep | 471,608 | 5,366 | 1,525 | 478,499 | 36 | — | — |
+| 05 | Walkaway | 80,015 | 6,844 | 443 | 87,302 | 6 | 3.60 | 2.36 |
+| 06 | Native | 2,147,828 | 15,560 | 5,518 | 2,168,906 | 119 | 2.66 | 2.13 |
+| 07 | Native | 2,258,068 | 17,956 | 8,085 | 2,284,109 | 117 | 2.61 | 2.61 |
+| 08 | Walkaway | 95,758 | 7,019 | 561 | 103,338 | 7 | 6.89 | 2.25 |
+| 09 | Native sleep | 1,796,532 | 11,570 | 3,803 | 1,811,905 | 112 | 11.86 | 3.37 |
+
+| Assignment | Median tokens | Median requests | Median detection (s) | Median execution (s) | Timing sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native | 2,168,906 | 119 | 2.61 | 2.13 | 3 |
+| Native sleep | 1,699,171 | 112 | 10.77 | 2.50 | 2 |
+| Walkaway | 103,338 | 7 | 6.89 | 2.25 | 3 |
+
+Usage medians include all three attempts per assignment. Across all nine Conversations the model used 10,915,001 tokens. The five-hour quota reading went from 2% to 1% used across a reset during 05. Weekly usage went from 40% to 41%. Readings are rounded, account-wide and include concurrent activity. They cannot isolate subscription debits per trial.
+
+![Total tokens by trial](pinned-hour/tokens-vs-duration.svg)
+
+![Detection delay by trial](pinned-hour/detection-vs-duration.svg)
+
+![Tokens versus detection delay](pinned-hour/tokens-vs-detection.svg)
+
+## How the repeat compares with the original hour
+
+Each cell below gives correct completions over assignments, followed by tokens per correct completion. The numerator sums **all** attempts in that group, including failures and recovery. Values are rounded to the nearest token, with half tokens shown exactly.
+
+| Cohort | Native | Native sleep | Walkaway |
+| --- | ---: | ---: | ---: |
+| Pinned repeat | 3/3 · 2,206,972 | 2/3 · 1,994,787.5 | 3/3 · 101,504 |
+| Original hour, trials 19–27 | 2/3 · 2,792,856.5 | 2/3 · 2,772,200 | 3/3 · 871,424 |
+| Original blocks 2–3 only, trials 22–27 | 2/2 · 2,167,175 | 2/2 · 1,834,915.5 | 2/2 · 1,249,249.5 |
+
+Within each block, subtract the baseline total from the Walkaway total when both were correct and had complete usage. Negative values mean fewer tokens with Walkaway. Missing pairs reflect a failed baseline or an excluded block.
+
+| Cohort | Baseline | Block 1 | Block 2 | Block 3 | Eligible | Median difference |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned | Native | −2,054,029 | −2,081,604 | −2,180,771 | 3/3 | −2,081,604 |
+| Pinned | Native sleep | −1,585,300 | — | −1,708,567 | 2/3 | −1,646,933.5 |
+| Original hour | Native | — | +223,691 | −2,059,542 | 2/3 | −917,925.5 |
+| Original hour | Native sleep | — | +572,967 | −1,744,299 | 2/3 | −585,666 |
+| Original blocks 2–3 | Native | — | +223,691 | −2,059,542 | 2/2 | −917,925.5 |
+| Original blocks 2–3 | Native sleep | — | +572,967 | −1,744,299 | 2/2 | −585,666 |
+
+In the original first block, native and native sleep stopped early on daemon 0.179.0. The daemon changed to 0.180.0 for trial 21. The two subsequent complete blocks used 0.180.0 throughout, with CLI 0.179.0. All six completed correctly. In original trial 24 a duplicate start failed and the agent recovered by polling the original process. That single recovery cost 2,398,073 tokens and reversed the direction of both pairs in its block.
+
+In the repeat, Walkaway used fewer tokens in all five eligible comparisons. Most of the difference came from cached input accumulated during repeated model calls. Native also completed every trial and had faster detection in all three blocks. The early stop on the pinned release shows that native sleep can still end early. Three attempts per assignment give little precision about failure rates or expected savings. The release change in the original cohort, different CLI versions across cohorts, variable agent choices and selection of successful pairs limit causal claims. The two-block subset overlaps the original cohort. These descriptive comparisons apply to this synthetic follow-up and host configuration.
+
+## Evidence review
+
+The supervisor delegated the stage through Walkaway under job `817fffe194464b8bb07b3ecb4623d9f8` and ended its turn. On Wake-up, status showed successful exit 0. Saved output and private records showed nine launches and clean shutdowns. The installed supervisor used Walkaway 0.4.1. Each delegated trial used Walkaway 0.4.2 from the pinned checkout.
+
+I checked the original Conversation IDs, event counts, initial prompts, completed commands, publication records and answer files independently. Each of the eight successes showed the fresh 128-bit string in the completed read output before a separate literal submission and exactly one matching answer file. No commands prearranged submission. The only additional user-role items matched the three monitor records by job, Wake-up, Conversation and turn. Native trials had isolated tool paths and no Walkaway calls. Summing the last-request counters across distinct updates matched each cumulative counter and the published totals, including both turns of 05 and 08.
+
+**Trial 05 adjudication.** The frozen scorer left this attempt unresolved. Its compound-read rule required an intermediate read of saved output. Here `walkaway status && cat result.json` exited zero and ended with the exact JSON string. Relative to publication, the Wake-up arrived at 1.233 s, the combined command completed at 3.602214 s and the sole correct answer was written at 5.962110892 s. The distinct submission followed the completed read in event order. The reviewed record uses completion as an upper bound for detection. Before review the automatic tally was seven correct, one failed and one unresolved. Excluding 05 leaves two eligible native pairs with median −2,117,400 and the same two native sleep pairs.
+
+## Reproduction
+
+The [frozen configuration and schedule](pinned-hour/measurements.json) include the exact prompts and order. Seed 73060 gave three sequential randomized blocks of one-hour tasks. All nine fresh Conversations reported Codex CLI and app server 0.180.0 with the pinned Apple Silicon release, gpt-6-luna at low effort, subscription authentication, full access and approvals set to never. The observer checked every two seconds and the monitor every five. The controller concealed duration and generated the value at publication. Each agent received the persistence instructions once. There was no continuation deadline or replacement.
+
+Follow the [harness setup](../README.md#frozen-environment) in a clean checkout of `09251f9`. Run the offline checks, verify ChatGPT login and the installed versions, then delegate from the implementing Conversation.
+
+```sh
+uv run --locked python -m pytest -q tests/test_waiting_*.py
+codex login status
+directory=$(mktemp -d /tmp/w73.XXXXXX)
+walkaway run --label "Pinned one-hour repeat" -- uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 --stage 3600
+```
+
+After Wake-up, check status, exit code, saved output and every attempt before exporting to a new directory. A fresh run has new random values and can yield different choices.
+
+```sh
+uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 --export "$directory/export/measurements.json"
+```
+
+To reproduce the reviewed analysis and figures offline from the published records, run this from the repository root. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
+
+```sh
+uv run --locked python - <<'PY'
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from benchmarks.waiting.comparison import paired_analysis
+from benchmarks.waiting.report import repeated_comparison_figures
+
+source = Path("benchmarks/waiting/results/pinned-hour")
+data = json.loads((source / "measurements.json").read_text())
+rows = data["trials"]
+assert paired_analysis(rows, (3600,)) == data["analysis"]
+with TemporaryDirectory() as directory:
+    output = Path(directory)
+    repeated_comparison_figures(rows, output, (3600,))
+    for figure in source.glob("*.svg"):
+        assert figure.read_bytes() == (output / figure.name).read_bytes()
+PY
+```

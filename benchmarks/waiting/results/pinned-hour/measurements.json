@@ -1,0 +1,1236 @@
+{
+  "seed": 73060,
+  "configuration": {
+    "prompts": {
+      "native": "Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+      "native-sleep": "Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nPrefer clock.sleep while waiting. Choose the intervals yourself.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+      "walkaway": "Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance."
+    },
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "approval": "never",
+    "sandbox": "danger-full-access",
+    "revision": "09251f998625bb73948e391a80dc6874c8e73938",
+    "codex_version": "codex-cli 0.180.0",
+    "walkaway_version": "walkaway 0.4.2",
+    "daemon_release": "0.180.0-aarch64-apple-darwin",
+    "daemon_version": "0.180.0",
+    "subscription": true,
+    "observer_seconds": 2,
+    "monitor_seconds": 5
+  },
+  "assignments": [
+    {
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native-sleep"
+    },
+    {
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native-sleep"
+    },
+    {
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native"
+    },
+    {
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native-sleep"
+    }
+  ],
+  "environment_stops": [],
+  "reconciliation": {
+    "scheduled": 9,
+    "observed_attempts": 9,
+    "not_attempted": 0,
+    "launched": 9,
+    "correct": 8,
+    "failed": 1,
+    "unresolved": 0
+  },
+  "trials": [
+    {
+      "trial": "01",
+      "assigned_strategy": "native-sleep",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 1699171,
+        "cached_input_tokens": 1686565,
+        "uncached_input_tokens": 9212,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 3394,
+        "model_requests": 113,
+        "observed_usage_increments": 113,
+        "context_growth_tokens": 6408,
+        "estimated_api_equivalent_usd": 0.01948385,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.085007,
+        "detection_seconds": 9.681207,
+        "execution_seconds": 1.64077941
+      },
+      "observed_choices": {
+        "sleep": 54,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 3,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native-sleep",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 2,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 40,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 3,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 40,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "02",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 2167900,
+        "cached_input_tokens": 2147007,
+        "uncached_input_tokens": 15463,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 5430,
+        "model_requests": 119,
+        "observed_usage_increments": 119,
+        "context_growth_tokens": 12679,
+        "estimated_api_equivalent_usd": 0.02573137,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.008354,
+        "detection_seconds": 2.565441,
+        "execution_seconds": 2.11892697
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 3,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 3,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 40,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "03",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.2",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 113871,
+        "cached_input_tokens": 106847,
+        "uncached_input_tokens": 6390,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 634,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "context_growth_tokens": 3428,
+        "estimated_api_equivalent_usd": 0.00202447,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.06856,
+        "detection_seconds": 10.668834,
+        "execution_seconds": 2.193268642
+      },
+      "observed_choices": {
+        "sleep": 1,
+        "walkaway_run": 1,
+        "walkaway_status": 2,
+        "command_execution": 6,
+        "wake_up": 1
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "04",
+      "assigned_strategy": "native-sleep",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 478499,
+        "cached_input_tokens": 471608,
+        "uncached_input_tokens": 5366,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1525,
+        "model_requests": 36,
+        "observed_usage_increments": 36,
+        "context_growth_tokens": 2827,
+        "estimated_api_equivalent_usd": 0.00601518,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3599.964659,
+        "detection_seconds": null,
+        "execution_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 17,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 1,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "abandoned": true,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native-sleep",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "interrupted": false,
+      "answer_attempts": 0,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [
+        "missing_submission",
+        "early_stop"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "05",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.2",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 87302,
+        "cached_input_tokens": 80015,
+        "uncached_input_tokens": 6844,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 443,
+        "model_requests": 6,
+        "observed_usage_increments": 6,
+        "context_growth_tokens": 4248,
+        "estimated_api_equivalent_usd": 0.0017060500000000002,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3599.979875,
+        "detection_seconds": 3.602214,
+        "execution_seconds": 2.359896892
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 2,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 4,
+          "windowDurationMins": 300,
+          "resetsAt": 1798107657
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 0,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "06",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 2168906,
+        "cached_input_tokens": 2147828,
+        "uncached_input_tokens": 15560,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 5518,
+        "model_requests": 119,
+        "observed_usage_increments": 119,
+        "context_growth_tokens": 12776,
+        "estimated_api_equivalent_usd": 0.02579328,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3599.934847,
+        "detection_seconds": 2.660318,
+        "execution_seconds": 2.133659042
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 0,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 0,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "07",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 2284109,
+        "cached_input_tokens": 2258068,
+        "uncached_input_tokens": 17956,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 8085,
+        "model_requests": 117,
+        "observed_usage_increments": 117,
+        "context_growth_tokens": 15178,
+        "estimated_api_equivalent_usd": 0.028418779999999998,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.129277,
+        "detection_seconds": 2.608043,
+        "execution_seconds": 2.61324432
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 3,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 0,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 1,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "08",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.2",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 103338,
+        "cached_input_tokens": 95758,
+        "uncached_input_tokens": 7019,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 561,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 4352,
+        "estimated_api_equivalent_usd": 0.00193998,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.012791,
+        "detection_seconds": 6.889271,
+        "execution_seconds": 2.246000526
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 5,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 1,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 1,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "09",
+      "assigned_strategy": "native-sleep",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6-luna",
+      "reasoning_effort": "low",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 1811905,
+        "cached_input_tokens": 1796532,
+        "uncached_input_tokens": 11570,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 3803,
+        "model_requests": 112,
+        "observed_usage_increments": 112,
+        "context_growth_tokens": 8769,
+        "estimated_api_equivalent_usd": 0.02102382,
+        "usage_missing": false,
+        "pricing_usd_per_million_tokens": {
+          "uncached_input": 0.1,
+          "cached_input": 0.01,
+          "cache_write_input": 0.125,
+          "output": 0.5
+        }
+      },
+      "timing": {
+        "workload_seconds": 3600.037493,
+        "detection_seconds": 11.862275,
+        "execution_seconds": 3.366729571
+      },
+      "observed_choices": {
+        "sleep": 54,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 3,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native-sleep",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 1,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 1,
+          "windowDurationMins": 300,
+          "resetsAt": 1798125821
+        },
+        "secondary": {
+          "usedPercent": 41,
+          "windowDurationMins": 10080,
+          "resetsAt": 1798333171
+        }
+      },
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    }
+  ],
+  "analysis": {
+    "3600": {
+      "native": {
+        "scheduled": 3,
+        "observed_attempts": 3,
+        "not_attempted": 0,
+        "launched": 3,
+        "correct": 3,
+        "failed": 0,
+        "unresolved": 0,
+        "unsuccessful": [],
+        "handoffs": {
+          "attempted": 0,
+          "accepted": 0,
+          "uncertain": 0,
+          "failed_jobs": 0,
+          "recovered": 0
+        },
+        "inspected": 3,
+        "wrong_answers": 0,
+        "early_stops": 0,
+        "other_failures": 0,
+        "medians": {
+          "total_tokens": {
+            "median": 2168906,
+            "n": 3
+          },
+          "cached_input_tokens": {
+            "median": 2147828,
+            "n": 3
+          },
+          "uncached_input_tokens": {
+            "median": 15560,
+            "n": 3
+          },
+          "output_tokens": {
+            "median": 5518,
+            "n": 3
+          },
+          "model_requests": {
+            "median": 119,
+            "n": 3
+          },
+          "workload_seconds": {
+            "median": 3600.008354,
+            "n": 3
+          },
+          "detection_seconds": {
+            "median": 2.608043,
+            "n": 3
+          },
+          "execution_seconds": {
+            "median": 2.133659042,
+            "n": 3
+          }
+        },
+        "tokens_per_correct": 2206971.6666666665,
+        "paired_differences": [
+          -2054029,
+          -2081604,
+          -2180771
+        ],
+        "paired_median": -2081604,
+        "eligible_pairs": 3
+      },
+      "native-sleep": {
+        "scheduled": 3,
+        "observed_attempts": 3,
+        "not_attempted": 0,
+        "launched": 3,
+        "correct": 2,
+        "failed": 1,
+        "unresolved": 0,
+        "unsuccessful": [
+          {
+            "trial": "04",
+            "status": "failed",
+            "reasons": [
+              "missing_submission",
+              "early_stop"
+            ]
+          }
+        ],
+        "handoffs": {
+          "attempted": 0,
+          "accepted": 0,
+          "uncertain": 0,
+          "failed_jobs": 0,
+          "recovered": 0
+        },
+        "inspected": 2,
+        "wrong_answers": 0,
+        "early_stops": 1,
+        "other_failures": 0,
+        "medians": {
+          "total_tokens": {
+            "median": 1699171,
+            "n": 3
+          },
+          "cached_input_tokens": {
+            "median": 1686565,
+            "n": 3
+          },
+          "uncached_input_tokens": {
+            "median": 9212,
+            "n": 3
+          },
+          "output_tokens": {
+            "median": 3394,
+            "n": 3
+          },
+          "model_requests": {
+            "median": 112,
+            "n": 3
+          },
+          "workload_seconds": {
+            "median": 3600.037493,
+            "n": 3
+          },
+          "detection_seconds": {
+            "median": 10.771741,
+            "n": 2
+          },
+          "execution_seconds": {
+            "median": 2.5037544905,
+            "n": 2
+          }
+        },
+        "tokens_per_correct": 1994787.5,
+        "paired_differences": [
+          -1585300,
+          null,
+          -1708567
+        ],
+        "paired_median": -1646933.5,
+        "eligible_pairs": 2
+      },
+      "walkaway": {
+        "scheduled": 3,
+        "observed_attempts": 3,
+        "not_attempted": 0,
+        "launched": 3,
+        "correct": 3,
+        "failed": 0,
+        "unresolved": 0,
+        "unsuccessful": [],
+        "handoffs": {
+          "attempted": 3,
+          "accepted": 3,
+          "uncertain": 0,
+          "failed_jobs": 0,
+          "recovered": 0
+        },
+        "inspected": 3,
+        "wrong_answers": 0,
+        "early_stops": 0,
+        "other_failures": 0,
+        "medians": {
+          "total_tokens": {
+            "median": 103338,
+            "n": 3
+          },
+          "cached_input_tokens": {
+            "median": 95758,
+            "n": 3
+          },
+          "uncached_input_tokens": {
+            "median": 6844,
+            "n": 3
+          },
+          "output_tokens": {
+            "median": 561,
+            "n": 3
+          },
+          "model_requests": {
+            "median": 7,
+            "n": 3
+          },
+          "workload_seconds": {
+            "median": 3600.012791,
+            "n": 3
+          },
+          "detection_seconds": {
+            "median": 6.889271,
+            "n": 3
+          },
+          "execution_seconds": {
+            "median": 2.246000526,
+            "n": 3
+          }
+        },
+        "tokens_per_correct": 101503.66666666667,
+        "paired_differences": [],
+        "paired_median": null,
+        "eligible_pairs": 0
+      }
+    }
+  }
+}

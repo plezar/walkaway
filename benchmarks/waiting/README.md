@@ -619,6 +619,7 @@ procedure above.
 ## Randomized 27-trial comparison (#70)
 
 [Results and figures](results/comparison-27.md) are available for the completed cohort.
+The [pinned one-hour repeat](results/pinned-hour.md) reports nine additional trials separately.
 
 The [protocol](../../docs/verification/waiting-after-pilot.md) defines three
 independently shuffled blocks per duration. From the repository root create
