@@ -178,6 +178,8 @@ def main(argv=None):
     for row in rows:
         verdict = "as expected" if row["as_expected"] else "NOT as expected"
         print(f"{row['scenario']}: {row['status']}, {verdict}")
+    if args.command == "simulate" and not all(row["as_expected"] for row in rows):
+        raise SystemExit("The controlled replay differs from the expected behavior")
 
 
 if __name__ == "__main__":

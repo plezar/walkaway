@@ -278,6 +278,15 @@ def test_other_evidence_is_classified(result, status, reason):
     assert reason in row["reasons"]
 
 
+def test_replay_reports_an_unexpected_outcome(tmp_path, monkeypatch):
+    monkeypatch.setattr(suite, "SCENARIOS", {"control": SCENARIOS["control"]})
+    monkeypatch.setattr(
+        suite, "run_simulated", lambda trial, name: (trial / "nothing").touch()
+    )
+    with pytest.raises(SystemExit, match="differs"):
+        suite.main(["simulate", str(tmp_path / "out.json")])
+
+
 def test_attempts_are_never_repeated(directory):
     suite.trial_directory(directory, "control").mkdir()
     with pytest.raises(FileExistsError):

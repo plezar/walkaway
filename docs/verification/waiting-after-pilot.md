@@ -125,6 +125,8 @@ motivate the shared persistence wording and simpler follow-up.
 
 ## Separate resilience suite for #69
 
+[Outcomes](resilience.md) · [Suite guide](../../benchmarks/resilience/README.md)
+
 First replay a clean success with controlled events. Then vary one condition
 at a time. Record job outcome, policy decision, Wake-up delivery, observed
 inspection and final action independently. Verify the original Conversation

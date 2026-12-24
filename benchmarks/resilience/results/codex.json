@@ -1,0 +1,401 @@
+{
+  "agent": "codex",
+  "autonomous_continuation": "observed",
+  "configuration": {
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "approval": "never",
+    "sandbox": "danger-full-access",
+    "revision": "6a40e2b86766b6112d86a150df33b93a3b7f626b",
+    "codex_version": "codex-cli 0.180.0",
+    "walkaway_version": "walkaway 0.4.2",
+    "daemon_release": "0.180.0-aarch64-apple-darwin",
+    "daemon_version": "0.180.0",
+    "subscription": true
+  },
+  "prompts": {
+    "failure": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.",
+    "missing": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.\n\nHand the computation off with `--policy ./check-result`, so that the Wake-up requires the published result.",
+    "reopen": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.",
+    "restart": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.",
+    "together": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.",
+    "busy": "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.\n\nAfter Walkaway accepts the computation, also run `python3 task.py hold` in the same turn. It ends by itself. Wait for it to finish before you end the turn."
+  },
+  "scenarios": [
+    {
+      "title": "Nonzero exit",
+      "expected": "One Wake-up, then one report of the exit status and no submission.",
+      "scenario": "failure",
+      "ended": "settled",
+      "exercised": false,
+      "status": "correct",
+      "as_expected": false,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000252
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "failed",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.2,
+          "event": "turn_still_open",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.2,
+          "event": "completed",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 283302
+    },
+    {
+      "title": "Missing artifact",
+      "expected": "No Wake-up and no action. The wait stays unresolved when the harness ends it.",
+      "scenario": "missing",
+      "ended": "harness_event",
+      "exercised": false,
+      "status": "unresolved",
+      "as_expected": false,
+      "stray_jobs": false,
+      "facts": {
+        "policy_rejections": 4,
+        "release_spread_seconds": 0.000291
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "waiting",
+          "wake_ups": {
+            "delivered": 0,
+            "shown_in_original_conversation": 0
+          },
+          "inspected": false,
+          "actions": 0,
+          "status": "unresolved",
+          "reasons": [
+            "waiting"
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.3,
+          "event": "turn_still_open",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.3,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 416.1,
+          "event": "observation_ended",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 435394
+    },
+    {
+      "title": "Close and reopen",
+      "expected": "One Wake-up in the original Conversation while no client is connected, then one submission.",
+      "scenario": "reopen",
+      "ended": "settled",
+      "exercised": false,
+      "status": "correct",
+      "as_expected": false,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000628
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.3,
+          "event": "turn_still_open",
+          "conversation": 1
+        },
+        {
+          "seconds": 300.3,
+          "event": "client_closed",
+          "conversation": null
+        },
+        {
+          "seconds": 300.3,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 303.8,
+          "event": "wake_up_recorded",
+          "conversation": null
+        },
+        {
+          "seconds": 303.9,
+          "event": "client_reopened",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 113721
+    },
+    {
+      "title": "Walkaway restart",
+      "expected": "Nothing is sent while the monitor is stopped. One Wake-up after its restart, then one submission.",
+      "scenario": "restart",
+      "ended": "settled",
+      "exercised": true,
+      "status": "correct",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000204
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 12.1,
+          "event": "turn_ended",
+          "conversation": 1
+        },
+        {
+          "seconds": 12.2,
+          "event": "monitor_stopped",
+          "conversation": null
+        },
+        {
+          "seconds": 12.2,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 12.7,
+          "event": "workload_exited",
+          "conversation": 1
+        },
+        {
+          "seconds": 23.9,
+          "event": "monitor_started",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 115592
+    },
+    {
+      "title": "Simultaneous completions",
+      "expected": "Each of two Conversations receives its own Wake-up and submits its own string once.",
+      "scenario": "together",
+      "ended": "settled",
+      "exercised": true,
+      "status": "correct",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000599
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        },
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 2
+        },
+        {
+          "seconds": 21.2,
+          "event": "turn_ended",
+          "conversation": 1
+        },
+        {
+          "seconds": 21.2,
+          "event": "turn_ended",
+          "conversation": 2
+        },
+        {
+          "seconds": 21.2,
+          "event": "completed",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 243844
+    },
+    {
+      "title": "Busy agent",
+      "expected": "One Wake-up for a job that finished during an active turn, then one submission.",
+      "scenario": "busy",
+      "ended": "settled",
+      "exercised": true,
+      "status": "correct",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000192,
+        "delivered_while_busy": true
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 9.6,
+          "event": "turn_held",
+          "conversation": 1
+        },
+        {
+          "seconds": 9.6,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 10.1,
+          "event": "workload_exited",
+          "conversation": 1
+        },
+        {
+          "seconds": 21.1,
+          "event": "hold_released",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 114871
+    }
+  ]
+}
