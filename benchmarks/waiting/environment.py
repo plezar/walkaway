@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from walkaway.service import launch_agent
@@ -136,10 +137,12 @@ def retire(directory):
         (directory / "codex/auth.json").unlink(missing_ok=True)
 
 
-def launch(
-    directory, seconds, strategy, *, validation=None, literal=False, frozen=None
-):
-    """Run one trial, after checking its running daemon against a frozen plan."""
+@contextmanager
+def prepared(directory, strategy, frozen=None):
+    """Yield the environment of a trial's running daemon and retire it afterwards.
+
+    The running daemon is first checked against a frozen plan, if there is one.
+    """
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
         raise ValueError("Trial directory must be private")
@@ -195,6 +198,17 @@ hooks = false
             verify({key: frozen[key] for key in observed}, observed)
         if strategy == "walkaway":
             subprocess.run(["walkaway", "setup"], env=environment, check=True)
+        yield environment
+    finally:
+        retire(directory)
+
+
+def launch(
+    directory, seconds, strategy, *, validation=None, literal=False, frozen=None
+):
+    """Run one trial, after checking its running daemon against a frozen plan."""
+    directory = directory.resolve()
+    with prepared(directory, strategy, frozen) as environment:
         args = [
             sys.executable,
             str(Path(__file__).with_name("native_trial.py")),
@@ -209,8 +223,6 @@ hooks = false
         if validation:
             args.extend(["--validation", validation])
         subprocess.run(args, env=environment, check=True)
-    finally:
-        retire(directory)
 
 
 if __name__ == "__main__":

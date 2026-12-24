@@ -75,6 +75,48 @@ def pending_wakeups(thread):
     return any(job.get("thread") == thread and is_outstanding(job) for job in jobs)
 
 
+def require_isolation(config, strategy):
+    """Refuse a configuration that hides or leaks Walkaway or its instructions."""
+    shell_path = (
+        (config.get("shell_environment_policy") or {}).get("set", {}).get("PATH")
+    )
+    if (
+        not shell_path
+        or bool(shutil.which("walkaway", path=shell_path)) != (strategy == "walkaway")
+        or config.get("allow_login_shell") is not False
+        or config.get("features", {}).get("hooks") is not False
+        or config.get("forced_login_method") != "chatgpt"
+        or (config.get("features") or {}).get("sleep_tool") is not True
+        or (config.get("features") or {}).get("unified_exec") is not True
+        or "walkaway"
+        in json.dumps(
+            [
+                config.get("plugins"),
+                config.get("mcp_servers"),
+                config.get("skills"),
+                config.get("instructions"),
+                config.get("developer_instructions"),
+            ]
+        ).lower()
+    ):
+        raise RuntimeError("Trial requires an isolated shell and tool configuration")
+
+
+def require_settings(started, isolated):
+    """Refuse a Conversation that did not start with the intended settings."""
+    if (
+        started["approvalPolicy"] != APPROVAL
+        or started["sandbox"]["type"]
+        != ("dangerFullAccess" if isolated else "workspaceWrite")
+        or started["sandbox"].get("networkAccess", False)
+        or started["instructionSources"]
+        or started["modelProvider"] != "openai"
+        or started["model"] != MODEL
+        or started["reasoningEffort"] != EFFORT
+    ):
+        raise RuntimeError("Unexpected Conversation configuration")
+
+
 def run(
     directory: Path,
     seconds: float,
@@ -177,32 +219,7 @@ def run(
         if literal:
             read_quota("quota-before.json")
         config = call("config/read", cwd=str(workspace), includeLayers=False)["config"]
-        shell_path = (
-            (config.get("shell_environment_policy") or {}).get("set", {}).get("PATH")
-        )
-        if (
-            not shell_path
-            or bool(shutil.which("walkaway", path=shell_path))
-            != (strategy == "walkaway")
-            or config.get("allow_login_shell") is not False
-            or config.get("features", {}).get("hooks") is not False
-            or config.get("forced_login_method") != "chatgpt"
-            or (config.get("features") or {}).get("sleep_tool") is not True
-            or (config.get("features") or {}).get("unified_exec") is not True
-            or "walkaway"
-            in json.dumps(
-                [
-                    config.get("plugins"),
-                    config.get("mcp_servers"),
-                    config.get("skills"),
-                    config.get("instructions"),
-                    config.get("developer_instructions"),
-                ]
-            ).lower()
-        ):
-            raise RuntimeError(
-                "Trial requires an isolated shell and tool configuration"
-            )
+        require_isolation(config, strategy)
         isolated = bool(os.environ.get("WAITING_BENCHMARK_ISOLATED"))
         started = call(
             "thread/start",
@@ -213,17 +230,7 @@ def run(
             sandbox=SANDBOX if isolated else "workspace-write",
             config={"model_reasoning_effort": EFFORT},
         )
-        if (
-            started["approvalPolicy"] != APPROVAL
-            or started["sandbox"]["type"]
-            != ("dangerFullAccess" if isolated else "workspaceWrite")
-            or started["sandbox"].get("networkAccess", False)
-            or started["instructionSources"]
-            or started["modelProvider"] != "openai"
-            or started["model"] != MODEL
-            or started["reasoningEffort"] != EFFORT
-        ):
-            raise RuntimeError("Unexpected Conversation configuration")
+        require_settings(started, isolated)
         thread = started["thread"]["id"]
         write_json(
             directory / "trial.json",

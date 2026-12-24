@@ -37,7 +37,7 @@ def assignments(seed, durations=DURATIONS):
     return rows
 
 
-def source_revision(root=REPOSITORY):
+def source_revision(root=REPOSITORY, suite="benchmarks/waiting"):
     """The commit that a trial runs, or None if its files have been changed.
 
     Each trial loads the harness, Walkaway and its skill from the checkout.
@@ -51,7 +51,9 @@ def source_revision(root=REPOSITORY):
         "--porcelain",
         "--",
         "benchmarks/waiting",
+        suite,
         ":!benchmarks/waiting/results",
+        f":!{suite}/results",
         "src",
         "skills",
     )
