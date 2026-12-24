@@ -56,6 +56,12 @@ Usage medians include all three attempts per assignment. Across all nine Convers
 
 Across three attempts, Walkaway used **67.8% fewer tokens than native after excluding cached input** (21,891 versus 68,012). Its median correct submission came **4.34 seconds later** (9.14 versus 4.79 seconds). Both differences use unrounded observations. Token counts alone cannot establish subscription savings.
 
+![Median uncached input plus output and individual attempts by cohort](pinned-hour/uncached-tokens.svg)
+
+![Median publication-to-submission latency and individual correct completions by cohort](pinned-hour/end-to-end.svg)
+
+The third panel repeats blocks 2 and 3 from the original hour. Within each row, points appear in block order from top to bottom.
+
 | Cohort | Assignment | Uncached input + output, total | Median per attempt | Median end-to-end (s) | Correct / attempts |
 | --- | --- | ---: | ---: | ---: | ---: |
 | Pinned repeat | Native | 68,012 | 21,078 | 4.79 | 3/3 |
@@ -131,6 +137,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from benchmarks.waiting.comparison import paired_analysis
 from benchmarks.waiting.report import repeated_comparison_figures
+from benchmarks.waiting.hour_figures import hour_figures
 
 source = Path("benchmarks/waiting/results/pinned-hour")
 data = json.loads((source / "measurements.json").read_text())
@@ -139,8 +146,10 @@ assert paired_analysis(rows, (3600,)) == data["analysis"]
 with TemporaryDirectory() as directory:
     output = Path(directory)
     repeated_comparison_figures(rows, output, (3600,))
+    original = json.loads((source.parent / "comparison-27/measurements.json").read_text())
+    hour_figures(rows, original["trials"], output)
     figures = list(source.glob("*.svg"))
-    assert len(figures) == 3
+    assert len(figures) == 5
     for figure in figures:
         generated = (output / figure.name).read_text().splitlines()
         assert figure.read_text().splitlines() == [line.rstrip() for line in generated]
