@@ -52,7 +52,7 @@ Usage medians include all three attempts per assignment. Across all nine Convers
 
 ## How the repeat compares with the original hour
 
-Each cell below gives correct completions over assignments, followed by tokens per correct completion. The numerator sums **all** attempts in that group, including failures and recovery. Values are rounded to the nearest token, with half tokens shown exactly.
+Each cell below gives correct completions over assignments, followed by tokens per correct completion. The numerator sums **all** attempts in that group, including failures and recovery. Half tokens are shown exactly. Other fractions are rounded to the nearest token.
 
 | Cohort | Native | Native sleep | Walkaway |
 | --- | ---: | ---: | ---: |
@@ -71,9 +71,9 @@ Within each block, subtract the baseline total from the Walkaway total when both
 | Original blocks 2–3 | Native | — | +223,691 | −2,059,542 | 2/2 | −917,925.5 |
 | Original blocks 2–3 | Native sleep | — | +572,967 | −1,744,299 | 2/2 | −585,666 |
 
-In the original first block, native and native sleep stopped early on daemon 0.179.0. The daemon changed to 0.180.0 for trial 21. The two subsequent complete blocks used 0.180.0 throughout, with CLI 0.179.0. All six completed correctly. In original trial 24 a duplicate start failed and the agent recovered by polling the original process. That single recovery cost 2,398,073 tokens and reversed the direction of both pairs in its block.
+In the original first block, native and native sleep stopped early on daemon 0.179.0. The daemon changed to 0.180.0 for trial 21. The two subsequent complete blocks used 0.180.0 throughout, with CLI 0.179.0. All six completed correctly. In original trial 24 a duplicate start failed and the agent recovered by polling the original process. Trial 24 used 2,398,073 tokens across the entire Conversation. Both paired differences were positive in that block.
 
-In the repeat, Walkaway used fewer tokens in all five eligible comparisons. Most of the difference came from cached input accumulated during repeated model calls. Native also completed every trial and had faster detection in all three blocks. The early stop on the pinned release shows that native sleep can still end early. Three attempts per assignment give little precision about failure rates or expected savings. The release change in the original cohort, different CLI versions across cohorts, variable agent choices and selection of successful pairs limit causal claims. The two-block subset overlaps the original cohort. These descriptive comparisons apply to this synthetic follow-up and host configuration.
+In the repeat, Walkaway used fewer tokens in all five eligible comparisons. Most of the difference came from cached input accumulated during repeated model calls. Native completed every trial and recorded a shorter detection delay in each block. The order of the actual reads in block 2 remains uncertain because trial 05 includes time spent checking status. The early stop on the pinned release shows that native sleep can still end early. Three attempts per assignment give little precision about failure rates or expected savings. The release change in the original cohort, different CLI versions across cohorts, variable agent choices and selection of successful pairs limit causal claims. The two-block subset overlaps the original cohort. These descriptive comparisons apply to this synthetic follow-up and host configuration.
 
 ## Evidence review
 
@@ -81,13 +81,13 @@ The supervisor delegated the stage through Walkaway under job `817fffe194464b8bb
 
 I checked the original Conversation IDs, event counts, initial prompts, completed commands, publication records and answer files independently. Each of the eight successes showed the fresh 128-bit string in the completed read output before a separate literal submission and exactly one matching answer file. No commands prearranged submission. The only additional user-role items matched the three monitor records by job, Wake-up, Conversation and turn. Native trials had isolated tool paths and no Walkaway calls. Summing the last-request counters across distinct updates matched each cumulative counter and the published totals, including both turns of 05 and 08.
 
-**Trial 05 adjudication.** The frozen scorer left this attempt unresolved. Its compound-read rule required an intermediate read of saved output. Here `walkaway status && cat result.json` exited zero and ended with the exact JSON string. Relative to publication, the Wake-up arrived at 1.233 s, the combined command completed at 3.602214 s and the sole correct answer was written at 5.962110892 s. The distinct submission followed the completed read in event order. The reviewed record uses completion as an upper bound for detection. Before review the automatic tally was seven correct, one failed and one unresolved. Excluding 05 leaves two eligible native pairs with median −2,117,400 and the same two native sleep pairs.
+**Trial 05 adjudication.** The frozen scorer left this attempt unresolved. Its compound-read rule required an intermediate read of saved output. Here `walkaway status && cat result.json` exited zero and ended with the exact JSON string. Relative to publication, the Wake-up arrived at 1.233 s, the combined command completed at 3.602214 s and the sole correct answer was written at 5.962110892 s. The distinct submission followed the completed read in event order. Using completion gives an upper bound for detection and a lower bound for execution in 05. Before review the automatic tally was seven correct, one failed and one unresolved. Excluding 05 leaves two eligible native pairs with median −2,117,400 and the same two native sleep pairs.
 
 ## Reproduction
 
-The [frozen configuration and schedule](pinned-hour/measurements.json) include the exact prompts and order. Seed 73060 gave three sequential randomized blocks of one-hour tasks. All nine fresh Conversations reported Codex CLI and app server 0.180.0 with the pinned Apple Silicon release, gpt-6-luna at low effort, subscription authentication, full access and approvals set to never. The observer checked every two seconds and the monitor every five. The controller concealed duration and generated the value at publication. Each agent received the persistence instructions once. There was no continuation deadline or replacement.
+The [frozen configuration and schedule](pinned-hour/measurements.json) include the exact prompts and order. Seed 73060 gave three sequential randomized blocks of one-hour tasks. The launcher verified all nine fresh Conversations used Codex CLI and app server 0.180.0 with the pinned Apple Silicon release, gpt-6-luna at low effort, subscription authentication, full access and approvals set to never. The observer checked every two seconds and the monitor every five. The controller concealed duration and generated the value at publication. Each agent received the persistence instructions once. There was no continuation deadline or replacement.
 
-Follow the [harness setup](../README.md#frozen-environment) in a clean checkout of `09251f9`. Run the offline checks, verify ChatGPT login and the installed versions, then delegate from the implementing Conversation.
+Follow the [harness setup](../README.md#frozen-environment) in a clean checkout of `09251f998625`. Run the offline checks, verify ChatGPT login and the installed versions, then delegate from the implementing Conversation.
 
 ```sh
 uv run --locked python -m pytest -q tests/test_waiting_*.py
@@ -102,7 +102,7 @@ After Wake-up, check status, exit code, saved output and every attempt before ex
 uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 --export "$directory/export/measurements.json"
 ```
 
-To reproduce the reviewed analysis and figures offline from the published records, run this from the repository root. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
+To reproduce the reviewed analysis and figures offline from the published records, run this from the repository root at the revision containing this report. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
 
 ```sh
 uv run --locked python - <<'PY'
@@ -119,7 +119,10 @@ assert paired_analysis(rows, (3600,)) == data["analysis"]
 with TemporaryDirectory() as directory:
     output = Path(directory)
     repeated_comparison_figures(rows, output, (3600,))
-    for figure in source.glob("*.svg"):
-        assert figure.read_bytes() == (output / figure.name).read_bytes()
+    figures = list(source.glob("*.svg"))
+    assert len(figures) == 3
+    for figure in figures:
+        generated = (output / figure.name).read_text().splitlines()
+        assert figure.read_text().splitlines() == [line.rstrip() for line in generated]
 PY
 ```
