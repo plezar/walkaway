@@ -13,22 +13,20 @@ def hour_figures(pinned, original, output):
         ("Original blocks 2–3", [r for r in hour if r["block"] in (2, 3)]),
     ]
     with plt.rc_context({"svg.hashsalt": "walkaway-hour", "svg.fonttype": "none"}):
-        for metric in ("uncached-tokens", "end-to-end"):
+        for metric, title in (
+            ("uncached_input_tokens", "Uncached input tokens"),
+            ("output_tokens", "Output tokens"),
+            ("end-to-end", "End-to-end latency"),
+        ):
             latency = metric == "end-to-end"
             fig, axes = plt.subplots(3, figsize=(10, 6.6), sharex=True)
             fig.subplots_adjust(
                 left=0.16, right=0.85, top=0.80, bottom=0.09, hspace=0.55
             )
-            title, detail = (
-                (
-                    "End-to-end latency",
-                    "Seconds from publication to correct submission. Early stops are excluded.",
-                )
+            detail = (
+                "Seconds from publication to correct submission. Early stops are excluded."
                 if latency
-                else (
-                    "Token consumption excluding cached input",
-                    "Uncached input plus output across all turns. Crosses mark early stops.",
-                )
+                else "Tokens across all turns of each attempt. Crosses mark early stops."
             )
             fig.text(0.025, 0.935, title, fontsize=17, weight="bold")
             fig.text(
@@ -59,8 +57,7 @@ def hour_figures(pinned, original, output):
                             t = r["timing"]
                             value = t["detection_seconds"] + t["execution_seconds"]
                         else:
-                            u = r["usage"]
-                            value = u["uncached_input_tokens"] + u["output_tokens"]
+                            value = r["usage"][metric]
                         values.append(value)
                         ax.scatter(
                             value,
@@ -86,7 +83,7 @@ def hour_figures(pinned, original, output):
                     )
             axes[-1].set_xlim(left=0)
             axes[-1].xaxis.set_major_formatter("{x:,.0f}")
-            path = output / f"{metric}.svg"
+            path = output / f"{metric.replace('_', '-')}.svg"
             fig.savefig(path, metadata={"Date": None})
             plt.close(fig)
             path.write_text(

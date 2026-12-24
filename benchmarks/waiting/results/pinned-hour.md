@@ -24,17 +24,17 @@ Each cell gives trial number and outcome. The nine scheduled trials all launched
 
 Cached and uncached counts partition input. Cache writes were zero throughout. Requests count distinct cumulative usage increases across all turns. Detection runs from publication to the first verified result read, using command start for a simple read and command completion for the combined read in 05. Execution runs from that point to the answer file write. End-to-end latency runs from publication to the correct answer file write. All delays are in seconds. The dash marks an unavailable observation.
 
-| Trial | Assignment | Cached | Uncached input | Output | Uncached input + output | Total tokens | Requests | Detection | Execution | End-to-end |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 01 | Native sleep | 1,686,565 | 9,212 | 3,394 | 12,606 | 1,699,171 | 113 | 9.68 | 1.64 | 11.32 |
-| 02 | Native | 2,147,007 | 15,463 | 5,430 | 20,893 | 2,167,900 | 119 | 2.57 | 2.12 | 4.68 |
-| 03 | Walkaway | 106,847 | 6,390 | 634 | 7,024 | 113,871 | 8 | 10.67 | 2.19 | 12.86 |
-| 04 | Native sleep | 471,608 | 5,366 | 1,525 | 6,891 | 478,499 | 36 | — | — | — |
-| 05 | Walkaway | 80,015 | 6,844 | 443 | 7,287 | 87,302 | 6 | 3.60 | 2.36 | 5.96 |
-| 06 | Native | 2,147,828 | 15,560 | 5,518 | 21,078 | 2,168,906 | 119 | 2.66 | 2.13 | 4.79 |
-| 07 | Native | 2,258,068 | 17,956 | 8,085 | 26,041 | 2,284,109 | 117 | 2.61 | 2.61 | 5.22 |
-| 08 | Walkaway | 95,758 | 7,019 | 561 | 7,580 | 103,338 | 7 | 6.89 | 2.25 | 9.14 |
-| 09 | Native sleep | 1,796,532 | 11,570 | 3,803 | 15,373 | 1,811,905 | 112 | 11.86 | 3.37 | 15.23 |
+| Trial | Assignment | Cached | Uncached input | Output | Total tokens | Requests | Detection | Execution | End-to-end |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 01 | Native sleep | 1,686,565 | 9,212 | 3,394 | 1,699,171 | 113 | 9.68 | 1.64 | 11.32 |
+| 02 | Native | 2,147,007 | 15,463 | 5,430 | 2,167,900 | 119 | 2.57 | 2.12 | 4.68 |
+| 03 | Walkaway | 106,847 | 6,390 | 634 | 113,871 | 8 | 10.67 | 2.19 | 12.86 |
+| 04 | Native sleep | 471,608 | 5,366 | 1,525 | 478,499 | 36 | — | — | — |
+| 05 | Walkaway | 80,015 | 6,844 | 443 | 87,302 | 6 | 3.60 | 2.36 | 5.96 |
+| 06 | Native | 2,147,828 | 15,560 | 5,518 | 2,168,906 | 119 | 2.66 | 2.13 | 4.79 |
+| 07 | Native | 2,258,068 | 17,956 | 8,085 | 2,284,109 | 117 | 2.61 | 2.61 | 5.22 |
+| 08 | Walkaway | 95,758 | 7,019 | 561 | 103,338 | 7 | 6.89 | 2.25 | 9.14 |
+| 09 | Native sleep | 1,796,532 | 11,570 | 3,803 | 1,811,905 | 112 | 11.86 | 3.37 | 15.23 |
 
 | Assignment | Median tokens | Median requests | Median detection (s) | Median execution (s) | Timing sample |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -52,29 +52,33 @@ Usage medians include all three attempts per assignment. Across all nine Convers
 
 ## How the repeat compares with the original hour
 
-### Uncached token consumption and end-to-end latency
+### Uncached input, output and end-to-end latency
 
-Across three attempts, Walkaway used **67.8% fewer tokens than native after excluding cached input** (21,891 versus 68,012). Its median correct submission came **4.34 seconds later** (9.14 versus 4.79 seconds). Both differences use unrounded observations. Token counts alone cannot establish subscription savings.
+Across the three pinned attempts per strategy, Walkaway used **58.6% fewer uncached input tokens** (20,253 versus 48,979) and **91.4% fewer output tokens** (1,638 versus 19,033) compared with native. Token counts alone cannot establish subscription savings.
 
-![Median uncached input plus output and individual attempts by cohort](pinned-hour/uncached-tokens.svg)
+Walkaway’s median correct submission came **4.34 seconds later** than native’s (9.14 versus 4.79 seconds, with the difference calculated before rounding).
+
+![Uncached input tokens per attempt and medians by cohort](pinned-hour/uncached-input-tokens.svg)
+
+![Output tokens per attempt and medians by cohort](pinned-hour/output-tokens.svg)
 
 ![Median publication-to-submission latency and individual correct completions by cohort](pinned-hour/end-to-end.svg)
 
 The third panel repeats blocks 2 and 3 from the original hour. Within each row, points appear in block order from top to bottom.
 
-| Cohort | Assignment | Uncached input + output, total | Median per attempt | Median end-to-end (s) | Correct / attempts |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Pinned repeat | Native | 68,012 | 21,078 | 4.79 | 3/3 |
-| Pinned repeat | Native sleep | 34,870 | 12,606 | 13.28 | 2/3 |
-| Pinned repeat | Walkaway | 21,891 | 7,287 | 9.14 | 3/3 |
-| Original hour | Native | 64,101 | 21,369 | 4.71 | 2/3 |
-| Original hour | Native sleep | 54,338 | 17,170 | 28.37 | 2/3 |
-| Original hour | Walkaway | 37,097 | 7,608 | 8.15 | 3/3 |
-| Original blocks 2–3 | Native | 42,732 | 21,366 | 4.71 | 2/2 |
-| Original blocks 2–3 | Native sleep | 32,302 | 16,151 | 28.37 | 2/2 |
-| Original blocks 2–3 | Walkaway | 29,601 | 14,800.5 | 6.37 | 2/2 |
+| Cohort | Assignment | Uncached input total | Uncached input median | Output total | Output median | Median end-to-end (s) | Correct / attempts |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pinned repeat | Native | 48,979 | 15,560 | 19,033 | 5,518 | 4.79 | 3/3 |
+| Pinned repeat | Native sleep | 26,148 | 9,212 | 8,722 | 3,394 | 13.28 | 2/3 |
+| Pinned repeat | Walkaway | 20,253 | 6,844 | 1,638 | 561 | 9.14 | 3/3 |
+| Original hour | Native | 50,071 | 15,692 | 14,030 | 5,641 | 4.71 | 2/3 |
+| Original hour | Native sleep | 41,762 | 11,673 | 12,576 | 3,659 | 28.37 | 2/3 |
+| Original hour | Walkaway | 28,954 | 6,929 | 8,143 | 679 | 8.15 | 3/3 |
+| Original blocks 2–3 | Native | 31,319 | 15,659.5 | 11,413 | 5,706.5 | 4.71 | 2/2 |
+| Original blocks 2–3 | Native sleep | 23,146 | 11,573 | 9,156 | 4,578 | 28.37 | 2/2 |
+| Original blocks 2–3 | Walkaway | 22,109 | 11,054.5 | 7,492 | 3,746 | 6.37 | 2/2 |
 
-For each attempt, add `uncached_input_tokens` and `output_tokens` from the published usage records. Totals and medians include failed attempts, so an early stop can lower both. For each correct completion, add `detection_seconds` and `execution_seconds` at full precision before taking the median. In trial 05 the combined read affects the split between those delays but leaves their sum unchanged.
+Token totals and per-attempt medians use `uncached_input_tokens` and `output_tokens` separately. Totals and medians include failed attempts, so an early stop can lower both. For each correct completion, add `detection_seconds` and `execution_seconds` at full precision before taking the median. In trial 05 the combined read affects the split between those delays but leaves their sum unchanged.
 
 ### Total tokens per correct completion and paired differences
 
@@ -149,7 +153,7 @@ with TemporaryDirectory() as directory:
     original = json.loads((source.parent / "comparison-27/measurements.json").read_text())
     hour_figures(rows, original["trials"], output)
     figures = list(source.glob("*.svg"))
-    assert len(figures) == 5
+    assert len(figures) == 6
     for figure in figures:
         generated = (output / figure.name).read_text().splitlines()
         assert figure.read_text().splitlines() == [line.rstrip() for line in generated]
