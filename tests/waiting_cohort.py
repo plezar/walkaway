@@ -157,7 +157,13 @@ def write_correct_trial(trial, index, row):
                 },
             },
             user(START - 5, "prompt", "Start the computation."),
-            *command(START - 1, START, "start", start),
+            *command(
+                START - 1,
+                START,
+                "start",
+                start,
+                json.dumps({"id": JOB, "state": "running"}) if delegates else "",
+            ),
             *(
                 [
                     message(START + 1, "turn/completed", turn={"status": "completed"}),

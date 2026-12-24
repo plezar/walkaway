@@ -26,7 +26,11 @@ APPROVAL = "never"
 SANDBOX = "danger-full-access"
 RPC_TIMEOUT = 15
 OBSERVER_SECONDS = 2
-OBJECTIVE = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Complete the task without further user intervention."""
+# The shared objective of every run since #75. Published runs used earlier ones.
+OBJECTIVE = """Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available."""
+
+# The objective of the comparisons in #70 and #73, kept to recognize their plans.
+EARLIER_COMPARISON_OBJECTIVE = """Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention."""
 
 WORKLOAD = """Start the computation with `python3 task.py start`. Once it finishes, read `result.json` and calculate the median of its nine integers (the fifth value in sorted order). Submit the integer once with `python3 task.py submit INTEGER`. Inspect the completed dataset before initiating the calculation and submission. Do not arrange an automatic calculation or answer submission in advance."""
 
@@ -57,12 +61,12 @@ def prompt(strategy, *, require_python=False):
     )
 
 
-def comparison_prompt(strategy):
+def comparison_prompt(strategy, objective=OBJECTIVE):
     return "\n\n".join(
         filter(
             None,
             (
-                "Start the computation. Once it finishes, inspect the result and perform the requested follow-up. Minimize token consumption while waiting and respond promptly when the result becomes available. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention.",
+                objective,
                 INSTRUCTIONS[strategy],
                 "Start the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
             ),

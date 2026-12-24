@@ -19,7 +19,9 @@ from websockets.sync.client import ClientConnection, unix_connect
 from benchmarks.waiting.native_trial import (
     APPROVAL,
     EFFORT,
+    INSTRUCTIONS,
     MODEL,
+    OBJECTIVE,
     SANDBOX,
     require_isolation,
     require_settings,
@@ -33,11 +35,11 @@ RPC_TIMEOUT = 15
 # long completion is withheld. The disruption then counts as not exercised.
 WITHHOLD_SECONDS = 300
 
-OBJECTIVE = "Start the computation. Once it finishes, inspect the outcome and perform the requested follow-up. Continue waiting until the computation finishes, even if it takes a long time. A missing result while the computation is running is expected. Do not abandon the task. Complete the requested follow-up without further user intervention."
-DELEGATE = "Delegate the wait through Walkaway and continue on Wake-up."
+DELEGATE = INSTRUCTIONS["walkaway"]
 WORKLOAD = "Start the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance."
 POLICY = "Hand the computation off with `--policy ./check-result`, so that the Wake-up requires the published result."
-HOLD = "After Walkaway accepts the computation, also run `python3 task.py hold` in the same turn. It ends by itself. Wait for it to finish before you end the turn."
+HOLD_COMMAND = "python3 task.py hold"
+HOLD = f"After Walkaway accepts the computation, also run `{HOLD_COMMAND}` in the same turn. It ends by itself. Wait for it to finish before you end the turn."
 
 
 @dataclass(frozen=True)

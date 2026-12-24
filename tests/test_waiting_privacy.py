@@ -1,13 +1,21 @@
 """Everything the comparison publishes passes a complete allowlist."""
 
 import json
+from pathlib import Path
 
 import pytest
 from waiting_cohort import rewrite, write, write_cohort
 
 from benchmarks.waiting.comparison import main
-from benchmarks.waiting.native_trial import comparison_prompt
+from benchmarks.waiting.native_trial import (
+    EARLIER_COMPARISON_OBJECTIVE,
+    comparison_prompt,
+)
 
+PUBLISHED = (
+    Path(__file__).resolve().parents[1]
+    / "benchmarks/waiting/results/comparison-27/measurements.json"
+)
 SECRET = "private-note-4417"
 PATH = "/Users/private-person/secret/path"
 PRIVATE = (SECRET, PATH, "private-person")
@@ -137,6 +145,17 @@ def test_recognized_fields_with_unexpected_values_are_withheld(tmp_path, value):
     prompts = public["configuration"].pop("prompts")
     assert set(prompts.values()) == {None}
     assert set(public["configuration"].values()) == {None}
+
+
+def test_prompts_of_earlier_cohorts_are_still_recognized(tmp_path):
+    published = json.loads(PUBLISHED.read_text())["configuration"]["prompts"]
+    assert published["native"].startswith(EARLIER_COMPARISON_OBJECTIVE)
+    run = tmp_path / "run"
+    run.mkdir()
+    write_cohort(run, configuration={**CONFIGURATION, "prompts": published})
+    public, _ = export(run, tmp_path / "output")
+    assert public["configuration"]["prompts"] == published
+    assert published != CONFIGURATION["prompts"]
 
 
 def test_one_hour_cohort_exports_only_its_own_duration(tmp_path):

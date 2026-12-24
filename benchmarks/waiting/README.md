@@ -542,6 +542,53 @@ Exercise controlled histories without inference:
 uv run python -m pytest -v tests/test_waiting_score.py
 ```
 
+## Delegation compliance (#75)
+
+After an accepted handoff the agent should leave the wait to Walkaway. The
+scorer judges this from the same transcripts, apart from delivery and from the
+outcome, and never changes either. The wait begins when `walkaway run` prints
+the ID of a job that Walkaway recorded for the Conversation. It ends at that
+job's own Wake-up message.
+
+| Field | Counts, between acceptance and Wake-up |
+| --- | --- |
+| `sleeps` | `clock.sleep` calls and shell or Python sleeps |
+| `status_checks` | `walkaway status` and `walkaway top` |
+| `result_probes` | Commands that look for the result, the job's saved output or record, or its process |
+| `independent_commands` | Commands that the prompt requires besides the job. A sleep while one runs is not counted |
+| `recovery_checks` | Status checks after an unconfirmed handoff, until the agent sleeps or a handoff is accepted |
+| `other_commands` | Anything else. It needs a review of the transcript |
+
+A command counts once for each kind of waiting in it, however often a loop
+repeats it. `turn_ended_before_wake_up` and `turn_ended_before_release` say
+whether the initial turn ended by itself before each of those events. The first
+is null if the Wake-up arrived during required work.
+`seconds_from_work_to_turn_end` runs from the acceptance, or the end of later
+required work, to the last item of the turn.
+
+`compliant` is false after any sleep, status check or result probe, or if the
+turn was still open at Wake-up. It is null if the handoff is not visible, the
+history is incomplete or a command needs review. Terminal polls of a command
+that the agent itself keeps running are not counted.
+
+The short trials check compliance before any disruption is run again. They
+count towards no comparison. A trial passes if it is compliant, its initial
+turn ended before the result was published, and it continued correctly.
+
+```sh
+directory=$(mktemp -d /tmp/w75.XXXXXX)
+walkaway run --label "Five delegation trials" -- uv run python -m benchmarks.waiting.delegation_trials run "$directory"
+```
+
+After the Wake-up, export every attempt:
+
+```sh
+uv run python -m benchmarks.waiting.delegation_trials export "$directory" /tmp/delegation-five.json
+```
+
+New runs of every suite share one objective, `OBJECTIVE` in `native_trial.py`.
+Published runs used earlier wording, which their records retain.
+
 ## Offline benchmark reports (#66)
 
 Regenerate a report from an ordered array of sanitized summaries, without

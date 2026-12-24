@@ -926,6 +926,61 @@ def test_run_requires_an_executable_policy(cli, policy, command):
     assert not Path("launched").exists()
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["--", "true"],
+        ["--wake-on", "success-only", "--", "true"],
+        ["--policy", "./check-condition", "--", "true"],
+        ["--policy", "./check-condition"],
+    ],
+)
+def test_accepted_handoff_tells_the_agent_that_walkaway_owns_the_wait(cli, command):
+    policy = Path("check-condition")
+    policy.write_text("#!/bin/sh\nexit 1\n")
+    policy.chmod(0o700)
+
+    response = cli("run", *command)
+
+    guidance = response.pop("next_step")
+    assert "Walkaway owns the wait" in guidance
+    assert "resume this conversation" in guidance
+    assert "end your turn" in guidance
+    assert "unless the user explicitly asked" in guidance
+    # The guidance belongs to this response, not to the job.
+    [job] = cli("status")
+    assert job["id"] == response["id"]
+    assert set(response) <= set(job)
+    assert "next_step" not in job
+
+
+@pytest.mark.parametrize("refusal", ["monitor", "conversation", "worker"])
+def test_unconfirmed_handoff_gives_no_waiting_guidance(cli, tmp_path, refusal):
+    options = {
+        "monitor": {"monitor": "offline"},
+        "conversation": {"delivery_error": (-32601, "Method not found")},
+        "worker": {},
+    }[refusal]
+    if refusal == "worker":
+        # Local jobs start through this interpreter, which now cannot be run.
+        driver = tmp_path / "walkaway"
+        driver.write_text(
+            f"#!{sys.executable}\n"
+            "import sys\n"
+            "from walkaway import cli\n"
+            "sys.executable = '/nonexistent/python'\n"
+            "cli.main()\n"
+        )
+        driver.chmod(0o700)
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        cli("run", "--", "touch", "launched", **options)
+    assert not error.value.output
+    assert not Path("launched").exists()
+    assert [job["state"] for job in cli("status")] == (
+        ["unresolved"] if refusal == "worker" else []
+    )
+
+
 def test_new_jobs_record_their_agent_host(cli):
     policy = Path("check-condition")
     policy.write_text("#!/bin/sh\nexit 1\n")

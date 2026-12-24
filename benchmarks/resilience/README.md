@@ -5,7 +5,8 @@ This suite checks whether delegated work survives disruptions
 [waiting comparison](../waiting/README.md). None of its trials count towards
 the token, latency or reliability figures published there.
 
-[Results](../../docs/verification/resilience.md)
+[Results](../../docs/verification/resilience.md). Runs since
+[#75](https://github.com/plezar/walkaway/issues/75) use a newer objective.
 
 ## Scenarios
 
@@ -47,6 +48,10 @@ the harness published. A trial is `correct`, `failed` or `unresolved`.
 `exercised` says whether the disruption really took place. `as_expected`
 requires that and the expected status with no other open question.
 
+`delegation` says whether the agent left the wait to Walkaway. It is
+[judged separately](../waiting/README.md#delegation-compliance-75) and changes
+neither the status nor `as_expected`.
+
 ## Replay without a model
 
 ```sh
@@ -71,6 +76,8 @@ harness, Walkaway and its skill must be committed.
 directory=$(mktemp -d /tmp/w69.XXXXXX)
 walkaway run --label "Resilience suite" -- uv run python -m benchmarks.resilience.suite codex "$directory"
 ```
+
+Add `--scenarios failure missing reopen` to attempt only some of them.
 
 The scenarios run side by side. Each has its own Codex home, daemon, workspace,
 Walkaway state and launchd monitor. An attempt is never repeated or

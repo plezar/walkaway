@@ -177,7 +177,12 @@ They must be non-blank after trimming, at most 80 characters, and contain no
 newlines or control characters. Invalid labels are rejected before launch.
 Walkaway includes the Label in `walkaway status` and quotes it in the Wake-up.
 
-Walkaway returns a job record with a stable `id`. The command inherits the
+Walkaway returns a job record with a stable `id`. Once it has accepted the job,
+the response also has a `next_step`, which tells the agent that Walkaway owns
+the wait: report the job ID, finish independent work and end the turn. A refused
+or uncertain handoff has none, and `walkaway status` never shows it.
+
+The command inherits the
 working directory and environment, runs without terminal input, and continues
 after the submitting terminal closes. Use `walkaway status` to find the
 job's `state`, `exit_code`, and absolute `stdout` path, which contains both

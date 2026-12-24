@@ -3,8 +3,10 @@
 from pathlib import Path
 
 if __package__:
+    from .delegation import assess, turns_from_events
     from .score import exhausted, invocations, score
 else:
+    from delegation import assess, turns_from_events
     from score import exhausted, invocations, score
 
 COUNTERS = (
@@ -183,6 +185,14 @@ def summarize(
     return {
         "usage": counters,
         "outcome": outcome,
+        # Judged apart from the outcome, which it never changes.
+        "delegation": assess(
+            turns_from_events(history),
+            jobs,
+            conversation=thread_id,
+            released_at_ns=checked["available_at_ns"],
+            complete=complete,
+        ),
         "event_stream_complete": complete,
         "observation_complete": confirmed,
         "observed_choices": choices if complete else dict.fromkeys(choices),

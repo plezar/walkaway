@@ -90,10 +90,8 @@ directly and poll it under the user's resource rules. For work that has
 already started, follow the watch and recovery instructions below. Do not
 require a session restart to continue the task.
 
-After an accepted handoff, report the job ID, finish independent work, and
-end the turn so Walkaway can wake the conversation. On Wake-up, inspect
-`walkaway status`, the exit code, and saved output before continuing the
-original task. A Wake-up alone does not prove success.
+An accepted handoff prints the job record with a `next_step`. Continue with
+[After an accepted handoff](#after-an-accepted-handoff).
 
 ### Watch existing local work
 
@@ -115,10 +113,10 @@ accessible to the monitor. A PID disappearing or a partial output file
 appearing cannot establish a successful outcome. A producer that can fail
 without publishing an outcome needs a separate trustworthy failure signal.
 A policy-only watch has no launch stdout or launch exit code. The example
-wakes for either recorded outcome. After acceptance, report the watch's job ID,
-finish independent work, and end the turn. On Wake-up, inspect `walkaway status`,
-read the outcome file, and check the original workload's saved logs or results
-to determine what happened.
+wakes for either recorded outcome. Once the watch is accepted, continue with
+[After an accepted handoff](#after-an-accepted-handoff). On Wake-up, also read
+the outcome file and check the original workload's saved logs or results to
+determine what happened.
 
 If a launch was accidentally duplicated or a handoff failed, report the
 diagnostic and inspect `walkaway status` to determine which job or watch was
@@ -140,3 +138,26 @@ and encode the requested condition. Scheduler acceptance alone does not prove
 workload completion. For already submitted work, use
 `walkaway run --label "Describe the job" --policy ./check-result` with its saved reference; do not submit
 it again. Scheduler integration does not add a separate approval process.
+
+### After an accepted handoff
+
+This applies to launches, watches and scheduler work. Walkaway now owns the
+wait and resumes this conversation with a Wake-up.
+
+1. Report the job ID.
+2. Finish any independent work that does not need the job's outcome.
+3. End the turn. The Wake-up starts a new one.
+
+Unless the user explicitly asks you to monitor the job, do not sleep, run
+`walkaway status`, or probe for results, output files or processes while
+waiting. This also holds when the user asks you to wait for the outcome, to
+respond promptly, or to finish without further intervention: the Wake-up does
+that. The printed job record already confirms acceptance, so it needs no
+status check.
+
+Reconciling a refused or uncertain handoff is recovery, not waiting. Use
+`walkaway status` for that as described above, then stop checking once
+acceptance is confirmed.
+
+On Wake-up, inspect `walkaway status`, the exit code, and saved output before
+continuing the original task. A Wake-up alone does not prove success.

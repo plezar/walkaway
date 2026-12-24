@@ -139,9 +139,16 @@ def main(argv=None):
     )
     controlled.add_argument("output", type=Path)
     real = commands.add_parser(
-        "codex", help="Attempt each disruption once with subscription Codex"
+        "codex", help="Attempt disruptions once each with subscription Codex"
     )
     real.add_argument("directory", type=Path)
+    real.add_argument(
+        "--scenarios",
+        nargs="+",
+        choices=DISRUPTIONS,
+        default=DISRUPTIONS,
+        help="Disruptions to attempt (default: all)",
+    )
     publish = commands.add_parser("export", help="Export a finished codex run")
     publish.add_argument("directory", type=Path)
     publish.add_argument("output", type=Path)
@@ -167,7 +174,7 @@ def main(argv=None):
         plan = args.directory / "plan.json"
         if plan.exists():
             raise SystemExit("Use a new directory. Attempts are never repeated")
-        names = list(DISRUPTIONS)
+        names = [name for name in DISRUPTIONS if name in args.scenarios]
         write_json(
             plan, {"agent": "codex", "scenarios": names, "configuration": settings}
         )

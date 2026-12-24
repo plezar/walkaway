@@ -27,6 +27,13 @@ from . import (
 
 CHECK_INTERVAL = 30
 WAKE_UP_INTERVAL = 5
+# Returned with an accepted handoff only. It is not part of the saved job.
+ACCEPTED_NEXT_STEP = (
+    "Walkaway owns the wait for this job and will resume this conversation with a "
+    "Wake-up when its Rendezvous policy is satisfied. Report the job ID, finish any "
+    "independent work, then end your turn. Do not sleep, check status or probe for "
+    "results while waiting, unless the user explicitly asked you to monitor the job."
+)
 OBSERVATION_ERRORS = (OSError, ValueError, ParseError, subprocess.SubprocessError)
 
 
@@ -46,13 +53,15 @@ def run_local(home, args):
     verify_wake_up(home, conversation)
     if args.label is not None:
         origin["label"] = args.label
-    if not args.argv:
-        return local.watch(home, origin, args.policy)
-    try:
+    if args.argv:
         outcomes = [] if args.policy else list(lifecycle.WAKE_POLICIES[args.wake_on])
-        return local.launch(home, origin, args.argv[1:], outcomes, args.policy)
-    except OSError as error:
-        raise SystemExit(f"Could not start local job: {error}") from error
+        try:
+            job = local.launch(home, origin, args.argv[1:], outcomes, args.policy)
+        except OSError as error:
+            raise SystemExit(f"Could not start local job: {error}") from error
+    else:
+        job = local.watch(home, origin, args.policy)
+    return {**job, "next_step": ACCEPTED_NEXT_STEP}
 
 
 def accept_submission(job, scheduler_id, *, recovered=False):

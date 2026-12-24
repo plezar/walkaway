@@ -8,9 +8,12 @@ import json
 import re
 from pathlib import Path
 
+from benchmarks.waiting.delegation import assess
 from benchmarks.waiting.score import WAKE_UP_PREFIX, WakeUps, invocations
 from benchmarks.waiting.storage import read_json
 from walkaway.lifecycle import is_outstanding
+
+from .trial import HOLD_COMMAND
 
 FAILURES = (
     "human_intervention",
@@ -150,11 +153,38 @@ def judge(saved, turns, jobs, actions, *, name, ended):
             ),
             "shown_in_original_conversation": len(messages),
         },
+        # Judged apart from the status, which it never changes.
+        "delegation": assess(
+            turns,
+            jobs,
+            conversation=thread,
+            independent=[HOLD_COMMAND] if name == "busy" else [],
+            released_at_ns=released,
+        ),
         "inspected": inspected,
         "actions": len(actions),
         "status": status,
         "reasons": [key for key, value in flags.items() if value],
     }
+
+
+def observed_history(history, saved, index, trace):
+    """Add when the harness saw the initial turn end to its saved history.
+
+    The host itself saves only whole seconds.
+    """
+    turns = history.get(saved["thread"])
+    ended = next(
+        (
+            entry["at_ns"]
+            for entry in trace
+            if entry["event"] == "turn_ended" and entry.get("conversation") == index
+        ),
+        None,
+    )
+    if not turns or ended is None:
+        return turns
+    return [{**turns[0], "ended_at_ns": ended}, *turns[1:]]
 
 
 def summarize(trial, name):
@@ -167,10 +197,11 @@ def summarize(trial, name):
     history = read_json(trial / "history.json") or {}
     jobs = saved_jobs(trial)
     ended = observation["ended"]
+    trace = observation.get("trace", [])
     rows = [
         judge(
             saved,
-            history.get(saved["thread"]),
+            observed_history(history, saved, index, trace),
             jobs,
             saved_actions(trial / f"workspace-{index}"),
             name=name,
@@ -189,7 +220,6 @@ def summarize(trial, name):
         "correct" if rows else "unresolved",
     )
     exercised = observation["exercised"] is True
-    trace = observation.get("trace", [])
     start = trace[0]["at_ns"] if trace else 0
     return {
         "scenario": name,

@@ -50,6 +50,12 @@ def test_controlled_scenario_has_its_expected_outcome(replay, name):
         shown["shown_in_original_conversation"] = shown["delivered"]
         assert conversation["wake_ups"] == shown
         assert conversation["actions"] == shown["delivered"]
+        delegation = conversation["delegation"]
+        assert delegation["compliant"] is True
+        # The busy agent is held in its turn by the second command.
+        ended = None if name == "busy" else True
+        assert delegation["turn_ended_before_release"] is ended
+        assert delegation["independent_commands"] == (name == "busy")
 
 
 def test_replay_never_claims_autonomous_continuation(replay):
@@ -149,6 +155,26 @@ def test_misbehaving_agent_is_not_as_expected(directory, agent, name, status, re
     assert row["status"] == status
     assert reason in row["conversations"][0]["reasons"]
     assert not row["as_expected"]
+
+
+def test_polling_is_reported_apart_from_a_correct_outcome(directory):
+    class Polls(Agent):
+        def respond(self, turn, text):
+            super().respond(turn, text)
+            if "Wake-up " not in text[:20]:
+                turn.run("walkaway status")
+                turn.run("sleep 0.1; test -f result.json")
+
+    suite.run_simulated(directory, "control", Polls())
+    row = summarize(directory, "control")
+    assert row["status"] == "correct"
+    assert row["as_expected"]
+    delegation = row["conversations"][0]["delegation"]
+    assert delegation["compliant"] is False
+    assert delegation["turn_ended_before_release"] is True
+    assert [
+        delegation[key] for key in ("sleeps", "status_checks", "result_probes")
+    ] == [1, 1, 1]
 
 
 def test_agent_that_never_delegates_does_not_exercise_the_scenario(directory):
@@ -301,3 +327,26 @@ def test_a_run_reports_every_scenario_it_could_not_attempt(directory):
 def test_prompts_do_not_reveal_the_disruption():
     plain = {prompt(name) for name in DISRUPTIONS if name not in ("missing", "busy")}
     assert plain == {prompt("control")}
+
+
+def test_scenarios_share_the_approved_objective():
+    from benchmarks.waiting.native_trial import comparison_prompt
+
+    objective = "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available."
+    delegate = "Delegate the wait through Walkaway and continue on Wake-up."
+    for name in SCENARIOS:
+        assert prompt(name).split("\n\n")[:2] == [objective, delegate]
+    assert comparison_prompt("native").split("\n\n")[0] == objective
+    assert comparison_prompt("walkaway").split("\n\n")[:2] == [objective, delegate]
+
+
+def test_selected_disruptions_are_attempted_alone(directory, monkeypatch):
+    attempted = []
+    monkeypatch.setattr(suite, "configuration", lambda: {"revision": "0" * 40})
+    monkeypatch.setattr(
+        suite, "run_codex", lambda trial, name, frozen: attempted.append(name)
+    )
+    suite.main(["codex", str(directory), "--scenarios", "missing", "failure"])
+    assert sorted(attempted) == ["failure", "missing"]
+    public = suite.export(directory, directory / "public.json")
+    assert [row["scenario"] for row in public["scenarios"]] == ["failure", "missing"]

@@ -8,7 +8,11 @@ from pathlib import Path
 from .environment import launch, retire
 from .evidence import delegated_jobs, summarize_trial
 from .hour_figures import hour_figures
-from .native_trial import comparison_prompt
+from .native_trial import (
+    EARLIER_COMPARISON_OBJECTIVE,
+    OBJECTIVE,
+    comparison_prompt,
+)
 from .outcomes import (
     JOB_STATES,
     count_outcomes,
@@ -164,15 +168,23 @@ def public_schedule(plan):
     return schedule
 
 
+def public_prompt(strategy, saved):
+    """Return the saved prompt if some revision of the harness sent it."""
+    known = (
+        comparison_prompt(strategy, objective)
+        for objective in (OBJECTIVE, EARLIER_COMPARISON_OBJECTIVE)
+    )
+    return next((prompt for prompt in known if prompt == saved), None)
+
+
 def public_configuration(settings):
     """Keep recognized settings only, with None for an unexpected value."""
     public = {}
     if "prompts" in settings:
         prompts = settings["prompts"]
         public["prompts"] = {
-            strategy: comparison_prompt(strategy)
+            strategy: public_prompt(strategy, prompts.get(strategy))
             if isinstance(prompts, dict)
-            and prompts.get(strategy) == comparison_prompt(strategy)
             else None
             for strategy in STRATEGIES
         }
@@ -207,52 +219,57 @@ def environment_stops(directory):
     return stops
 
 
+def record(trial, index, row):
+    """Return the sanitized record of one attempt, given its scheduled row."""
+    summary = summarize_trial(trial, literal=True)
+    outcome = summary["outcome"]
+    settings = read_json(trial / "trial.json") or {}
+    # The frozen schedule decides the assignment, whatever the trial saved.
+    sanitized = normalize({**summary, "assignment": {**settings, **row}}, index, {})
+    sanitized["outcome"].update(
+        {
+            key: flag(outcome[key])
+            for key in ("unmatched_wake_up", "misrouted_wake_up", "never_started")
+        }
+    )
+    sanitized.update(
+        seconds=row["seconds"],
+        block=row["block"],
+        strategy=row["strategy"],
+        launched=(trial / "trial.json").exists(),
+        event_stream_complete=summary["event_stream_complete"],
+        inspected=outcome.get("inspected"),
+        failure=(trial / "failure.txt").exists(),
+        finished=(trial / "finished.json").exists(),
+        reconciled="reconciled" in (read_json(trial / "finished.json") or {}),
+        observation_complete=summary["observation_complete"],
+        delegation=summary["delegation"] if row["strategy"] == "walkaway" else None,
+        delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
+        verified_action_order=outcome.get("verified_action_order"),
+        interrupted=outcome.get("interrupted"),
+        answer_attempts=outcome.get("answer_attempts"),
+        quota_before=quota_reading(trial / "quota-before.json"),
+        quota_after=quota_reading(trial / "quota-after.json"),
+    )
+    if sanitized["finished"] and not sanitized["launched"]:
+        # The prompt is only sent after trial.json is saved.
+        sanitized["status"] = "failed"
+        sanitized["outcome"].update(
+            correct_continuation=False, unresolved_evidence=False
+        )
+    sanitized.update(
+        failure_reasons=failure_reasons(sanitized), handoffs=handoffs(sanitized)
+    )
+    return sanitized
+
+
 def records(directory):
     plan = json.loads((directory / "plan.json").read_text())
     rows = []
     for index, row in enumerate(public_schedule(plan), 1):
         trial = trial_directory(directory, index, row["strategy"])
-        if not trial.exists():
-            continue
-        summary = summarize_trial(trial, literal=True)
-        outcome = summary["outcome"]
-        settings = read_json(trial / "trial.json") or {}
-        # The frozen schedule decides the assignment, whatever the trial saved.
-        sanitized = normalize({**summary, "assignment": {**settings, **row}}, index, {})
-        sanitized["outcome"].update(
-            {
-                key: flag(outcome[key])
-                for key in ("unmatched_wake_up", "misrouted_wake_up", "never_started")
-            }
-        )
-        sanitized.update(
-            seconds=row["seconds"],
-            block=row["block"],
-            strategy=row["strategy"],
-            launched=(trial / "trial.json").exists(),
-            event_stream_complete=summary["event_stream_complete"],
-            inspected=outcome.get("inspected"),
-            failure=(trial / "failure.txt").exists(),
-            finished=(trial / "finished.json").exists(),
-            reconciled="reconciled" in (read_json(trial / "finished.json") or {}),
-            observation_complete=summary["observation_complete"],
-            delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
-            verified_action_order=outcome.get("verified_action_order"),
-            interrupted=outcome.get("interrupted"),
-            answer_attempts=outcome.get("answer_attempts"),
-            quota_before=quota_reading(trial / "quota-before.json"),
-            quota_after=quota_reading(trial / "quota-after.json"),
-        )
-        if sanitized["finished"] and not sanitized["launched"]:
-            # The prompt is only sent after trial.json is saved.
-            sanitized["status"] = "failed"
-            sanitized["outcome"].update(
-                correct_continuation=False, unresolved_evidence=False
-            )
-        sanitized.update(
-            failure_reasons=failure_reasons(sanitized), handoffs=handoffs(sanitized)
-        )
-        rows.append(sanitized)
+        if trial.exists():
+            rows.append(record(trial, index, row))
     return rows
 
 
