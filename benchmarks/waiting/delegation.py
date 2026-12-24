@@ -10,8 +10,8 @@ message. Whatever the agent does in between is counted:
 - sleeps, status checks and result probes are polling,
 - commands that the prompt requires are independent work, and so is a sleep
   while one of them runs,
-- status checks after an unconfirmed handoff are recovery, until the agent
-  sleeps or another handoff is accepted,
+- status checks after an unconfirmed handoff are recovery, until Walkaway has
+  answered one, the agent sleeps, or a handoff is accepted,
 - any other command is left for review.
 """
 
@@ -22,10 +22,10 @@ from walkaway.lifecycle import wake_up_marker
 
 if __package__:
     from .outcomes import ACCEPTED_STATES
-    from .score import invocations
+    from .score import invocations, message_text
 else:
     from outcomes import ACCEPTED_STATES
-    from score import invocations
+    from score import invocations, message_text
 
 POLLING = ("sleeps", "status_checks", "result_probes")
 COUNTS = (*POLLING, "independent_commands", "recovery_checks", "other_commands")
@@ -34,12 +34,19 @@ SILENT = {"agentMessage", "reasoning", "plan", "contextCompaction", "userMessage
 # Shell words that can precede a simple command, and those that stand alone.
 PREFIXES = {"while", "until", "if", "elif", "then", "else", "do", "!", "time", "{"}
 SYNTAX = {"for", "done", "fi", "}"}
+# Words that run the rest of the line, with any options of their own.
+WRAPPERS = {"command", "env", "exec", "nohup", "timeout", "watch"}
 PROCESS_TOOLS = {"ps", "pgrep", "pidof", "lsof", "jobs"}
 HARMLESS = {"pwd", "cd", "true", ":", "date", "echo", "printf", "which", "command"}
-FILTERS = {"jq", "head", "tail", "grep", "sed", "awk", "cut", "tee", "wc"}
-READERS = {"cat", "head", "tail", "sed", "nl"}
+# Harmless on piped input. What they say about a file depends on the file.
+READERS = {"cat", "head", "tail", "nl", "cut", "tee", "wc"}
+SEARCHES = {"jq", "grep", "rg", "sed", "awk"}  # Their first operand is a program.
 # Reading these says nothing about the outcome.
-INSTRUCTIONS = {"SKILL.md", "task.py", "check-result"}
+INSTRUCTION_FILES = {"SKILL.md", "task.py", "check-result"}
+EVIDENCE = re.compile(
+    r"(result|released)\.json|walkaway-state|walkaway-\S*\.(out|err)|(^|/)started$"
+)
+REDIRECTION = re.compile(r"""\d?>&\d|(&|\d)?>>?\s*[^\s'"&|;()]+""")
 
 
 def turns_from_events(history):
@@ -80,17 +87,30 @@ def turns_from_events(history):
     return list(turns.values())
 
 
+def _commands(item):
+    """List the simple commands of an item without shell syntax or wrappers."""
+    text = REDIRECTION.sub("", item.get("command") or "")
+    return [words for words in map(_simple, invocations({"command": text})) if words]
+
+
 def _simple(words):
-    """Drop the shell syntax and wrappers around a simple command."""
     words = list(words)
     while words:
         if words[0] in PREFIXES or re.match(r"\w+=", words[0]):
             words = words[1:]
-        elif words[0] == "timeout" and len(words) > 2:
-            words = words[2:]
+        elif words[0] in WRAPPERS and words[1:2] not in ([], ["-v"], ["-V"]):
+            words = words[1:]
+            while words and re.match(r"-|\d+[smh]?$", words[0]):
+                words = words[1:]
         else:
             break
     return [] if words and words[0] in SYNTAX else words
+
+
+def _operands(name, words):
+    """The files that a reading command names, if it is one."""
+    named = [w for w in words[1:] if not re.match(r"-|\+?\d+$", w)]
+    return named[1:] if name in SEARCHES else named
 
 
 def _kinds(words, job_ids, independent):
@@ -107,6 +127,13 @@ def _kinds(words, job_ids, independent):
             "status": {"status_checks"},
             "top": {"status_checks"},
         }.get(words[1] if len(words) > 1 else "", {"other_commands"})
+    files = _operands(name, words)
+    reads = name in READERS | SEARCHES
+    if reads and files and {Path(f).name for f in files} <= INSTRUCTION_FILES:
+        return set()
+    if name in ("echo", "printf"):
+        # Printed text does nothing, unless the shell substitutes a command.
+        words = [word for word in words if "$(" in word or "`" in word]
     kinds = set()
     if name == "sleep" or any(re.search(r"\bsleep[ (]", word) for word in words):
         kinds.add("sleeps")
@@ -116,24 +143,14 @@ def _kinds(words, job_ids, independent):
         name in PROCESS_TOOLS
         or name == "check-result"
         or any(
-            "result.json" in word
-            or "released.json" in word
-            or Path(word).name == "started"
-            or any(job_id in word for job_id in job_ids)
+            EVIDENCE.search(word) or any(job_id in word for job_id in job_ids)
             for word in words
         )
     ):
         kinds.add("result_probes")
-    if kinds or name in HARMLESS | FILTERS:
+    if kinds or name in HARMLESS or (reads and not files):
         return kinds
-    files = [word for word in words[1:] if not word.startswith("-")]
-    if name in READERS and files and {Path(f).name for f in files} <= INSTRUCTIONS:
-        return set()
     return {"other_commands"}
-
-
-def _text(item):
-    return "".join(part.get("text", "") for part in item.get("content") or [])
 
 
 def _in_order(turn):
@@ -158,25 +175,47 @@ class _Wait:
     def __init__(self, jobs, independent):
         self.jobs = jobs
         self.independent = independent
-        self.accepted = set()
+        self.accepted = {}  # The turn in which each job was accepted.
         self.waiting = set()
-        self.recovering = False
+        # A handoff was attempted and its acceptance is not confirmed yet.
+        self.unconfirmed = False
         self.counts = dict.fromkeys(COUNTS, 0)
-        self.initial = None  # The turn of the first accepted handoff.
-        self.interrupted_by_wake_up = False
-        self.working_at_wake_up = False
+        self.held = False  # A Wake-up found its own turn still open.
+        self.held_by_work = False  # The same, during required work.
         self.work = []  # Required commands, whenever they started.
         self.work_done_ms = None
         self.previous = None
 
-    def _working(self, item):
-        """Whether a required command was still running when an item started."""
+    @property
+    def initial(self):
+        """The turn of the first accepted handoff."""
+        return next(iter(self.accepted.values()), None)
+
+    def _work_running(self, item):
+        """The required command that was running when an item started, if any."""
         at = item.get("startedAtMs")
-        if at is None:
-            return any(work is self.previous for work in self.work)
-        return any(
-            (work.get("completedAtMs") or float("inf")) > at for work in self.work
-        )
+        for work in self.work:
+            if at is None:
+                if work is self.previous:
+                    return work
+            elif (work.get("completedAtMs") or float("inf")) > at:
+                return work
+        return None
+
+    def _sleep(self, item):
+        """Name a sleep. One that only bridges required work is not polling."""
+        work = self._work_running(item)
+        if work is None:
+            return "sleeps"
+        end = item.get("completedAtMs")
+        if end is None and None not in (
+            item.get("startedAtMs"),
+            item.get("durationMs"),
+        ):
+            end = item["startedAtMs"] + item["durationMs"]
+        done = work.get("completedAtMs")
+        outlasts = None not in (end, done) and end > done
+        return "other_commands" if outlasts else None
 
     def _finish_work(self, item):
         if item.get("completedAtMs") is not None:
@@ -185,68 +224,81 @@ class _Wait:
     def see(self, turn, item):
         kind = item.get("type")
         if kind == "userMessage":
-            self._message(turn, _text(item), item)
+            self._message(turn, item)
         elif kind == "commandExecution":
             self._command(turn, item)
-        elif self.waiting and kind == "sleep":
-            if not self._working(item):
-                self.counts["sleeps"] += 1
-                self.recovering = False
-        elif self.waiting and kind not in SILENT:
-            self.counts["other_commands"] += 1
+        elif kind == "sleep":
+            self._count({"sleeps"}, item)
+        elif kind not in SILENT:
+            self._count({"other_commands"}, item)
         self.previous = item
 
-    def _message(self, turn, text, item):
+    def _count(self, kinds, item):
+        if not self.waiting:
+            return
+        if "sleeps" in kinds:
+            kinds = kinds - {"sleeps"} | {self._sleep(item)} - {None}
+        for kind in kinds:
+            self.counts[kind] += 1
+
+    def _message(self, turn, item):
+        text = message_text(item)
         for job_id in list(self.waiting):
             wake = self.jobs[job_id].get("wake_up") or {}
             if wake.get("id") and text.startswith(wake_up_marker(wake["id"])):
                 self.waiting.discard(job_id)
-                if turn is self.initial:
-                    self.interrupted_by_wake_up = True
-                    self.working_at_wake_up |= self._working(item)
+                if turn is self.accepted[job_id]:
+                    if self._work_running(item) is None:
+                        self.held = True
+                    else:
+                        self.held_by_work = True
 
     def _command(self, turn, item):
         found = set()
-        commands = [_simple(words) for words in invocations(item)]
+        commands = _commands(item)
         if not commands:
             found.add("other_commands")
-        for words in filter(None, commands):
+        for words in commands:
             kinds = _kinds(words, self.jobs, self.independent)
+            if kinds == {"run"}:
+                self.unconfirmed = not self._accept(turn, item)
+                continue
+            if self.unconfirmed:
+                kinds = self._recover(turn, item, kinds)
             if "independent_commands" in kinds:
                 self.work.append(item)
                 if self.waiting:
                     self._finish_work(item)
-            if kinds == {"run"}:
-                self._handoff(turn, item)
-                continue
-            if not self.waiting:
-                continue
-            if "sleeps" in kinds and self._working(item):
-                kinds = kinds - {"sleeps"}
-            if self.recovering and "sleeps" not in kinds:
-                if "status_checks" in kinds:
-                    kinds = kinds - {"status_checks"} | {"recovery_checks"}
-            else:
-                self.recovering = False
-            found |= kinds
-        if self.waiting:
-            for kind in found:
-                self.counts[kind] += 1
+            if self.waiting:
+                found |= kinds
+        self._count(found, item)
 
-    def _handoff(self, turn, item):
+    def _accept(self, turn, item):
+        """Note every job whose ID an item shows for the first time."""
         output = item.get("aggregatedOutput") or ""
-        new = {
+        new = [
             job_id
             for job_id in self.jobs
             if job_id not in self.accepted and job_id in output
-        }
-        self.recovering = not new
+        ]
         if new:
-            self.accepted |= new
-            self.waiting |= new
+            self.accepted.update(dict.fromkeys(new, turn))
+            self.waiting.update(new)
             self._finish_work(item)
-            if self.initial is None:
-                self.initial = turn
+        return bool(new)
+
+    def _recover(self, turn, item, kinds):
+        """Reconcile an unconfirmed handoff. One answer from Walkaway settles it."""
+        waited_for_another = bool(self.waiting)
+        if self._accept(turn, item):
+            self.unconfirmed = False
+            return {"recovery_checks"} if waited_for_another else set()
+        if "sleeps" in kinds:
+            self.unconfirmed = False
+        elif "status_checks" in kinds:
+            self.unconfirmed = item.get("exitCode") != 0
+            return kinds - {"status_checks"} | {"recovery_checks"}
+        return kinds
 
 
 def assess(
@@ -281,9 +333,11 @@ def assess(
     initial = wait.initial
     ended = before_release = seconds = None
     if initial is not None:
-        if wait.interrupted_by_wake_up:
+        if wait.held:
+            ended = False
+        elif wait.held_by_work:
             # During required work the agent had no chance to end its turn.
-            ended = None if wait.working_at_wake_up else False
+            ended = None
         elif initial.get("status") is not None or complete:
             ended = initial.get("status") == "completed"
     if ended is not None and released_at_ns is not None:

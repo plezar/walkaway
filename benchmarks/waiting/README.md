@@ -555,8 +555,8 @@ job's own Wake-up message.
 | `sleeps` | `clock.sleep` calls and shell or Python sleeps |
 | `status_checks` | `walkaway status` and `walkaway top` |
 | `result_probes` | Commands that look for the result, the job's saved output or record, or its process |
-| `independent_commands` | Commands that the prompt requires besides the job. A sleep while one runs is not counted |
-| `recovery_checks` | Status checks after an unconfirmed handoff, until the agent sleeps or a handoff is accepted |
+| `independent_commands` | Commands that the prompt requires besides the job. A sleep that only bridges one is not counted |
+| `recovery_checks` | Status checks after an unconfirmed handoff, until Walkaway has answered one, the agent sleeps or a handoff is accepted |
 | `other_commands` | Anything else. It needs a review of the transcript |
 
 A command counts once for each kind of waiting in it, however often a loop

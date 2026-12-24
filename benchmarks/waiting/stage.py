@@ -4,6 +4,7 @@ import json
 import random
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from walkaway.cli import WAKE_UP_INTERVAL
@@ -75,6 +76,38 @@ def configuration(frozen=None):
         "observer_seconds": OBSERVER_SECONDS,
         "monitor_seconds": WAKE_UP_INTERVAL,
     }
+
+
+def attempt_each(directory, trials, launch):
+    """Attempt every new trial directory once, side by side.
+
+    A failure is kept with its trial and does not stop the others.
+    """
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Use a private directory")
+
+    def attempt(trial):
+        trial.mkdir(mode=0o700)  # Refuse to repeat or overwrite an attempt.
+        try:
+            launch(trial)
+        except Exception as error:  # noqa: BLE001 - Keep every other trial running.
+            (trial / "failure.txt").write_text(f"{type(error).__name__}: {error}\n")
+
+    with (
+        exclusive(directory / "trials.lock", "Trials are already running here"),
+        ThreadPoolExecutor(len(trials)) as pool,
+    ):
+        list(pool.map(attempt, trials))
+
+
+def freeze_attempts(directory, plan):
+    """Save the plan of a run whose attempts are never repeated."""
+    settings = plan["configuration"]
+    if missing := [key for key, value in settings.items() if value is None]:
+        raise RuntimeError(f"Missing or modified: {', '.join(missing)}")
+    if (directory / "plan.json").exists():
+        raise ValueError("Use a new directory. Attempts are never repeated")
+    write_json(directory / "plan.json", plan)
 
 
 def trial_directory(directory, index, strategy):

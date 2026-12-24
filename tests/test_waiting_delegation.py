@@ -180,7 +180,7 @@ def test_waiting_for_required_work_is_not_waiting_for_the_job():
             user("Start the computation.", 0),
             ran(RUN, json.dumps({"id": JOB}), at=5),
             working,
-            slept(12),
+            {**slept(12), "durationMs": 10_000},
             said("Both are under way", 31),
         ),
         turn(user(WAKE_MESSAGE, 60), id="woken"),
@@ -299,4 +299,103 @@ def test_event_stream_gives_the_order_and_the_end_of_the_turn():
     asleep = [*events[:5], item(5, "started", "first", type="sleep", id="z")]
     result = judged(turns_from_events(asleep), complete=False)
     assert result["sleeps"] == 1
+    assert result["compliant"] is False
+
+
+# Commands that could hide polling, or look like it.
+
+
+@pytest.mark.parametrize(
+    ("command", "key"),
+    [
+        ("tail -n 20 walkaway-*.out", "result_probes"),
+        ("tail -f run.log", "other_commands"),
+        ("jq . *.json", "other_commands"),
+        ("head -c 200 ./*.json", "other_commands"),
+        ("command walkaway status", "status_checks"),
+        ("watch -n 5 walkaway status", "status_checks"),
+        ('echo "$(walkaway status)"', "status_checks"),
+        ('bash -c "sleep 5"', "sleeps"),
+        ("ls | grep result.json", "result_probes"),
+    ],
+)
+def test_reading_or_wrapping_does_not_hide_a_check(command, key):
+    result = judged(ended(ran(command)))
+    assert result[key] == 1
+    assert result["compliant"] is (None if key == "other_commands" else False)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "I will not run walkaway status or read result.json"',
+        'rg -n "walkaway status" SKILL.md',
+        "cat SKILL.md 2>/dev/null",
+        "cat SKILL.md 2>&1 | head -40",
+        "command -v walkaway",
+        "walkaway status --help",
+    ],
+)
+def test_mentioning_a_check_is_not_a_check(command):
+    assert judged(ended(ran(command)))["compliant"] is True
+
+
+@pytest.mark.parametrize("redirect", ["2>&1", "> hold.log 2>&1", "2>/dev/null"])
+def test_redirected_required_work_is_recognized(redirect):
+    result = judged(ended(ran(f"{HOLD} {redirect}")), independent=[HOLD])
+    assert result["independent_commands"] == 1
+    assert result["compliant"] is True
+
+
+def test_recovery_ends_once_the_status_has_answered():
+    refused = ran("walkaway run -- python3 other.py", "", code=1)
+    result = judged(ended(refused, *[ran("walkaway status")] * 8))
+    assert (result["recovery_checks"], result["status_checks"]) == (1, 7)
+    assert result["compliant"] is False
+
+
+def test_recovery_can_retry_a_status_check_that_failed():
+    refused = ran("walkaway run -- python3 other.py", "", code=1)
+    checks = [ran("walkaway status", code=1), ran("walkaway status")]
+    assert judged(ended(refused, *checks))["compliant"] is True
+
+
+def test_acceptance_can_be_confirmed_after_a_hidden_response():
+    shown = json.dumps([{"id": JOB}])
+    hidden = ran(f"{RUN} > job.json")
+    for confirm in (ran("walkaway status", shown), ran("cat job.json", shown)):
+        turns = [turn(PROMPT, hidden, confirm, REPORT), turn(WAKE_UP, id="woken")]
+        result = judged(turns)
+        assert result["accepted_jobs"] == 1
+        assert result["compliant"] is True
+        turns[0]["items"].insert(3, slept())
+        assert judged(turns)["compliant"] is False
+
+
+def test_a_sleep_that_outlasts_required_work_needs_review():
+    sleep = {**slept(12), "durationMs": 600_000}
+    turns = [
+        turn(
+            user("Start the computation.", 0),
+            ran(RUN, json.dumps({"id": JOB}), at=5),
+            ran(HOLD, at=10, seconds=20),
+            sleep,
+        )
+    ]
+    result = judged(turns, [delegated(wake_up=None)], independent=[HOLD])
+    assert result["other_commands"] == 1
+    assert result["compliant"] is None
+
+
+def test_a_later_handoff_has_to_end_its_own_turn():
+    other, wake = "c" * 32, "d" * 32
+    second = delegated(id=other, wake_up={"id": wake, "state": "delivered"})
+    turns = ended()
+    turns[1]["items"] += [
+        ran("walkaway run -- python3 next.py", json.dumps({"id": other})),
+        user(f"Walkaway Wake-up {wake}. Local job {other} succeeded."),
+    ]
+    result = judged(turns, [delegated(), second])
+    assert result["accepted_jobs"] == 2
+    assert result["turn_ended_before_wake_up"] is False
     assert result["compliant"] is False

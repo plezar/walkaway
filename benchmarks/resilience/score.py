@@ -9,7 +9,12 @@ import re
 from pathlib import Path
 
 from benchmarks.waiting.delegation import assess
-from benchmarks.waiting.score import WAKE_UP_PREFIX, WakeUps, invocations
+from benchmarks.waiting.score import (
+    WAKE_UP_PREFIX,
+    WakeUps,
+    invocations,
+    message_text,
+)
 from benchmarks.waiting.storage import read_json
 from walkaway.lifecycle import is_outstanding
 
@@ -47,10 +52,6 @@ def saved_actions(workspace):
     return sorted(actions, key=lambda action: action["at_ns"])
 
 
-def text_of(item):
-    return "".join(part.get("text", "") for part in item.get("content", []))
-
-
 def inspects(output, published):
     """Whether a command's output shows the outcome that has to be acted on."""
     if published["exit_code"]:
@@ -72,7 +73,7 @@ def judge(saved, turns, jobs, actions, *, name, ended):
     """Score one Conversation. `turns` is its own complete saved history."""
     thread, published = saved["thread"], saved["published"]
     items = [(turn["id"], item) for turn in turns or [] for item in turn["items"]]
-    users = [(turn, text_of(i)) for turn, i in items if i["type"] == "userMessage"]
+    users = [(turn, message_text(i)) for turn, i in items if i["type"] == "userMessage"]
     messages = [(turn, text) for turn, text in users if text.startswith(WAKE_UP_PREFIX)]
     own = [job for job in jobs if job.get("thread") == thread]
     shown = " ".join(text for _, text in messages)

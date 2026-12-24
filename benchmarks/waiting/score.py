@@ -42,6 +42,11 @@ def invocations(item):
     return [command for command in commands if command]
 
 
+def message_text(item):
+    """The whole text of a user message."""
+    return "".join(part.get("text", "") for part in item.get("content") or [])
+
+
 def _shows_status_then(output, value):
     """Whether the output is Walkaway's status list and then exactly this value."""
     try:
@@ -148,7 +153,7 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
         if method == "item/completed" and item.get("type") == "userMessage":
             if item.get("id") in users:
                 continue
-            text = "".join(part.get("text", "") for part in item.get("content", []))
+            text = message_text(item)
             if text.startswith(WAKE_UP_PREFIX):
                 wake_ups.receive(text, params.get("turnId"))
             elif users:

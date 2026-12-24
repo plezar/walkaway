@@ -6,50 +6,32 @@ before any disruption is run again (#75). They count towards no comparison.
 
 import argparse
 import json
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .comparison import public_configuration, record
 from .environment import launch
-from .stage import configuration, trial_directory
-from .storage import exclusive, read_json, write_json
+from .stage import attempt_each, configuration, freeze_attempts, trial_directory
+from .storage import read_json, write_json
 
 TRIALS = 5
 SECONDS = 120
 STRATEGY = "walkaway"
 
 
-def attempt(directory, index, settings, launch):
-    trial = trial_directory(directory, index, STRATEGY)
-    trial.mkdir(mode=0o700)  # Refuse to repeat or overwrite an attempt.
-    try:
-        launch(trial, SECONDS, STRATEGY, literal=True, frozen=settings)
-    except Exception as error:  # noqa: BLE001 - Keep every other trial running.
-        (trial / "failure.txt").write_text(f"{type(error).__name__}: {error}\n")
-    write_json(trial / "finished.json", {"failed": (trial / "failure.txt").exists()})
-
-
 def run(directory, launch=launch, observe=configuration):
     """Attempt every trial once, side by side in isolated directories."""
     directory = directory.resolve()
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Use a private directory")
     settings = observe()
-    if missing := [key for key, value in settings.items() if value is None]:
-        raise RuntimeError(f"Missing or modified: {', '.join(missing)}")
-    with exclusive(directory / "trials.lock", "The trials are already running here"):
-        if (directory / "plan.json").exists():
-            raise ValueError("Use a new directory. Attempts are never repeated")
-        write_json(
-            directory / "plan.json", {"trials": TRIALS, "configuration": settings}
-        )
-        with ThreadPoolExecutor(TRIALS) as pool:
-            list(
-                pool.map(
-                    lambda index: attempt(directory, index, settings, launch),
-                    range(1, TRIALS + 1),
-                )
-            )
+    freeze_attempts(directory, {"trials": TRIALS, "configuration": settings})
+
+    def attempt(trial):
+        try:
+            launch(trial, SECONDS, STRATEGY, literal=True, frozen=settings)
+        finally:
+            write_json(trial / "finished.json", {})
+
+    trials = [trial_directory(directory, i, STRATEGY) for i in range(1, TRIALS + 1)]
+    attempt_each(directory, trials, attempt)
 
 
 def passes(row):
@@ -72,8 +54,8 @@ def export(directory, output):
     for index in range(1, plan["trials"] + 1):
         trial = trial_directory(directory, index, STRATEGY)
         if trial.exists():
-            row = {"seconds": SECONDS, "block": index, "strategy": STRATEGY}
-            row = record(trial, index, row)
+            assigned = {"seconds": SECONDS, "block": index, "strategy": STRATEGY}
+            row = record(trial, index, assigned)
             rows.append({**row, "passed": passes(row)})
     settings = public_configuration(plan["configuration"])
     settings["prompts"] = {STRATEGY: settings["prompts"][STRATEGY]}
