@@ -113,6 +113,15 @@ I checked the original Conversation IDs, event counts, initial prompts, complete
 
 **Trial 05 adjudication.** The frozen scorer left this attempt unresolved. Its compound-read rule required an intermediate read of saved output. Here `walkaway status && cat result.json` exited zero and ended with the exact JSON string. Relative to publication, the Wake-up arrived at 1.233 s, the combined command completed at 3.602214 s and the sole correct answer was written at 5.962110892 s. The distinct submission followed the completed read in event order. Using completion gives an upper bound for detection and a lower bound for execution in 05. Before review the automatic tally was seven correct, one failed and one unresolved. Excluding 05 leaves two eligible native pairs with median −2,117,400 and the same two native sleep pairs.
 
+The scorer has since gained a rule for this sequence (#74), so the reviewed result no longer depends on a manual correction. The rule accepts `walkaway status && cat result.json` only if the command began after publication, exited zero and printed the status list followed by exactly the published value. The separate submission, Wake-up and human intervention checks still apply. Exporting the same private evidence with each scorer gives:
+
+| Scorer | Correct | Failed | Unresolved |
+| --- | ---: | ---: | ---: |
+| Frozen, `09251f998625` | 7 | 1 | 1 |
+| Current | 8 | 1 | 0 |
+
+Only trial 05 changes classification.
+
 ## Reproduction
 
 The [frozen configuration and schedule](pinned-hour/measurements.json) include the exact prompts and order. Seed 73060 gave three sequential randomized blocks of one-hour tasks. The launcher verified all nine fresh Conversations used Codex CLI and app server 0.180.0 with the pinned Apple Silicon release, gpt-6-luna at low effort, subscription authentication, full access and approvals set to never. The observer checked every two seconds and the monitor every five. The controller concealed duration and generated the value at publication. Each agent received the persistence instructions once. There was no continuation deadline or replacement.
@@ -128,11 +137,34 @@ walkaway run --label "Pinned one-hour repeat" -- uv run --locked python -m bench
 
 After Wake-up, check status, exit code, saved output and every attempt before exporting to a new directory. A fresh run has new random values and can yield different choices.
 
+### From the retained evidence
+
+One offline export reproduces the reviewed records, analysis and all six figures. It reads the private run directory without changing it and starts no trials. Run it from the repository root at the revision containing this report, with `directory` set to the run directory.
+
 ```sh
-uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 --export "$directory/export/measurements.json"
+output=$(mktemp -d)
+results=benchmarks/waiting/results
+uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 \
+    --original "$results/comparison-27/measurements.json" --export "$output/measurements.json"
+git diff --no-index --ignore-space-at-eol --exit-code "$results/pinned-hour" "$output"
 ```
 
-To reproduce the reviewed analysis and figures offline from the published records, run this from the repository root at the revision containing this report. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
+The last command prints nothing when everything matches. The published figures have trailing whitespace removed, which the comparison ignores. `--original` adds the three figures that compare cohorts.
+
+To reproduce the original tally of seven correct, one failed and one unresolved, export with the frozen scorer. That revision does not have `--original` and writes three figures.
+
+```sh
+frozen=$(mktemp -d)
+git worktree add --detach "$frozen/checkout" 09251f998625
+(cd "$frozen/checkout" && uv run --locked python -m benchmarks.waiting.comparison "$directory" --seed 73060 --durations 3600 --export "$frozen/export/measurements.json")
+git worktree remove "$frozen/checkout"
+```
+
+Keep the run directory outside version control. It holds transcripts, identifiers and account details. Only the exported files are sanitized for publication.
+
+### From the published records
+
+Without the private evidence, the published records still reproduce the analysis and figures. Run this from the repository root at the revision containing this report. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
 
 ```sh
 uv run --locked python - <<'PY'

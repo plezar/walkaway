@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .environment import launch, retire
 from .evidence import delegated_jobs, summarize_trial
+from .hour_figures import hour_figures
 from .native_trial import comparison_prompt
 from .outcomes import (
     JOB_STATES,
@@ -280,13 +281,19 @@ def quota_reading(path):
     }
 
 
-def export(directory, seed, output):
-    """Publish the allowlisted records, analysis and figures of one cohort."""
+def export(directory, seed, output, original=None):
+    """Publish the allowlisted records, analysis and figures of one cohort.
+
+    The published records of the original cohort add the figures that compare
+    its one-hour waits with this cohort.
+    """
     plan = json.loads((directory / "plan.json").read_text())
     if plan["seed"] != seed:
         raise ValueError("Export seed differs from frozen plan")
     schedule = public_schedule(plan)
     durations = tuple(dict.fromkeys(row["seconds"] for row in schedule))
+    if original and durations != (3600,):
+        raise ValueError("Only a one-hour cohort can be compared with the original")
     rows = records(directory)
     output.parent.mkdir(parents=True, exist_ok=True)
     repeated_comparison_figures(rows, output.parent, durations)
@@ -300,6 +307,9 @@ def export(directory, seed, output):
         "analysis": paired_analysis(rows, durations),
     }
     output.write_text(json.dumps(public, indent=2) + "\n")
+    if original:
+        published = json.loads(original.read_text())["trials"]
+        hour_figures(rows, published, output.parent)
 
 
 def main(argv=None):
@@ -321,7 +331,15 @@ def main(argv=None):
         help="Close reviewed drift stops and interrupted trials. The note is private.",
     )
     parser.add_argument("--export", type=Path)
+    parser.add_argument(
+        "--original",
+        type=Path,
+        metavar="MEASUREMENTS",
+        help="Also export the figures comparing a one-hour cohort with these records.",
+    )
     args = parser.parse_args(argv)
+    if args.original and not args.export:
+        parser.error("--original requires --export")
     if args.reconcile:
         for name in reconcile_run(args.directory, args.reconcile, retire):
             print(f"Reconciled {name}")
@@ -337,7 +355,7 @@ def main(argv=None):
             tuple(sorted(set(args.durations))),
         )
     if args.export:
-        export(args.directory, args.seed, args.export)
+        export(args.directory, args.seed, args.export, args.original)
 
 
 if __name__ == "__main__":

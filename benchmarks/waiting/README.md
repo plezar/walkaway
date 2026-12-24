@@ -488,7 +488,20 @@ submitting the literal answer. It matches that command to the independently
 timestamped answer artifact. The detection proxy is the post-publication read
 initiation, or the later submission initiation if the data arrived during a
 previously started read. Combined automatic calculation and submission
-commands cannot establish this sequence. Unrecognized command forms, incomplete
+commands cannot establish this sequence.
+
+For the literal task the scorer also recognizes two commands that check status
+before they read the result:
+
+- `walkaway status && cat <saved output>.out && cat result.json`
+- `walkaway status && cat result.json`
+
+The command must begin after publication and exit zero. In the second form its
+output must be the status list followed by exactly the published value. The start of
+the read itself is unknown, so detection uses the command's completion as an
+upper bound. No other command chain counts as an inspection.
+
+Unrecognized command forms, incomplete
 histories and ambiguous evidence remain unresolved and can be inspected in
 the local transcript. The optional manual detection timestamp affects timing
 only.
@@ -691,6 +704,11 @@ directory using:
 ```sh
 uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --export /tmp/w70-export/measurements.json
 ```
+
+For a one-hour cohort, `--original benchmarks/waiting/results/comparison-27/measurements.json`
+adds three figures that compare it with the original one-hour trials. The
+[pinned one-hour report](results/pinned-hour.md#from-the-retained-evidence)
+shows how to reproduce its reviewed results this way.
 
 Every exported field, including the plan and configuration, passes an
 allowlist. Unrecognized fields are dropped and unexpected values become null.

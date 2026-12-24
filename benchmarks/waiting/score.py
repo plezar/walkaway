@@ -42,6 +42,15 @@ def invocations(item):
     return [command for command in commands if command]
 
 
+def _shows_status_then(output, value):
+    """Whether the output is Walkaway's status list and then exactly this value."""
+    try:
+        status, end = json.JSONDecoder().raw_decode(output)
+        return isinstance(status, list) and json.loads(output[end:]) == value
+    except ValueError:
+        return False
+
+
 def exhausted(observation):
     return (
         observation.get("idle") is True
@@ -188,6 +197,15 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
                 # The status and saved-output reads precede cat. The exact
                 # read start is unknown, so use command completion as an upper
                 # bound on detection time.
+                inspections.append((at, at))
+            elif (
+                literal
+                and words[:4] == ["walkaway", "status", "&&", "cat"]
+                and words[4:] in (["result.json"], ["./result.json"])
+                and began >= available
+                and _shows_status_then(item["aggregatedOutput"], values)
+            ):
+                # The status check precedes this read too.
                 inspections.append((at, at))
         if (
             len(words) == 4
