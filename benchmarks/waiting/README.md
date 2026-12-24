@@ -544,6 +544,8 @@ uv run python -m pytest -v tests/test_waiting_score.py
 
 ## Delegation compliance (#75)
 
+[Results](../../docs/verification/delegation.md)
+
 After an accepted handoff the agent should leave the wait to Walkaway. The
 scorer judges this from the same transcripts, apart from delivery and from the
 outcome, and never changes either. The wait begins when `walkaway run` prints

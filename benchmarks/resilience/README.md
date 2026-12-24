@@ -5,8 +5,8 @@ This suite checks whether delegated work survives disruptions
 [waiting comparison](../waiting/README.md). None of its trials count towards
 the token, latency or reliability figures published there.
 
-[Results](../../docs/verification/resilience.md). Runs since
-[#75](https://github.com/plezar/walkaway/issues/75) use a newer objective.
+[Results](../../docs/verification/resilience.md) ·
+[Later reruns with a newer objective](../../docs/verification/delegation.md)
 
 ## Scenarios
 

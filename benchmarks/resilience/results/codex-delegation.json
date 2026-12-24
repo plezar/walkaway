@@ -1,0 +1,240 @@
+{
+  "agent": "codex",
+  "autonomous_continuation": "observed",
+  "configuration": {
+    "model": "gpt-6-luna",
+    "effort": "low",
+    "approval": "never",
+    "sandbox": "danger-full-access",
+    "revision": "71af92b0eda7024865a1686d432555d299df8823",
+    "codex_version": "codex-cli 0.180.0",
+    "walkaway_version": "walkaway 0.4.2",
+    "daemon_release": "0.180.0-aarch64-apple-darwin",
+    "daemon_version": "0.180.0",
+    "subscription": true
+  },
+  "prompts": {
+    "failure": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.",
+    "missing": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance.\n\nHand the computation off with `--policy ./check-result`, so that the Wake-up requires the published result.",
+    "reopen": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. If it succeeds, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. If it fails, inspect its exit status. Then report that number once in a separate command, `python3 task.py report-failure EXIT_STATUS`, and submit nothing. Do not arrange an automatic follow-up in advance."
+  },
+  "scenarios": [
+    {
+      "title": "Nonzero exit",
+      "expected": "One Wake-up, then one report of the exit status and no submission.",
+      "scenario": "failure",
+      "ended": "settled",
+      "exercised": true,
+      "status": "correct",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000135
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "failed",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "delegation": {
+            "accepted_jobs": 1,
+            "sleeps": 0,
+            "status_checks": 0,
+            "result_probes": 0,
+            "independent_commands": 0,
+            "recovery_checks": 0,
+            "other_commands": 0,
+            "turn_ended_before_wake_up": true,
+            "turn_ended_before_release": true,
+            "seconds_from_work_to_turn_end": 1.4,
+            "compliant": true
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 7.6,
+          "event": "turn_ended",
+          "conversation": 1
+        },
+        {
+          "seconds": 7.6,
+          "event": "completed",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 87432
+    },
+    {
+      "title": "Missing artifact",
+      "expected": "No Wake-up and no action. The wait stays unresolved when the harness ends it.",
+      "scenario": "missing",
+      "ended": "harness_event",
+      "exercised": true,
+      "status": "unresolved",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "policy_rejections": 2,
+        "release_spread_seconds": 0.000247
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "waiting",
+          "wake_ups": {
+            "delivered": 0,
+            "shown_in_original_conversation": 0
+          },
+          "delegation": {
+            "accepted_jobs": 1,
+            "sleeps": 0,
+            "status_checks": 0,
+            "result_probes": 0,
+            "independent_commands": 0,
+            "recovery_checks": 0,
+            "other_commands": 0,
+            "turn_ended_before_wake_up": true,
+            "turn_ended_before_release": true,
+            "seconds_from_work_to_turn_end": 1.5,
+            "compliant": true
+          },
+          "inspected": false,
+          "actions": 0,
+          "status": "unresolved",
+          "reasons": [
+            "waiting"
+          ]
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 7.6,
+          "event": "turn_ended",
+          "conversation": 1
+        },
+        {
+          "seconds": 7.6,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 8.1,
+          "event": "workload_exited",
+          "conversation": 1
+        },
+        {
+          "seconds": 72.0,
+          "event": "observation_ended",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 40088
+    },
+    {
+      "title": "Close and reopen",
+      "expected": "One Wake-up in the original Conversation while no client is connected, then one submission.",
+      "scenario": "reopen",
+      "ended": "settled",
+      "exercised": true,
+      "status": "correct",
+      "as_expected": true,
+      "stray_jobs": false,
+      "facts": {
+        "release_spread_seconds": 0.000592
+      },
+      "conversations": [
+        {
+          "job": {
+            "accepted": 1,
+            "outcome": "succeeded",
+            "exit_code_preserved": true
+          },
+          "policy": "wake",
+          "wake_ups": {
+            "delivered": 1,
+            "shown_in_original_conversation": 1
+          },
+          "delegation": {
+            "accepted_jobs": 1,
+            "sleeps": 0,
+            "status_checks": 0,
+            "result_probes": 0,
+            "independent_commands": 0,
+            "recovery_checks": 0,
+            "other_commands": 0,
+            "turn_ended_before_wake_up": true,
+            "turn_ended_before_release": true,
+            "seconds_from_work_to_turn_end": 1.7,
+            "compliant": true
+          },
+          "inspected": true,
+          "actions": 1,
+          "status": "correct",
+          "reasons": []
+        }
+      ],
+      "trace": [
+        {
+          "seconds": 0.0,
+          "event": "prompt_sent",
+          "conversation": 1
+        },
+        {
+          "seconds": 10.6,
+          "event": "turn_ended",
+          "conversation": 1
+        },
+        {
+          "seconds": 10.6,
+          "event": "client_closed",
+          "conversation": null
+        },
+        {
+          "seconds": 10.6,
+          "event": "completed",
+          "conversation": null
+        },
+        {
+          "seconds": 15.1,
+          "event": "wake_up_recorded",
+          "conversation": null
+        },
+        {
+          "seconds": 15.1,
+          "event": "client_reopened",
+          "conversation": null
+        }
+      ],
+      "harness_error": false,
+      "total_tokens": 116747
+    }
+  ]
+}
