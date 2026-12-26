@@ -63,7 +63,8 @@ publishing revision and is not recalculated from the records.
 A field that only the newer side has is listed as a later schema addition and
 does not fail. The current harness adds four to every group of #70:
 `not_attempted`, `failed`, `unsuccessful` and `handoffs`. They came with the
-harness work in #72. The published #70 file stays without them. Passages added
+harness work in #72. Both cohorts also gain `successful_medians`, `matched` and
+`end_to_end_seconds` from #78. The published files stay without them. Passages added
 to a report are listed in the same way, such as the one on the scorer of #74 in
 the #73 report.
 

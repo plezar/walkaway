@@ -51,6 +51,21 @@ def message_text(item):
     return "".join(part.get("text", "") for part in item.get("content") or [])
 
 
+def _reads_saved_output_then_result(words):
+    """Whether the command reads a job's saved output and then the result.
+
+    The agent may check the job's status first.
+    """
+    if words[:3] == ["walkaway", "status", "&&"]:
+        words = words[3:]
+    return (
+        len(words) == 5
+        and words[0] == "cat"
+        and words[1].endswith(".out")
+        and words[2:] in (["&&", "cat", "result.json"], ["&&", "cat", "./result.json"])
+    )
+
+
 def _shows_status_then(output, value):
     """Whether the output is Walkaway's status list and then exactly this value."""
     try:
@@ -227,16 +242,12 @@ def score(
                 inspections.append((began, at))
             elif (
                 literal
-                and len(words) == 8
-                and words[:4] == ["walkaway", "status", "&&", "cat"]
-                and words[4].endswith(".out")
-                and words[5:]
-                in (["&&", "cat", "result.json"], ["&&", "cat", "./result.json"])
+                and _reads_saved_output_then_result(words)
                 and began >= available
                 and item["aggregatedOutput"].rstrip().splitlines()[-1:]
                 == [json.dumps(values)]
             ):
-                # The status and saved-output reads precede cat. The exact
+                # Other reads precede the one of the result. The exact
                 # read start is unknown, so use command completion as an upper
                 # bound on detection time.
                 inspections.append((at, at))

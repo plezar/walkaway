@@ -490,14 +490,15 @@ initiation, or the later submission initiation if the data arrived during a
 previously started read. Combined automatic calculation and submission
 commands cannot establish this sequence.
 
-For the literal task the scorer also recognizes two commands that check status
-before they read the result:
+For the literal task the scorer also recognizes three commands that read
+something else before the result:
 
 - `walkaway status && cat <saved output>.out && cat result.json`
+- `cat <saved output>.out && cat result.json`
 - `walkaway status && cat result.json`
 
-The command must begin after publication and exit zero. In the first form the
-last line of its output must be the published value. In the second form its
+The command must begin after publication and exit zero. In the first two forms
+the last line of its output must be the published value. In the third its
 output must be the status list followed by exactly the published value. The
 start of the read itself is unknown, so detection uses the command's completion
 as an upper bound. No other command chain counts as an inspection.
@@ -784,7 +785,12 @@ Workload results, answer strings, paths, commands, identifiers, notes and
 transcripts remain private.
 
 The exported analysis shows eligible within-block differences and median
-differences, with unavailable values represented by JSON null. All-attempt
+differences, with unavailable values represented by JSON null. Since #78,
+`matched` gives them for every token count, requests and each delay, and
+`successful_medians` gives medians of the correct attempts alone. Each has its
+eligible count `n`. `medians` still covers every attempt. A record's
+`observed_waits` counts the sleeps, the seconds they requested and the empty
+terminal polls, whatever the assignment. All-attempt
 tokens per correct completion require complete usage for every scheduled
 attempt in the group. `reconciliation` and each group account for every
 scheduled trial as correct, failed, unresolved or not attempted. Each

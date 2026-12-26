@@ -128,6 +128,25 @@ def observed_choices(notifications):
     return counts
 
 
+def observed_waits(notifications):
+    """Count how the agent waited on its own, whatever it was assigned."""
+    sleeps = {}
+    polls = 0
+    for event in notifications:
+        params = event["params"]
+        item = params.get("item", {})
+        if item.get("type") == "sleep":
+            sleeps[item.get("id")] = item.get("durationMs") or 0
+        elif event.get("method") == "item/commandExecution/terminalInteraction":
+            # Codex sends empty input to look at a command that is still running.
+            polls += params.get("stdin") == ""
+    return {
+        "sleeps": len(sleeps),
+        "requested_sleep_seconds": sum(sleeps.values()) / 1000,
+        "terminal_polls": polls,
+    }
+
+
 def original_conversation(events):
     """The Conversation the harness started, or None if its start was not saved."""
     return next(
@@ -182,6 +201,7 @@ def summarize(
         # Later requests may be missing, so these totals are lower bounds.
         counters.update(usage_missing=True, model_requests=None)
     choices = observed_choices(notifications)
+    waits = observed_waits(notifications)
     attempts = checked["attempts"]
     answer_ns = attempts[0]["written_at_ns"] if len(attempts) == 1 else None
     return {
@@ -198,6 +218,7 @@ def summarize(
         "event_stream_complete": complete,
         "observation_complete": confirmed,
         "observed_choices": choices if complete else dict.fromkeys(choices),
+        "observed_waits": waits if complete else dict.fromkeys(waits),
         "timing": timing(
             checked["started_at_ns"],
             checked["available_at_ns"],

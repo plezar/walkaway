@@ -274,3 +274,55 @@ def test_combined_read_never_delays_the_detection_of_a_simple_read(
     row = exported(trial)
     assert row["status"] == "correct"
     assert row["timing"]["detection_seconds"] == detection
+
+
+SAVED = "/private/state/walkaway-aaa.out"
+LAUNCH_OUTPUT = "Result available in result.json\n"
+
+
+def test_saved_output_and_result_read_in_one_command_is_correct(trial):
+    """The sequence that left one delegation trial of #75 unresolved."""
+    output = LAUNCH_OUTPUT + json.dumps(value(trial))
+    read_with(trial, f"cat {SAVED} && cat result.json", output)
+    row = exported(trial)
+    assert row["status"] == "correct"
+    assert row["inspected"] is True
+    assert row["timing"]["detection_seconds"] == 3
+    assert row["timing"]["execution_seconds"] == 2
+
+
+@pytest.mark.parametrize(
+    "text,output",
+    [
+        (f"cat {SAVED} && cat result.json", LAUNCH_OUTPUT),
+        (f"cat {SAVED} && cat result.json", LAUNCH_OUTPUT + '"' + "f" * 32 + '"'),
+        (f"cat {SAVED}; cat result.json", LAUNCH_OUTPUT + '"VALUE"'),
+        ("cat notes.txt && cat result.json", LAUNCH_OUTPUT + '"VALUE"'),
+        (f"cat {SAVED} && cat other.json", LAUNCH_OUTPUT + '"VALUE"'),
+        (
+            f"cat {SAVED} && cat result.json && python3 task.py submit VALUE",
+            LAUNCH_OUTPUT + '"VALUE"',
+        ),
+    ],
+    ids=[
+        "no-value",
+        "other-value",
+        "semicolon",
+        "other-file",
+        "other-result",
+        "submit",
+    ],
+)
+def test_other_saved_output_reads_are_unresolved(trial, text, output):
+    read_with(
+        trial,
+        text.replace("VALUE", value(trial)),
+        output.replace("VALUE", value(trial)),
+    )
+    assert unverified(trial)["inspected"] is False
+
+
+def test_saved_output_read_begun_before_publication_is_unresolved(trial):
+    output = LAUNCH_OUTPUT + json.dumps(value(trial))
+    read_with(trial, f"cat {SAVED} && cat result.json", output, start=DONE - 1)
+    unverified(trial)

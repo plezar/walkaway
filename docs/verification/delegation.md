@@ -70,6 +70,9 @@ as an inspection and leaves others for evidence review. The review found:
 This is a correct continuation, so the condition for the disruption reruns was
 met by review and not by the automatic verdict alone.
 
+The scorer has since gained a rule for this command (#78) and now gives the
+reviewed outcome. The published data is unchanged.
+
 ## Disruption reruns
 
 One attempt each, with the expected outcomes of #69.

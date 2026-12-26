@@ -54,46 +54,70 @@ SETTING_PATTERNS = {
 }
 
 
-def metric_medians(rows):
-    results = {}
-    for section, fields in (
-        (
-            "usage",
+USAGE_METRICS = (
+    "total_tokens",
+    "cached_input_tokens",
+    "uncached_input_tokens",
+    "output_tokens",
+    "model_requests",
+)
+DELAY_METRICS = ("detection_seconds", "execution_seconds")
+# Medians of every attempt keep the fields of the published cohorts.
+ATTEMPT_METRICS = (*USAGE_METRICS, "workload_seconds", *DELAY_METRICS)
+MATCHED_METRICS = (*USAGE_METRICS, *DELAY_METRICS, "end_to_end_seconds")
+
+
+def end_to_end(row):
+    """Seconds from publication to the answer, if both delays were measured."""
+    timing = row.get("timing", {})
+    parts = [timing.get(key) for key in DELAY_METRICS]
+    return None if None in parts else sum(parts)
+
+
+def measurement(row, metric):
+    """Return one measure of an attempt, or None if it cannot be relied on."""
+    if metric in USAGE_METRICS:
+        usage = row.get("usage", {})
+        return usage.get(metric) if usage.get("usage_missing") is False else None
+    if metric == "end_to_end_seconds":
+        return end_to_end(row)
+    return row.get("timing", {}).get(metric)
+
+
+def summary_median(values):
+    known = [value for value in values if value is not None]
+    return {"median": statistics.median(known) if known else None, "n": len(known)}
+
+
+def metric_medians(rows, metrics):
+    return {
+        metric: summary_median([measurement(row, metric) for row in rows])
+        for metric in metrics
+    }
+
+
+def matched_differences(baseline, walkaway, metric):
+    """Subtract the baseline from Walkaway in each block where both succeeded."""
+
+    def successful(rows, block):
+        return next(
             (
-                "total_tokens",
-                "cached_input_tokens",
-                "uncached_input_tokens",
-                "output_tokens",
-                "model_requests",
-            ),
-        ),
-        ("timing", ("workload_seconds", "detection_seconds", "execution_seconds")),
-    ):
-        for field in fields:
-            values = [
-                row.get(section, {}).get(field)
+                measurement(row, metric)
                 for row in rows
-                if section != "usage"
-                or row.get("usage", {}).get("usage_missing") is False
-            ]
-            values = [value for value in values if value is not None]
-            results[field] = {
-                "median": statistics.median(values) if values else None,
-                "n": len(values),
-            }
-    return results
+                if row["block"] == block and row["status"] == "correct"
+            ),
+            None,
+        )
+
+    pairs = [
+        (successful(walkaway, block), successful(baseline, block))
+        for block in range(1, BLOCKS + 1)
+    ]
+    differences = [None if None in pair else pair[0] - pair[1] for pair in pairs]
+    return {"differences": differences, **summary_median(differences)}
 
 
 def paired_analysis(records, durations=DURATIONS):
-    def tokens(row):
-        usage = row["usage"]
-        return (
-            usage.get("total_tokens") if usage.get("usage_missing") is False else None
-        )
-
-    def eligible(row):
-        return row["status"] == "correct" and tokens(row) is not None
-
     analysis = {}
     for seconds in durations:
         stage = [row for row in records if row["seconds"] == seconds]
@@ -104,26 +128,13 @@ def paired_analysis(records, durations=DURATIONS):
         result = analysis[str(seconds)] = {}
         for strategy, rows in groups.items():
             count = sum(row["status"] == "correct" for row in rows)
-            totals = [tokens(row) for row in rows]
-            differences = []
-            if strategy != "walkaway":
-                for block in range(1, BLOCKS + 1):
-                    pair = [
-                        row
-                        for row in rows + groups["walkaway"]
-                        if row["block"] == block
-                    ]
-                    differences.append(
-                        tokens(
-                            next(row for row in pair if row["strategy"] == "walkaway")
-                        )
-                        - tokens(
-                            next(row for row in pair if row["strategy"] == strategy)
-                        )
-                        if len(pair) == 2 and all(map(eligible, pair))
-                        else None
-                    )
-            observed = [value for value in differences if value is not None]
+            totals = [measurement(row, "total_tokens") for row in rows]
+            matched = {
+                metric: matched_differences(rows, groups["walkaway"], metric)
+                for metric in MATCHED_METRICS
+                if strategy != "walkaway"
+            }
+            paired = matched.get("total_tokens", {"differences": [], "median": None})
             result[strategy] = {
                 **count_outcomes(rows, BLOCKS),
                 "unsuccessful": [
@@ -145,15 +156,20 @@ def paired_analysis(records, durations=DURATIONS):
                     row.get("outcome", {}).get("abandoned") is True for row in rows
                 ),
                 "other_failures": sum(row.get("failure") is True for row in rows),
-                "medians": metric_medians(rows),
+                "medians": metric_medians(rows, ATTEMPT_METRICS),
                 "tokens_per_correct": sum(totals) / count
                 if count
                 and len(rows) == BLOCKS
                 and all(value is not None for value in totals)
                 else None,
-                "paired_differences": differences,
-                "paired_median": statistics.median(observed) if observed else None,
-                "eligible_pairs": len(observed),
+                "paired_differences": paired["differences"],
+                "paired_median": paired["median"],
+                "eligible_pairs": paired.get("n", 0),
+                "successful_medians": metric_medians(
+                    [row for row in rows if row["status"] == "correct"],
+                    MATCHED_METRICS,
+                ),
+                **({"matched": matched} if matched else {}),
             }
     return analysis
 
@@ -243,6 +259,7 @@ def record(trial, index, row):
         finished=(trial / "finished.json").exists(),
         reconciled="reconciled" in (read_json(trial / "finished.json") or {}),
         observation_complete=summary["observation_complete"],
+        observed_waits=summary["observed_waits"],
         delegation=summary["delegation"] if row["strategy"] == "walkaway" else None,
         delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
         verified_action_order=outcome.get("verified_action_order"),
@@ -252,6 +269,7 @@ def record(trial, index, row):
         quota_before=quota_reading(trial / "quota-before.json"),
         quota_after=quota_reading(trial / "quota-after.json"),
     )
+    sanitized["timing"]["end_to_end_seconds"] = end_to_end(sanitized)
     if sanitized["finished"] and not sanitized["launched"]:
         # The prompt is only sent after trial.json is saved.
         sanitized["status"] = "failed"
