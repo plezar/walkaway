@@ -246,6 +246,7 @@ def record(trial, index, row):
         delegation=summary["delegation"] if row["strategy"] == "walkaway" else None,
         delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
         verified_action_order=outcome.get("verified_action_order"),
+        submission_timing=outcome.get("submission_timing"),
         interrupted=outcome.get("interrupted"),
         answer_attempts=outcome.get("answer_attempts"),
         quota_before=quota_reading(trial / "quota-before.json"),

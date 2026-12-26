@@ -502,6 +502,15 @@ output must be the status list followed by exactly the published value. The
 start of the read itself is unknown, so detection uses the command's completion
 as an upper bound. No other command chain counts as an inspection.
 
+The submission must also have been able to write the answer when it was
+written. A write after the command completed or well before it started
+contradicts the submission. Codex stamps starts slightly late, so a write just
+before the stamp counts only if the transcript in the trial's `codex/sessions`
+shows that the agent had already issued that single command, after the
+inspection. Keep the transcript with the trial.
+[Submission timing](../../docs/verification/submission-timing.md) gives the
+rules and the recheck of published results.
+
 Unrecognized command forms, incomplete
 histories and ambiguous evidence remain unresolved and can be inspected in
 the local transcript. The optional manual detection timestamp affects timing
