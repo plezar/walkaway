@@ -14,7 +14,7 @@ inspection and the end of the submission. All checks here ran offline on
 | --- | --- |
 | `consistent` | The submission could have written the answer at that time |
 | `contradicted` | The answer was written after the command completed, before the agent issued it, or more than 1 s before its start stamp |
-| `ambiguous` | The write only just precedes the recorded start, or no start stamp exists, and no transcript settles it |
+| `ambiguous` | The write only just precedes the recorded start, or has no start stamp, and no transcript settles it. Or the command has no completion stamp |
 | null | There is not exactly one answer and one recognized submission |
 
 Only `consistent` can establish verified action order and autonomous
@@ -49,7 +49,8 @@ down, so a write within the completion's own millisecond is accepted.
 | [Nine-trial pilot](../../benchmarks/waiting/results/pilot-nine-trial.md) (#68) | 7 of 9 | 4 | 0 of 2 rechecked | No paired analysis published |
 
 No published result is affected. Success counts, paired token differences and
-tokens per correct completion are unchanged. The original records and reports
+tokens per correct completion are unchanged. For #70 and #73 the detection and
+execution latencies are also identical. The original records and reports
 were not modified. [Outcomes before and after, per trial](../../benchmarks/waiting/results/submission-timing-recheck.json).
 
 Two scores need their published review to be read correctly. The scorer does
@@ -95,7 +96,8 @@ uv run python -m pytest tests/test_waiting_score.py \
 ```
 
 `changed_trials` lists every status that differs from the published one,
-including differences due to manual review. `unsupported_timing` lists the
+including differences due to manual review. `missing_evidence` also lists a
+trial whose timing only a lost transcript could settle. `unsupported_timing` lists the
 published successes whose timing is no longer consistent.
 
 New trials need their transcript under `codex/sessions` to be verified, so keep

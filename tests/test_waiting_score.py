@@ -36,13 +36,15 @@ def user(seconds, id, text, turn="first"):
     )
 
 
-def command(start, end, id, text, output=None, stamps=None):
-    """A command seen from `start` to `end`, with the server's own `stamps`."""
+def command(start, end, id, text, output=None, stamps=()):
+    """A command seen from `start` to `end`.
+
+    The server's own stamps agree unless given, and are left out where None.
+    """
     item = {"type": "commandExecution", "id": id, "command": text}
     started, completed = (
-        [{key: round(at * 1000)} for key, at in zip(STAMPS, stamps, strict=True)]
-        if stamps
-        else ({}, {})
+        {} if at is None else {key: round(at * 1000)}
+        for key, at in zip(STAMPS, stamps or (start, end), strict=True)
     )
     return [
         event(start, "item/started", item={**item, **started}),
@@ -330,12 +332,11 @@ def test_answer_written_before_its_submission_began_is_unresolved():
     assert scored["unresolved_evidence"]
 
 
-def submitted(written, *, seen=(14, 15), stamps=None, calls=None, text=None):
+def submitted(written, *, seen=(14, 15), stamps=(None, 15), calls=None):
     """Published at 10 s, inspected from 11 to 12, then written at this time."""
-    text = text or "python3 task.py submit 5"
     history = [
         *command(11, 12, "read", "cat result.json", str(VALUES)),
-        *command(*seen, "submit", text, stamps=stamps),
+        *command(*seen, "submit", "python3 task.py submit 5", stamps=stamps),
     ]
     return result(history, [(written, 5)], calls=calls)["outcome"]
 
@@ -366,6 +367,10 @@ def test_fast_write_seen_before_its_start_notification_is_correct(written, stamp
         (13.018, {"stamps": (13.020, 13.021)}, "ambiguous"),
         (13.022, {"stamps": (13.020, 13.021)}, "contradicted"),
         (15.5, {}, "contradicted"),
+        (39, {"seen": (20, 40), "stamps": (20, None)}, "ambiguous"),
+        (39, {"seen": (20, 40), "stamps": (None, None)}, "ambiguous"),
+        (39, {"seen": (20, 40), "stamps": (20, None), "calls": call(19)}, "ambiguous"),
+        (41, {"seen": (20, 40), "stamps": (20, None)}, "contradicted"),
         (14, {"seen": (20, 21), "stamps": (20, 21)}, "contradicted"),
         (14, {"seen": (20, 21), "stamps": (20, 21), "calls": call(13)}, "contradicted"),
         (13.018, {"stamps": (13.020, 13.021), "calls": call(13.019)}, "contradicted"),
@@ -375,7 +380,11 @@ def test_fast_write_seen_before_its_start_notification_is_correct(written, stamp
         "before-an-unstamped-notification",
         "just-before-the-stamp",
         "after-the-completion-stamp",
-        "after-the-completion-notification",
+        "after-the-completion",
+        "before-an-unstamped-completion",
+        "between-unstamped-notifications",
+        "before-an-unstamped-completion-despite-a-call",
+        "after-an-unstamped-completion",
         "long-before-the-stamp",
         "long-before-the-stamp-despite-a-call",
         "before-the-call",
@@ -390,7 +399,7 @@ def test_write_the_submission_does_not_explain_is_unresolved(written, options, t
     assert scored["unresolved_evidence"]
 
 
-@pytest.mark.parametrize("stamps", [None, (13.020, 13.021)])
+@pytest.mark.parametrize("stamps", [(None, 13.021), (13.020, 13.021)])
 def test_call_record_explains_a_write_just_before_a_late_start(stamps):
     scored = submitted(13.018, stamps=stamps, calls=call(12.9))
     assert scored["submission_timing"] == "consistent"

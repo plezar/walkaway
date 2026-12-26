@@ -4,6 +4,7 @@ import json
 import shutil
 
 import pytest
+from test_waiting_compound_read import replace
 from waiting_cohort import START, command, literal, write_cohort
 
 from benchmarks.waiting.comparison import records
@@ -21,18 +22,10 @@ def cohort(tmp_path):
     return {"trials": records(directory)}, directory, trials
 
 
-def postdate(trial):
-    """Move the submission well past the answer it supposedly wrote."""
-    index = int(trial.name[:2])
-    text = f"python3 task.py submit {literal(index)}"
-    lines = [
-        json.loads(line) for line in (trial / "events.jsonl").read_text().splitlines()
-    ]
-    late = command(DONE + 20, DONE + 21, "submit", text)
-    for event in late:
-        event["message"]["params"]["item"]["startedAtMs"] = (DONE + 20) * 1000
-    lines = [e for e in lines if '"submit"' not in json.dumps(e)] + late
-    (trial / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in lines))
+def resubmit(trial, start, end):
+    """Move the submission of the answer that was written 5 s after publication."""
+    text = f"python3 task.py submit {literal(int(trial.name[:2]))}"
+    replace(trial, "submit", command(DONE + start, DONE + end, "submit", text))
 
 
 def test_intact_evidence_changes_nothing(cohort):
@@ -53,7 +46,7 @@ def test_intact_evidence_changes_nothing(cohort):
 def test_changed_outcome_changes_its_comparisons(cohort):
     published, directory, trials = cohort
     trial = next(path for path in trials if path.name.endswith("-native"))
-    postdate(trial)
+    resubmit(trial, 20, 21)
     result = recheck(published, directory)
     assert result["changed_trials"] == [trial.name[:2]]
     assert result["unsupported_timing"] == [trial.name[:2]]
@@ -76,6 +69,16 @@ def test_trial_without_its_stream_is_reported_and_not_rejudged(cohort):
     assert [row["trial"] for row in result["missing_evidence"]] == names
     assert result["missing_evidence"][0]["missing"] == ["events.jsonl"]
     assert result["trials"][0]["after"] is None
+
+
+def test_late_start_without_a_transcript_is_missing_evidence(cohort):
+    published, directory, trials = cohort
+    resubmit(trials[0], 5.5, 6)
+    result = recheck(published, directory)
+    assert result["missing_evidence"] == [
+        {"trial": trials[0].name[:2], "missing": ["transcript"]}
+    ]
+    assert result["changed_trials"] == result["unsupported_timing"] == []
 
 
 def test_published_recheck_holds_no_private_evidence(cohort, tmp_path):

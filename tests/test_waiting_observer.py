@@ -99,14 +99,18 @@ class Daemon:
             "type": "commandExecution",
             "id": f"command-{self.items}",
             "command": command,
+            "startedAtMs": time.time_ns() // 1_000_000,
         }
         self.notify("item/started", item=item)
         return item
 
     def end(self, item, output=""):
-        self.notify(
-            "item/completed", item={**item, "exitCode": 0, "aggregatedOutput": output}
-        )
+        completed = {
+            "completedAtMs": time.time_ns() // 1_000_000,
+            "exitCode": 0,
+            "aggregatedOutput": output,
+        }
+        self.notify("item/completed", item={**item, **completed})
 
     def launch_workload(self):
         (self.workspace / "started").touch()

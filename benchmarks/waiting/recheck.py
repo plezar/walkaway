@@ -10,12 +10,14 @@ from pathlib import Path
 
 from .comparison import paired_analysis
 from .evidence import summarize_trial
+from .pilot import STRATEGIES
 from .report import normalize
+from .stage import trial_directory
 from .storage import read_json
+from .transcript import transcripts
 
 # Without these the order of actions cannot be judged at all.
 REQUIRED = ("events.jsonl", "evidence.json", "check.json", "observation.json")
-PAIRED = {"native", "native-sleep", "walkaway"}
 COMPARISONS = (
     "correct",
     "tokens_per_correct",
@@ -47,7 +49,10 @@ def _score(trial, row):
 
 def _changed_comparisons(rows, statuses):
     """Compare the published analysis with one that uses the new statuses."""
-    if not PAIRED <= {_strategy(row) for row in rows} or "block" not in rows[0]:
+    if (
+        not set(STRATEGIES) <= {_strategy(row) for row in rows}
+        or "block" not in rows[0]
+    ):
         return None
     durations = tuple(dict.fromkeys(row["seconds"] for row in rows))
     before = paired_analysis(rows, durations)
@@ -74,12 +79,15 @@ def recheck(published, directory):
     missing = []
     scores = {}
     for row in rows:
-        trial = directory / f"{row['trial']}-{_strategy(row)}"
+        trial = trial_directory(directory, int(row["trial"]), _strategy(row))
         absent = _missing(trial)
-        if absent:
-            missing.append({"trial": row["trial"], "missing": absent})
-        else:
-            scores[row["trial"]] = _score(trial, row)
+        if not absent:
+            score = _score(trial, row)
+            if score["submission_timing"] != "ambiguous" or transcripts(trial):
+                scores[row["trial"]] = score
+                continue
+            absent = ["transcript"]
+        missing.append({"trial": row["trial"], "missing": absent})
     # A trial that cannot be rechecked keeps its published status.
     statuses = {row["trial"]: scores.get(row["trial"], row)["status"] for row in rows}
     return {

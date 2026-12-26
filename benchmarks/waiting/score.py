@@ -1,7 +1,6 @@
 """Score autonomous continuation from independent artifacts and Conversation history."""
 
 import json
-import math
 import re
 import shlex
 
@@ -61,23 +60,26 @@ def _shows_status_then(output, value):
         return False
 
 
-def write_timing(written_at, command, call=None):
-    """Whether a command could have written a file at this time.
+def write_timing(written_at, window, call=None):
+    """Whether the command seen in this window could have written a file then.
 
     The server's stamps are whole milliseconds, rounded down. A start stamp and
     the notification that carries it can both follow the real start, so a write
     shortly before them is ambiguous. The transcript's own record of the tool
     call that ran nothing but this command then bounds the start from below.
+    Without a completion stamp the command may have ended well before the write.
     """
-    if written_at > command["ended"]:
+    if written_at > window["ended"]:
         return "contradicted"
     if call is not None and written_at < call["issued_at_ns"]:
         return "contradicted"
-    if written_at >= command["began"]:
-        return "consistent"
-    if command["stamped"] and command["began"] - written_at > START_LAG:
+    if window["start_stamped"] and window["began"] - written_at > START_LAG:
         return "contradicted"
-    return "ambiguous" if call is None else "consistent"
+    if not window["end_stamped"]:
+        return "ambiguous"
+    if written_at < window["began"] and call is None:
+        return "ambiguous"
+    return "consistent"
 
 
 def exhausted(observation):
@@ -157,8 +159,8 @@ def score(
     History contains only timestamped notifications for the original Conversation.
     Jobs are Walkaway's own records of the Delegated jobs. Calls are the tool
     calls that the Conversation's transcript links to a command, by item ID.
-    Unrecognized command forms remain unresolved for evidence review. An incomplete history can show
-    that something happened, but not that it did not.
+    Unrecognized command forms remain unresolved for evidence review. An
+    incomplete history can show that something happened, but not that it did not.
     """
     available = checked["available_at_ns"]
     values = checked.get("values")
@@ -254,18 +256,19 @@ def score(
             and re.fullmatch(r"[a-f0-9]{32}" if literal else r"[+-]?\d+", words[3])
         ):
             completed = item.get("completedAtMs")
-            command = {
+            window = {
                 "began": began,
-                "stamped": stamped,
+                "start_stamped": stamped,
                 # The stamp's own millisecond has passed by the next one.
                 "ended": at
                 if completed is None
                 else min(at, (completed + 1) * MILLISECOND - 1),
+                "end_stamped": completed is not None,
             }
             call = (calls or {}).get(item_id)
-            if call is not None and shlex.split(call["command"]) != words:
+            if call is not None and _command(call) != words:
                 call = None
-            submissions.append((command, call, words[3] if literal else int(words[3])))
+            submissions.append((window, call, words[3] if literal else int(words[3])))
             premature |= available is not None and began < available
 
     wake_ups.finish(complete)
@@ -279,16 +282,17 @@ def score(
     )
     submission_timing = None
     if len(attempts) == 1 and len(submissions) == 1:
-        command, call, answer = submissions[0]
+        window, call, answer = submissions[0]
         written_at = attempts[0]["written_at_ns"]
-        submission_timing = write_timing(written_at, command, call)
+        submission_timing = write_timing(written_at, window, call)
         # A submission issued before the inspection ended did not depend on it.
-        began = min(command["began"], call["issued_at_ns"] if call else math.inf)
+        began = window["began"]
+        issued = min(began, call["issued_at_ns"]) if call else began
         for read_start, read_end in inspections:
             if (
                 available is not None
-                and began >= available
-                and read_end <= began
+                and issued >= available
+                and read_end <= issued
                 # Both the write and the observed command must follow inspection.
                 and answer == attempts[0]["answer"]
                 and read_end <= written_at

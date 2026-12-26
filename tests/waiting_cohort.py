@@ -22,7 +22,7 @@ def literal(index):
 
 def message(at, method, **params):
     return {
-        "at_ns": at * SECOND,
+        "at_ns": round(at * SECOND),
         "message": {"method": method, "params": {"threadId": THREAD, **params}},
     }
 
@@ -33,13 +33,23 @@ def user(at, id, text, turn="first"):
 
 
 def command(start, end, id, text, output=""):
-    item = {"type": "commandExecution", "id": id, "command": text}
+    item = {
+        "type": "commandExecution",
+        "id": id,
+        "command": text,
+        "startedAtMs": round(start * 1000),
+    }
     return [
         message(start, "item/started", item=item),
         message(
             end,
             "item/completed",
-            item={**item, "exitCode": 0, "aggregatedOutput": output},
+            item={
+                **item,
+                "completedAtMs": round(end * 1000),
+                "exitCode": 0,
+                "aggregatedOutput": output,
+            },
         ),
     ]
 

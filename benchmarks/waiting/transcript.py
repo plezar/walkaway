@@ -8,10 +8,13 @@ import json
 import re
 from datetime import datetime
 
+STRING = r'"(?:[^"\\]|\\.)*"'
 # A script whose first and only action is one command given as a literal string.
+# Any other spelling is no evidence and leaves the timing to the stream alone.
 SINGLE_COMMAND = re.compile(
-    r"\s*(?:const|let|var)\s+\w+\s*=\s*await\s+tools\.exec_command\("
-    r'\{\s*"?cmd"?\s*:\s*("(?:[^"\\]|\\.)*")\s*[,}]'
+    r"\s*(?:const|let|var)\s+\w+\s*=\s*await\s+tools\.exec_command\(\{\s*"
+    rf'(?:"?\w+"?\s*:\s*(?:{STRING}|\w+)\s*,\s*)*?'
+    rf'"?cmd"?\s*:\s*({STRING})\s*[,}}]'
 )
 
 
@@ -70,10 +73,14 @@ def _linked_calls(entries):
     return calls
 
 
+def transcripts(trial):
+    return sorted((trial / "codex/sessions").glob("**/rollout-*.jsonl"))
+
+
 def tool_calls(trial, conversation):
     """Return this Conversation's single-command tool calls by command item ID."""
     calls = {}
-    for path in sorted((trial / "codex/sessions").glob("**/rollout-*.jsonl")):
+    for path in transcripts(trial):
         try:
             entries = list(_lines(path))
             if entries and entries[0]["payload"].get("id") == conversation:
