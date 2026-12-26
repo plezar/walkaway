@@ -164,30 +164,10 @@ Keep the run directory outside version control. It holds transcripts, identifier
 
 ### From the published records
 
-Without the private evidence, the published records still reproduce the analysis and figures. Run this from the repository root at the revision containing this report. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.
+Without the private evidence, the published records still reproduce the analysis and all six figures. This checks both #73 and #70, with the harness that published each and with the current one.
 
 ```sh
-uv run --locked python - <<'PY'
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from benchmarks.waiting.comparison import paired_analysis
-from benchmarks.waiting.report import repeated_comparison_figures
-from benchmarks.waiting.hour_figures import hour_figures
-
-source = Path("benchmarks/waiting/results/pinned-hour")
-data = json.loads((source / "measurements.json").read_text())
-rows = data["trials"]
-assert paired_analysis(rows, (3600,)) == data["analysis"]
-with TemporaryDirectory() as directory:
-    output = Path(directory)
-    repeated_comparison_figures(rows, output, (3600,))
-    original = json.loads((source.parent / "comparison-27/measurements.json").read_text())
-    hour_figures(rows, original["trials"], output)
-    figures = list(source.glob("*.svg"))
-    assert len(figures) == 6
-    for figure in figures:
-        generated = (output / figure.name).read_text().splitlines()
-        assert figure.read_text().splitlines() == [line.rstrip() for line in generated]
-PY
+uv run --locked python -m benchmarks.waiting.reproduce
 ```
+
+The [reproduction guide](../../../docs/verification/waiting-reproduction.md) explains the result and the revisions. For the historical subset, filter the [original records](comparison-27/measurements.json) to 3,600 seconds and blocks 2 and 3 before summing tokens and dividing by correct submissions per strategy. The standard runner assumes three scheduled blocks for that ratio.

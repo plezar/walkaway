@@ -8,6 +8,7 @@ after #70 closes. Exclude all disruption trials from this comparison.
 
 [Completed comparison results and figures](../../benchmarks/waiting/results/comparison-27.md)
 · [Harness validation for later cohorts](waiting-harness.md)
+· [Offline reproduction](waiting-reproduction.md)
 
 ## Task and controls
 

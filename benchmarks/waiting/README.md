@@ -684,6 +684,15 @@ procedure above.
 [Results and figures](results/comparison-27.md) are available for the completed cohort.
 The [pinned one-hour repeat](results/pinned-hour.md) reports nine additional trials separately.
 
+To check either publication without starting a trial, run
+`uv run --locked python -m benchmarks.waiting.reproduce`. The
+[reproduction guide](../../docs/verification/waiting-reproduction.md) explains
+the check, the revisions behind each result and what needs private evidence.
+
+The commands below start new trials. They send today's objective, which differs
+from the one in the published runs, so the published seeds repeat only the
+order of the assignments.
+
 The [protocol](../../docs/verification/waiting-after-pilot.md) defines three
 independently shuffled blocks per duration. From the repository root create
 a short private path (long paths can exceed the daemon socket limit):

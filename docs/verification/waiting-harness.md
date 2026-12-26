@@ -66,7 +66,8 @@ uv run python -m pytest tests/test_waiting_*.py
 ## Original cohort
 
 The published measurements reproduce their published analysis and all three
-figures byte for byte. The retained private run directory was also exported
+figures byte for byte. The [reproduction guide](waiting-reproduction.md) has a
+command that repeats this check. The retained private run directory was also exported
 again, read-only, with the new harness. All 27 outcomes, token counts, timings
 and paired differences are unchanged. All nine Walkaway deliveries match their
 job records. The published files were not modified.
