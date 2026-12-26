@@ -1,0 +1,91 @@
+"""Read when the agent issued each command from Codex's own private transcript.
+
+The app-server stream stamps a command's start late. The transcript records the
+tool call itself before Codex runs it, which bounds the real start from below.
+"""
+
+import json
+import re
+from datetime import datetime
+
+STRING = r'"(?:[^"\\]|\\.)*"'
+# A script whose first and only action is one command given as a literal string.
+# Any other spelling is no evidence and leaves the timing to the stream alone.
+SINGLE_COMMAND = re.compile(
+    r"\s*(?:const|let|var)\s+\w+\s*=\s*await\s+tools\.exec_command\(\{\s*"
+    rf'(?:"?\w+"?\s*:\s*(?:{STRING}|\w+)\s*,\s*)*?'
+    rf'"?cmd"?\s*:\s*({STRING})\s*[,}}]'
+)
+
+
+def _single_command(script):
+    """The command a tool call ran, or None if it may have done anything else."""
+    match = SINGLE_COMMAND.match(script)
+    if not match or script.count("tools.") != 1 or script.count("await") != 1:
+        return None
+    try:
+        return json.loads(match[1])
+    except ValueError:
+        return None
+
+
+def _nanoseconds(timestamp):
+    return round(datetime.fromisoformat(timestamp).timestamp() * 1000) * 1_000_000
+
+
+def _lines(path):
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("payload"), dict):
+            yield entry
+
+
+def _linked_calls(entries):
+    """Link a command to the only tool call open when it completed."""
+    calls = {}
+    pending = {}
+    for entry in entries:
+        payload = entry["payload"]
+        kind = payload.get("type")
+        if kind in ("custom_tool_call", "function_call"):
+            script = payload.get("input")
+            pending[payload.get("call_id")] = (
+                entry.get("timestamp"),
+                _single_command(script) if isinstance(script, str) else None,
+            )
+        elif kind in ("custom_tool_call_output", "function_call_output"):
+            pending.pop(payload.get("call_id"), None)
+        elif kind == "item_completed" and len(pending) == 1:
+            item = payload.get("item")
+            [(issued, command)] = pending.values()
+            if (
+                isinstance(item, dict)
+                and item.get("type") == "CommandExecution"
+                and command is not None
+            ):
+                calls[item.get("id")] = {
+                    "issued_at_ns": _nanoseconds(issued),
+                    "command": command,
+                }
+    return calls
+
+
+def transcripts(trial):
+    return sorted((trial / "codex/sessions").glob("**/rollout-*.jsonl"))
+
+
+def tool_calls(trial, conversation):
+    """Return this Conversation's single-command tool calls by command item ID."""
+    calls = {}
+    for path in transcripts(trial):
+        try:
+            entries = list(_lines(path))
+            if entries and entries[0]["payload"].get("id") == conversation:
+                calls.update(_linked_calls(entries))
+        except (OSError, TypeError, ValueError):
+            # An unusable transcript leaves the timing to the stream alone.
+            continue
+    return calls

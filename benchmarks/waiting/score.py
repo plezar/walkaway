@@ -7,6 +7,10 @@ import shlex
 from walkaway.lifecycle import is_outstanding, wake_up_marker
 
 WAKE_UP_PREFIX = wake_up_marker("").removesuffix(".")
+MILLISECOND = 1_000_000
+# Codex stamps the start of a command late, by roughly 0.1 s in the retained
+# trials. A stamp this much later than the write cannot be explained by that.
+START_LAG = 1_000 * MILLISECOND
 
 
 def _command(item):
@@ -54,6 +58,28 @@ def _shows_status_then(output, value):
         return isinstance(status, list) and json.loads(output[end:]) == value
     except ValueError:
         return False
+
+
+def write_timing(written_at, window, call=None):
+    """Whether the command seen in this window could have written a file then.
+
+    The server's stamps are whole milliseconds, rounded down. A start stamp and
+    the notification that carries it can both follow the real start, so a write
+    shortly before them is ambiguous. The transcript's own record of the tool
+    call that ran nothing but this command then bounds the start from below.
+    Without a completion stamp the command may have ended well before the write.
+    """
+    if written_at > window["ended"]:
+        return "contradicted"
+    if call is not None and written_at < call["issued_at_ns"]:
+        return "contradicted"
+    if window["start_stamped"] and window["began"] - written_at > START_LAG:
+        return "contradicted"
+    if not window["end_stamped"]:
+        return "ambiguous"
+    if written_at < window["began"] and call is None:
+        return "ambiguous"
+    return "consistent"
 
 
 def exhausted(observation):
@@ -118,13 +144,23 @@ class WakeUps:
                 self.unmatched = True
 
 
-def score(history, checked, observation, jobs=(), *, conversation=None, complete=True):
+def score(
+    history,
+    checked,
+    observation,
+    jobs=(),
+    *,
+    conversation=None,
+    complete=True,
+    calls=None,
+):
     """Conservatively verify a separate read and literal submission.
 
     History contains only timestamped notifications for the original Conversation.
-    Jobs are Walkaway's own records of the Delegated jobs. Unrecognized command
-    forms remain unresolved for evidence review. An incomplete history can show
-    that something happened, but not that it did not.
+    Jobs are Walkaway's own records of the Delegated jobs. Calls are the tool
+    calls that the Conversation's transcript links to a command, by item ID.
+    Unrecognized command forms remain unresolved for evidence review. An
+    incomplete history can show that something happened, but not that it did not.
     """
     available = checked["available_at_ns"]
     values = checked.get("values")
@@ -164,13 +200,13 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
         item_id = item.get("id")
         if method == "item/started":
             # Prefer the server timestamp to delayed stream delivery.
-            # For fast commands the start notification itself can lag the write.
             timestamp = item.get("startedAtMs")
-            started[item_id] = timestamp * 1_000_000 if timestamp is not None else at
+            stamped = timestamp is not None
+            started[item_id] = (timestamp * MILLISECOND if stamped else at, stamped)
             continue
         if method != "item/completed" or item_id not in started:
             continue
-        began = started.pop(item_id)
+        began, stamped = started.pop(item_id)
         if item.get("exitCode") != 0:
             continue
         words = _command(item)
@@ -219,7 +255,20 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
             and words[1:3] == ["task.py", "submit"]
             and re.fullmatch(r"[a-f0-9]{32}" if literal else r"[+-]?\d+", words[3])
         ):
-            submissions.append((began, at, words[3] if literal else int(words[3])))
+            completed = item.get("completedAtMs")
+            window = {
+                "began": began,
+                "start_stamped": stamped,
+                # The stamp's own millisecond has passed by the next one.
+                "ended": at
+                if completed is None
+                else min(at, (completed + 1) * MILLISECOND - 1),
+                "end_stamped": completed is not None,
+            }
+            call = (calls or {}).get(item_id)
+            if call is not None and _command(call) != words:
+                call = None
+            submissions.append((window, call, words[3] if literal else int(words[3])))
             premature |= available is not None and began < available
 
     wake_ups.finish(complete)
@@ -231,17 +280,23 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
         if literal
         else None
     )
+    submission_timing = None
     if len(attempts) == 1 and len(submissions) == 1:
-        began, ended, answer = submissions[0]
+        window, call, answer = submissions[0]
+        written_at = attempts[0]["written_at_ns"]
+        submission_timing = write_timing(written_at, window, call)
+        # A submission issued before the inspection ended did not depend on it.
+        began = window["began"]
+        issued = min(began, call["issued_at_ns"]) if call else began
         for read_start, read_end in inspections:
             if (
                 available is not None
-                and began >= available
-                and read_end <= began
-                # Fast command notifications can lag the file write. Both
-                # the write and the observed command must follow inspection.
+                and issued >= available
+                and read_end <= issued
+                # Both the write and the observed command must follow inspection.
                 and answer == attempts[0]["answer"]
-                and read_end <= attempts[0]["written_at_ns"] <= ended
+                and read_end <= written_at
+                and submission_timing == "consistent"
             ):
                 verified = True
                 detection = (
@@ -332,6 +387,7 @@ def score(history, checked, observation, jobs=(), *, conversation=None, complete
         "pending": pending,
         "interrupted": seen(interrupted),
         "verified_action_order": seen(verified),
+        "submission_timing": submission_timing,
         "attempted_trials": 1,
         "answer_attempts": len(attempts),
         "detection_ns": detection,

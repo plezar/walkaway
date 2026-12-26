@@ -1,0 +1,701 @@
+{
+  "comparison-27": {
+    "rechecked": 27,
+    "changed_trials": [],
+    "unsupported_timing": [],
+    "missing_evidence": [],
+    "changed_comparisons": {},
+    "trials": [
+      {
+        "trial": "01",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "02",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "03",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "04",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "05",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "06",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "07",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "08",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "09",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "10",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "11",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "12",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "13",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "14",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "15",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "16",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "failed",
+          "verified_action_order": false
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "17",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "18",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "19",
+        "strategy": "native",
+        "before": {
+          "status": "failed",
+          "verified_action_order": false
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "20",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "failed",
+          "verified_action_order": false
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "21",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "22",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "23",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "24",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "25",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "26",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "27",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      }
+    ]
+  },
+  "pinned-hour": {
+    "rechecked": 9,
+    "changed_trials": [],
+    "unsupported_timing": [],
+    "missing_evidence": [],
+    "changed_comparisons": {},
+    "trials": [
+      {
+        "trial": "01",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "02",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "03",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "04",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "failed",
+          "verified_action_order": false
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "05",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "06",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "07",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "08",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "09",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      }
+    ]
+  },
+  "delegation-five": {
+    "rechecked": 5,
+    "changed_trials": [],
+    "unsupported_timing": [],
+    "missing_evidence": [],
+    "changed_comparisons": null,
+    "trials": [
+      {
+        "trial": "01",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "02",
+        "strategy": "walkaway",
+        "before": {
+          "status": "unresolved",
+          "verified_action_order": false
+        },
+        "after": {
+          "status": "unresolved",
+          "verified_action_order": false,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "03",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "04",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "05",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": true
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      }
+    ]
+  },
+  "pilot-nine-trial": {
+    "rechecked": 7,
+    "changed_trials": [
+      "07"
+    ],
+    "unsupported_timing": [],
+    "missing_evidence": [
+      {
+        "trial": "01",
+        "missing": [
+          "events.jsonl",
+          "evidence.json",
+          "check.json",
+          "observation.json"
+        ]
+      },
+      {
+        "trial": "02",
+        "missing": [
+          "events.jsonl",
+          "evidence.json",
+          "check.json",
+          "observation.json"
+        ]
+      }
+    ],
+    "changed_comparisons": null,
+    "trials": [
+      {
+        "trial": "01",
+        "strategy": "native",
+        "before": {
+          "status": "correct",
+          "verified_action_order": null
+        },
+        "after": null
+      },
+      {
+        "trial": "02",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "correct",
+          "verified_action_order": null
+        },
+        "after": null
+      },
+      {
+        "trial": "03",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "correct",
+          "verified_action_order": true,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "04",
+        "strategy": "native",
+        "before": {
+          "status": "failed",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "05",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "failed",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "06",
+        "strategy": "walkaway",
+        "before": {
+          "status": "failed",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "07",
+        "strategy": "walkaway",
+        "before": {
+          "status": "correct",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "unresolved",
+          "verified_action_order": false,
+          "submission_timing": "consistent"
+        }
+      },
+      {
+        "trial": "08",
+        "strategy": "native",
+        "before": {
+          "status": "failed",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      },
+      {
+        "trial": "09",
+        "strategy": "native-sleep",
+        "before": {
+          "status": "failed",
+          "verified_action_order": null
+        },
+        "after": {
+          "status": "failed",
+          "verified_action_order": false,
+          "submission_timing": null
+        }
+      }
+    ]
+  }
+}

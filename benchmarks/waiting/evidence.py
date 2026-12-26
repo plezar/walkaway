@@ -3,12 +3,14 @@
 import json
 
 if __package__:
-    from .measure import summarize
+    from .measure import original_conversation, summarize
     from .storage import read_json
+    from .transcript import tool_calls
     from .workload import check
 else:
-    from measure import summarize
+    from measure import original_conversation, summarize
     from storage import read_json
+    from transcript import tool_calls
     from workload import check
 
 CHECK_FIELDS = (
@@ -97,6 +99,7 @@ def summarize_trial(trial, *, literal=False, detection_ns=None):
             observation=observation,
             jobs=jobs,
             complete=complete,
+            calls=tool_calls(trial, original_conversation(events)),
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         # Well-formed JSON of an unexpected shape. The artifacts still count.

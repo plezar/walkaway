@@ -5,6 +5,7 @@ from waiting_cohort import IDLE, JOB, SECOND, WAKE, WAKE_MESSAGE
 
 from benchmarks.waiting.measure import summarize
 
+STAMPS = ("startedAtMs", "completedAtMs")
 VALUES = [9, 2, 7, 1, 5, 3, 8, 6, 4]
 
 
@@ -21,7 +22,7 @@ def delivery(*, thread="trial", turn="woken", state="delivered", wake=WAKE):
 
 def event(seconds, method, **params):
     return {
-        "at_ns": seconds * SECOND,
+        "at_ns": round(seconds * SECOND),
         "message": {"method": method, "params": {"threadId": "trial", **params}},
     }
 
@@ -35,21 +36,36 @@ def user(seconds, id, text, turn="first"):
     )
 
 
-def command(start, end, id, text, output=None):
+def command(start, end, id, text, output=None, stamps=()):
+    """A command seen from `start` to `end`.
+
+    The server's own stamps agree unless given, and are left out where None.
+    """
     item = {"type": "commandExecution", "id": id, "command": text}
+    started, completed = (
+        {} if at is None else {key: round(at * 1000)}
+        for key, at in zip(STAMPS, stamps or (start, end), strict=True)
+    )
     return [
-        event(start, "item/started", item=item),
+        event(start, "item/started", item={**item, **started}),
         event(
             end,
             "item/completed",
-            item={**item, "exitCode": 0, "aggregatedOutput": output},
+            item={
+                **item,
+                **started,
+                **completed,
+                "exitCode": 0,
+                "aggregatedOutput": output,
+            },
         ),
     ]
 
 
-def result(history, answers=(), observation=IDLE, jobs=(), complete=True):
+def result(history, answers=(), observation=IDLE, jobs=(), complete=True, calls=None):
     attempts = [
-        {"answer": answer, "written_at_ns": at * SECOND} for at, answer in answers
+        {"answer": answer, "written_at_ns": round(at * SECOND)}
+        for at, answer in answers
     ]
     checked = {
         "started_at_ns": SECOND,
@@ -78,6 +94,7 @@ def result(history, answers=(), observation=IDLE, jobs=(), complete=True):
         observation=observation,
         jobs=jobs,
         complete=complete,
+        calls=calls,
     )
 
 
@@ -241,14 +258,6 @@ def test_automatic_calculation_disguised_as_inspection_is_unresolved():
     assert scored["unresolved_evidence"]
 
 
-def test_fast_command_notifications_can_follow_answer_write():
-    history = [
-        *command(11, 12, "read", "cat result.json", str(VALUES)),
-        *command(14, 15, "submit", "python3 task.py submit 5"),
-    ]
-    assert result(history, [(13, 5)])["outcome"]["correct_continuation"]
-
-
 def test_exhausted_incorrect_answer_is_abandoned():
     scored = result([], [(15, 4)])["outcome"]
     assert scored["incorrect_result"]
@@ -308,3 +317,96 @@ def test_literal_inspection_and_submission(answer, expected_success, compound):
     assert outcome["correct_continuation"] is expected_success
     assert not outcome["abandoned"]
     assert outcome["detection_ns"] == (12 if compound else 11) * SECOND
+
+
+def test_answer_written_before_its_submission_began_is_unresolved():
+    """Published at 10 s, inspected by 12, written at 14, submitted from 20 to 21."""
+    history = [
+        *command(11, 12, "read", "cat result.json", str(VALUES)),
+        *command(20, 21, "submit", "python3 task.py submit 5", stamps=(20, 21)),
+    ]
+    scored = result(history, [(14, 5)])["outcome"]
+    assert scored["inspected"]
+    assert not scored["verified_action_order"]
+    assert not scored["correct_continuation"]
+    assert scored["unresolved_evidence"]
+
+
+def submitted(written, *, seen=(14, 15), stamps=(None, 15), calls=None):
+    """Published at 10 s, inspected from 11 to 12, then written at this time."""
+    history = [
+        *command(11, 12, "read", "cat result.json", str(VALUES)),
+        *command(*seen, "submit", "python3 task.py submit 5", stamps=stamps),
+    ]
+    return result(history, [(written, 5)], calls=calls)["outcome"]
+
+
+def call(issued, command="python3 task.py submit 5"):
+    """The transcript's record of a tool call that ran only this command."""
+    return {"submit": {"issued_at_ns": round(issued * SECOND), "command": command}}
+
+
+@pytest.mark.parametrize(
+    "written,stamps",
+    [
+        (13.0204, (13.020, 13.021)),
+        (13.0208, (13.020, 13.020)),
+    ],
+    ids=["within-the-stamps", "within-one-millisecond"],
+)
+def test_fast_write_seen_before_its_start_notification_is_correct(written, stamps):
+    scored = submitted(written, stamps=stamps)
+    assert scored["submission_timing"] == "consistent"
+    assert scored["correct_continuation"]
+
+
+@pytest.mark.parametrize(
+    "written,options,timing",
+    [
+        (13, {}, "ambiguous"),
+        (13.018, {"stamps": (13.020, 13.021)}, "ambiguous"),
+        (13.022, {"stamps": (13.020, 13.021)}, "contradicted"),
+        (15.5, {}, "contradicted"),
+        (39, {"seen": (20, 40), "stamps": (20, None)}, "ambiguous"),
+        (39, {"seen": (20, 40), "stamps": (None, None)}, "ambiguous"),
+        (39, {"seen": (20, 40), "stamps": (20, None), "calls": call(19)}, "ambiguous"),
+        (41, {"seen": (20, 40), "stamps": (20, None)}, "contradicted"),
+        (14, {"seen": (20, 21), "stamps": (20, 21)}, "contradicted"),
+        (14, {"seen": (20, 21), "stamps": (20, 21), "calls": call(13)}, "contradicted"),
+        (13.018, {"stamps": (13.020, 13.021), "calls": call(13.019)}, "contradicted"),
+        (13, {"calls": call(12.5, "python3 task.py submit 4")}, "ambiguous"),
+    ],
+    ids=[
+        "before-an-unstamped-notification",
+        "just-before-the-stamp",
+        "after-the-completion-stamp",
+        "after-the-completion",
+        "before-an-unstamped-completion",
+        "between-unstamped-notifications",
+        "before-an-unstamped-completion-despite-a-call",
+        "after-an-unstamped-completion",
+        "long-before-the-stamp",
+        "long-before-the-stamp-despite-a-call",
+        "before-the-call",
+        "call-ran-something-else",
+    ],
+)
+def test_write_the_submission_does_not_explain_is_unresolved(written, options, timing):
+    scored = submitted(written, **options)
+    assert scored["submission_timing"] == timing
+    assert not scored["verified_action_order"]
+    assert not scored["correct_continuation"]
+    assert scored["unresolved_evidence"]
+
+
+@pytest.mark.parametrize("stamps", [(None, 13.021), (13.020, 13.021)])
+def test_call_record_explains_a_write_just_before_a_late_start(stamps):
+    scored = submitted(13.018, stamps=stamps, calls=call(12.9))
+    assert scored["submission_timing"] == "consistent"
+    assert scored["correct_continuation"]
+
+
+def test_submission_issued_before_the_inspection_ended_is_unresolved():
+    scored = submitted(13.018, stamps=(13.020, 13.021), calls=call(11.5))
+    assert not scored["verified_action_order"]
+    assert scored["unresolved_evidence"]

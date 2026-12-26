@@ -148,6 +148,7 @@ def summarize(
     observation=None,
     jobs=(),
     complete=True,
+    calls=None,
 ):
     """Summarize usage, timing and independently scored continuation."""
     thread_id = original_conversation(events)
@@ -166,6 +167,7 @@ def summarize(
         jobs,
         conversation=thread_id,
         complete=complete,
+        calls=calls,
     )
     if detection_ns is None:
         detection_ns = outcome["detection_ns"]

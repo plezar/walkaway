@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import UTC, datetime
 
 from benchmarks.waiting.pilot import DURATIONS
 from benchmarks.waiting.stage import assignments
@@ -21,7 +22,7 @@ def literal(index):
 
 def message(at, method, **params):
     return {
-        "at_ns": at * SECOND,
+        "at_ns": round(at * SECOND),
         "message": {"method": method, "params": {"threadId": THREAD, **params}},
     }
 
@@ -32,13 +33,23 @@ def user(at, id, text, turn="first"):
 
 
 def command(start, end, id, text, output=""):
-    item = {"type": "commandExecution", "id": id, "command": text}
+    item = {
+        "type": "commandExecution",
+        "id": id,
+        "command": text,
+        "startedAtMs": round(start * 1000),
+    }
     return [
         message(start, "item/started", item=item),
         message(
             end,
             "item/completed",
-            item={**item, "exitCode": 0, "aggregatedOutput": output},
+            item={
+                **item,
+                "completedAtMs": round(end * 1000),
+                "exitCode": 0,
+                "aggregatedOutput": output,
+            },
         ),
     ]
 
@@ -100,6 +111,33 @@ def write_answer(trial, name, answer, at):
     path = trial / "workspace/answers" / f"{name}.json"
     write(path, answer)
     os.utime(path, ns=(at * SECOND, at * SECOND))
+
+
+def transcript_call(issued, returned, id, text, *, script=None):
+    """One tool call and the command it ran, as Codex's own transcript has them."""
+
+    def line(at, **payload):
+        when = datetime.fromtimestamp(at, UTC).isoformat(timespec="milliseconds")
+        return {"timestamp": when.replace("+00:00", "Z"), "payload": payload}
+
+    script = script or (
+        f"const r = await tools.exec_command({{cmd:{json.dumps(text)},"
+        "yield_time_ms:1000}); text(r.output);\n"
+    )
+    item = {"type": "CommandExecution", "id": id}
+    call = f"call-{id}"
+    return [
+        line(issued, type="custom_tool_call", name="exec", call_id=call, input=script),
+        line(returned, type="item_completed", item=item),
+        line(returned, type="custom_tool_call_output", call_id=call, output=[]),
+    ]
+
+
+def write_transcript(trial, lines, thread=THREAD):
+    path = trial / f"codex/sessions/2026/12/22/rollout-{thread}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    meta = {"type": "session_meta", "payload": {"id": thread}}
+    path.write_text("".join(json.dumps(line) + "\n" for line in [meta, *lines]))
 
 
 def write_check(trial):

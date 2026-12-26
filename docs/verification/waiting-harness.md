@@ -35,7 +35,7 @@ Each unsuccessful attempt lists the reasons that apply.
 | `incorrect_submission` | An answer was wrong |
 | `missing_submission` | No answer followed publication, or the computation was never started and no answer exists |
 | `early_stop` | No answer and no inspection followed publication |
-| `unverified_action_order` | A correct answer without a verified separate read and submission |
+| `unverified_action_order` | A correct answer without a verified separate read and submission, including one whose [write time](submission-timing.md) the submission does not explain |
 
 `handoffs` separates what happened to delegation. `attempted` counts observed
 `walkaway run` commands, without help requests or mentions, `accepted` counts jobs that Walkaway recorded as
@@ -52,6 +52,8 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Counts, reasons, handoffs and the original cohort | `test_waiting_outcomes.py` |
 | Quota timeouts, pending work, outstanding Wake-ups and late turns | `test_waiting_observer.py` |
 | Frozen versions, drift, missing releases, progression and recovery | `test_waiting_stage.py` |
+| Answer writes before, during and after their submission | `test_waiting_score.py`, `test_waiting_submission_timing.py` |
+| Published outcomes against retained evidence | `test_waiting_recheck.py` |
 | Complete public allowlist | `test_waiting_privacy.py` |
 
 The observer tests run the real observer, controller and task against a
