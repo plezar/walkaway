@@ -51,12 +51,35 @@ def differences(published, other, path=""):
     return ([] if same else [f"{path}: {published!r} became {other!r}"]), []
 
 
-def table_rows(report):
-    return Counter(
-        line.rstrip()
-        for line in report.read_text().splitlines()
-        if line.startswith("|")
-    )
+def compare_fields(published, other, path=""):
+    """List the changed values and sum up the fields that came later."""
+    changed, added = differences(published, other, path)
+    fields = Counter(name.rpartition(".")[2] for name in added)
+    listed = ", ".join(f"{key} (×{count})" for key, count in fields.items())
+    return changed, [f"Later schema additions: {listed}"] if added else []
+
+
+def passages(report):
+    """Return the paragraphs and whole tables above the reproduction steps."""
+    text = report.read_text().partition("\n## Reproduction")[0]
+    return [block.strip() for block in text.split("\n\n") if block.strip()]
+
+
+def check_report(published, today):
+    """Require every published passage unchanged and in order."""
+    remaining = passages(today)
+    changed, added = [], []
+    for passage in passages(published):
+        if passage in remaining:
+            position = remaining.index(passage)
+            added += remaining[:position]
+            remaining = remaining[position + 1 :]
+        else:
+            changed.append(f"no longer as published: {passage.splitlines()[0][:100]}")
+    return changed, [
+        f"Later additions: {passage.splitlines()[0][:100]}"
+        for passage in added + remaining
+    ]
 
 
 def check_figures(published, regenerated):
@@ -110,7 +133,7 @@ def regenerate(command, checkout, results, cohort, output):
     return json.loads((output / "analysis.json").read_text())
 
 
-def check_pinned(cohort, results, output, checkout):
+def check_publishing(cohort, results, output, checkout):
     """Rerun the harness that published a cohort and compare today's files."""
     historical_checkout(PUBLICATIONS[cohort], checkout)
     original = checkout / RESULTS
@@ -120,12 +143,12 @@ def check_pinned(cohort, results, output, checkout):
     published = json.loads((original / cohort / "measurements.json").read_text())
     today = json.loads((results / cohort / "measurements.json").read_text())
     report = f"{cohort}.md"
-    lost = table_rows(original / report) - table_rows(results / report)
+    rewritten, later = check_report(original / report, results / report)
     figures, normalized = check_figures(results / cohort, output)
     return (
-        ("analysis", *differences(published["analysis"], analysis, "analysis")),
-        ("published records", *differences(published, today)),
-        ("report tables", [f"missing row: {row}" for row in lost], []),
+        ("analysis", *compare_fields(published["analysis"], analysis, "analysis")),
+        ("published records", *compare_fields(published, today)),
+        ("report text and tables", rewritten, later),
         (figure_label(output, normalized), figures, []),
     )
 
@@ -136,14 +159,14 @@ def check_current(cohort, results, output):
     analysis = regenerate([sys.executable], ROOT, results, cohort, output)
     figures, normalized = check_figures(results / cohort, output)
     return (
-        ("analysis", *differences(published["analysis"], analysis, "analysis")),
+        ("analysis", *compare_fields(published["analysis"], analysis, "analysis")),
         (figure_label(output, normalized), figures, []),
     )
 
 
 def check(harness, cohort, results, output, checkout):
-    if harness == "pinned":
-        return check_pinned(cohort, results, output, checkout)
+    if harness == "publishing":
+        return check_publishing(cohort, results, output, checkout)
     return check_current(cohort, results, output)
 
 
@@ -171,7 +194,7 @@ def main(argv=None):
     parser.add_argument("--cohort", choices=PUBLICATIONS, help="Check one cohort.")
     parser.add_argument(
         "--harness",
-        choices=("pinned", "current"),
+        choices=("publishing", "current"),
         help="Use only the harness that published a cohort, or only today's.",
     )
     args = parser.parse_args(argv)
@@ -197,17 +220,19 @@ def main(argv=None):
                 ),
             )
             for cohort in ([args.cohort] if args.cohort else PUBLICATIONS)
-            for harness in ([args.harness] if args.harness else ("pinned", "current"))
+            for harness in (
+                [args.harness] if args.harness else ("publishing", "current")
+            )
         ]
         for cohort, harness, run in runs:
-            revision = PUBLICATIONS[cohort][:7] if harness == "pinned" else "now"
+            revision = PUBLICATIONS[cohort][:7] if harness == "publishing" else "now"
             print(f"{cohort} · {harness} harness ({revision})")
             try:
                 checks = run.result()
-            except subprocess.CalledProcessError as error:
-                detail = os.fsdecode(error.stderr or b"")
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                detail = os.fsdecode(getattr(error, "stderr", None) or b"")
                 print(f"  Could not run: {error}\n{detail}", file=sys.stderr)
-                if harness == "pinned":
+                if harness == "publishing":
                     print(
                         "  This harness needs uv and the full Git history, with"
                         f" {PUBLICATIONS[cohort]}.",
@@ -219,10 +244,8 @@ def main(argv=None):
                 print(f"  {'FAILED' if changed else 'ok':6}  {label}")
                 for line in changed:
                     print(f"          {line}")
-                if added:
-                    fields = Counter(path.rpartition(".")[2] for path in added)
-                    listed = ", ".join(f"{key} (×{n})" for key, n in fields.items())
-                    print(f"          Later schema additions: {listed}")
+                for line in added:
+                    print(f"          {line}")
     return int(failed)
 
 

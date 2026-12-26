@@ -689,7 +689,7 @@ To check either publication without starting a trial, run
 [reproduction guide](../../docs/verification/waiting-reproduction.md) explains
 the check, the revisions behind each result and what needs private evidence.
 
-The commands below start new trials. They send today's objective, which differs
+The stage commands below start new trials. They send today's objective, which differs
 from the one in the published runs, so the published seeds repeat only the
 order of the assignments.
 

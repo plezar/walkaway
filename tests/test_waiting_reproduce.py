@@ -1,10 +1,10 @@
 """Verify the published comparisons again from public records alone."""
 
-import json
 import shutil
 from pathlib import Path
 
 import pytest
+from waiting_cohort import rewrite
 
 from benchmarks.waiting.reproduce import PUBLICATIONS, main
 
@@ -31,7 +31,7 @@ def test_published_results_reproduce_without_starting_a_trial(
     assert before == {
         path: path.read_bytes() for path in RESULTS.rglob("*") if path.is_file()
     }
-    for harness in ("pinned", "current"):
+    for harness in ("publishing", "current"):
         assert len(list((output / "comparison-27" / harness).glob("*.svg"))) == 3
         assert len(list((output / "pinned-hour" / harness).glob("*.svg"))) == 6
     report = capsys.readouterr().out
@@ -53,12 +53,6 @@ def edit(path, old, new):
     path.write_text(text.replace(old, new, 1))
 
 
-def edit_records(path, change):
-    records = json.loads(path.read_text())
-    change(records)
-    path.write_text(json.dumps(records, indent=2) + "\n")
-
-
 def test_changed_publication_fails_against_its_own_revision(results, capsys):
     cohort = results / "comparison-27"
 
@@ -68,13 +62,17 @@ def test_changed_publication_fails_against_its_own_revision(results, capsys):
         del records["trials"][6]["timing"]["detection_seconds"]
         records["trials"].pop()
 
-    edit_records(cohort / "measurements.json", change)
+    rewrite(cohort / "measurements.json", change)
     edit(cohort / "tokens-vs-duration.svg", "132,198", "132,199")
     (cohort / "tokens-vs-detection.svg").unlink()
-    edit(results / "comparison-27.md", "| 3/3 | 3 | 0 |", "| 2/3 | 3 | 0 |")
+    report = results / "comparison-27.md"
+    edit(report, "18,483,340", "99,483,340")
+    edit(report, "| 2 min | Native | 3/3 |", "| 2 min | Native | 0/3 |")
+    row = "| 60 min | Walkaway | 3/3 |"
+    edit(report, row, "| 60 min | Walkaway | 0/3 | bogus |\n" + row)
 
     arguments = ["--results", str(results), "--cohort", "comparison-27"]
-    assert main([*arguments, "--harness", "pinned"]) == 1
+    assert main([*arguments, "--harness", "publishing"]) == 1
 
     report = capsys.readouterr().out
     assert "analysis.900.walkaway.correct: 3 became 2" in report
@@ -83,7 +81,8 @@ def test_changed_publication_fails_against_its_own_revision(results, capsys):
     assert "trials: 27 items became 26" in report
     assert "tokens-vs-duration.svg: plot differs" in report
     assert "tokens-vs-detection.svg: only on one side" in report
-    assert "missing row: | 2 min | Native | 3/3" in report
+    assert "no longer as published: | Duration | Assignment | Correct / 3" in report
+    assert "no longer as published: Total measured usage was 18,483,340" in report
 
 
 def test_current_harness_fails_on_a_changed_value_or_plot(results, capsys):
@@ -92,7 +91,7 @@ def test_current_harness_fails_on_a_changed_value_or_plot(results, capsys):
     def change(records):
         records["trials"][4]["usage"]["total_tokens"] += 1
 
-    edit_records(cohort / "measurements.json", change)
+    rewrite(cohort / "measurements.json", change)
 
     arguments = ["--results", str(results), "--cohort", "comparison-27"]
     assert main([*arguments, "--harness", "current"]) == 1
@@ -103,31 +102,46 @@ def test_current_harness_fails_on_a_changed_value_or_plot(results, capsys):
     assert "tokens-vs-duration.svg: plot differs" in report
 
 
-def test_later_fields_and_line_endings_are_not_changed_results(results, capsys):
+def test_later_additions_and_line_endings_are_not_changed_results(results, capsys):
     cohort = results / "comparison-27"
 
     def change(records):
         for trial in records["trials"]:
             trial["later_field"] = None
 
-    edit_records(cohort / "measurements.json", change)
+    rewrite(cohort / "measurements.json", change)
+    heading = "## Evidence review\n"
+    edit(results / "comparison-27.md", heading, heading + "\nA later note.\n")
     figure = cohort / "tokens-vs-duration.svg"
     lines = figure.read_text().splitlines()
     figure.write_text("\n".join(line.rstrip() for line in lines) + "\n")
 
     arguments = ["--results", str(results), "--cohort", "comparison-27"]
-    assert main([*arguments, "--harness", "pinned"]) == 0
+    assert main([*arguments, "--harness", "publishing"]) == 0
 
     report = capsys.readouterr().out
     assert "Later schema additions: later_field (×27)" in report
+    assert "Later additions: A later note." in report
     assert "3 figures, 1 after removing trailing whitespace" in report
 
 
 def test_missing_history_is_not_reported_as_a_changed_result(monkeypatch, capsys):
     monkeypatch.setitem(PUBLICATIONS, "comparison-27", "0" * 40)
 
-    assert main(["--cohort", "comparison-27", "--harness", "pinned"]) == 2
+    assert main(["--cohort", "comparison-27", "--harness", "publishing"]) == 2
 
     captured = capsys.readouterr()
     assert "FAILED" not in captured.out
     assert "full Git history" in captured.err
+
+
+def test_missing_tools_are_not_reported_as_a_changed_result(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    assert main(["--cohort", "comparison-27", "--harness", "publishing"]) == 2
+
+    captured = capsys.readouterr()
+    assert "FAILED" not in captured.out
+    assert "needs uv" in captured.err

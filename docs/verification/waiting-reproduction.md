@@ -30,7 +30,7 @@ uv run --locked python -m benchmarks.waiting.reproduce
 
 The command checks each cohort in two ways.
 
-- **Pinned harness.** It unpacks the publishing revision into a temporary
+- **Publishing harness.** It unpacks the publishing revision into a temporary
   directory and runs that revision's own analysis and plots with its own locked
   packages. It then compares today's published files with the outcome. For #70
   that is `f1dc321` with three figures, and for #73 `bab2371` with six.
@@ -40,8 +40,8 @@ The command checks each cohort in two ways.
 | Exit code | Meaning |
 | ---: | --- |
 | 0 | Every published value and plot matches |
-| 1 | A value, table row or plot changed. Each one is listed |
-| 2 | A harness could not run, for example in a shallow clone |
+| 1 | A value, report passage or plot changed. Each one is listed |
+| 2 | A harness could not run, for example in a shallow clone, or a published file is missing |
 
 Nothing under `benchmarks/waiting/results` is written. To keep the regenerated
 files, name a new directory. `--cohort` and `--harness` narrow the check.
@@ -53,15 +53,19 @@ uv run --locked python -m benchmarks.waiting.reproduce --output /tmp/waiting-rep
 ### What counts as a change
 
 A published field with another value, a missing field and a different number of
-trials all fail. So does a missing, extra or different figure, and a table row
-of a report that is no longer there as published. The table rows are compared
-with the publishing revision and are not recalculated from the records. Prose
-is not checked.
+trials all fail. So does a missing, extra or different figure.
+
+Every paragraph and table of a report above its reproduction section must also
+still be there as published, in the same order. Correct a published report by
+adding a passage, not by editing one. The report text is compared with the
+publishing revision and is not recalculated from the records.
 
 A field that only the newer side has is listed as a later schema addition and
 does not fail. The current harness adds four to every group of #70:
 `not_attempted`, `failed`, `unsuccessful` and `handoffs`. They came with the
-harness work in #72. The published #70 file stays without them.
+harness work in #72. The published #70 file stays without them. Passages added
+to a report are listed in the same way, such as the one on the scorer of #74 in
+the #73 report.
 
 ### Formatting
 
