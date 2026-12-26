@@ -129,22 +129,38 @@ def observed_choices(notifications):
 
 
 def observed_waits(notifications):
-    """Count how the agent waited on its own, whatever it was assigned."""
+    """Count how the agent waited on its own, whatever it was assigned.
+
+    A sleep counts even if only its end was seen, unlike in `observed_choices`.
+    """
     sleeps = {}
     polls = 0
     for event in notifications:
         params = event["params"]
         item = params.get("item", {})
         if item.get("type") == "sleep":
-            sleeps[item.get("id")] = item.get("durationMs") or 0
+            sleeps[item.get("id")] = item
         elif event.get("method") == "item/commandExecution/terminalInteraction":
             # Codex sends empty input to look at a command that is still running.
             polls += params.get("stdin") == ""
+
+    def seconds(milliseconds):
+        return None if None in milliseconds else sum(milliseconds) / 1000
+
     return {
         "sleeps": len(sleeps),
-        "requested_sleep_seconds": sum(sleeps.values()) / 1000,
+        "requested_sleep_seconds": seconds(
+            [item.get("durationMs") for item in sleeps.values()]
+        ),
+        # Shorter than requested if a Wake-up interrupted a sleep.
+        "slept_seconds": seconds([_elapsed(item) for item in sleeps.values()]),
         "terminal_polls": polls,
     }
+
+
+def _elapsed(item):
+    stamps = item.get("completedAtMs"), item.get("startedAtMs")
+    return None if None in stamps else stamps[0] - stamps[1]
 
 
 def original_conversation(events):

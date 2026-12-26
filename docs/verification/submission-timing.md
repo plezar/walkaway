@@ -58,6 +58,9 @@ not recognize the combined read in pilot trial 07 or in compliance trial 02,
 so it reports both as unresolved, as it did before this change. Their timing is
 consistent and the published manual reviews still stand.
 
+Since #78 the scorer recognizes the read in compliance trial 02 and scores it as
+correct. The table and the published file show the recheck before that change.
+
 ### Missing evidence
 
 These published successes cannot be rechecked. Their files were kept under

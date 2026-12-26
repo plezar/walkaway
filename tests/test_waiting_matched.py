@@ -128,14 +128,20 @@ def trial(tmp_path):
 
 
 def wait(trial):
-    """Sleep twice, poll the terminal twice and type into it once."""
+    """Sleep twice, the second time cut short, poll the terminal twice and type into it once."""
     sleeps = [
         message(
             START + at,
             "item/completed",
-            item={"type": "sleep", "id": f"sleep-{at}", "durationMs": milliseconds},
+            item={
+                "type": "sleep",
+                "id": f"sleep-{at}",
+                "durationMs": requested,
+                "startedAtMs": at * 1000,
+                "completedAtMs": at * 1000 + slept,
+            },
         )
-        for at, milliseconds in ((10, 60_000), (90, 240_500))
+        for at, requested, slept in ((10, 60_000, 60_000), (90, 240_500, 9_000))
     ]
     typed = [
         message(
@@ -158,6 +164,7 @@ def test_observed_waits_are_exported_beside_the_assignment(trial):
     assert row["observed_waits"] == {
         "sleeps": 2,
         "requested_sleep_seconds": 300.5,
+        "slept_seconds": 69,
         "terminal_polls": 2,
     }
     # Published at 0, read from 2 and written at 5.
@@ -168,3 +175,13 @@ def test_waits_are_unknown_when_events_were_lost(trial):
     wait(trial)
     rewrite(trial / "observation.json", lambda saved: saved.update(events=99))
     assert set(exported(trial)["observed_waits"].values()) == {None}
+
+
+def test_a_sleep_of_unknown_length_leaves_the_requested_time_unknown(trial):
+    sleep = {"type": "sleep", "id": "sleep"}
+    events = [message(START + 10, "item/completed", item=sleep), *read_events(trial)]
+    write_events(trial, sorted(events, key=lambda event: event["at_ns"]))
+    waits = exported(trial)["observed_waits"]
+    assert waits["sleeps"] == 1
+    assert waits["requested_sleep_seconds"] is None
+    assert waits["slept_seconds"] is None

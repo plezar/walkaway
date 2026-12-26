@@ -789,8 +789,9 @@ differences, with unavailable values represented by JSON null. Since #78,
 `matched` gives them for every token count, requests and each delay, and
 `successful_medians` gives medians of the correct attempts alone. Each has its
 eligible count `n`. `medians` still covers every attempt. A record's
-`observed_waits` counts the sleeps, the seconds they requested and the empty
-terminal polls, whatever the assignment. All-attempt
+`observed_waits` counts `clock.sleep` calls, the seconds they requested and
+lasted, and the empty terminal polls, whatever the assignment. Sleeps inside
+shell commands are not counted. All-attempt
 tokens per correct completion require complete usage for every scheduled
 attempt in the group. `reconciliation` and each group account for every
 scheduled trial as correct, failed, unresolved or not attempted. Each

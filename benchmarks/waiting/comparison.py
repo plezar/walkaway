@@ -27,6 +27,7 @@ from .report import (
     flag,
     normalize,
     number,
+    numeric_fields,
     repeated_comparison_figures,
     safe_setting,
 )
@@ -129,12 +130,14 @@ def paired_analysis(records, durations=DURATIONS):
         for strategy, rows in groups.items():
             count = sum(row["status"] == "correct" for row in rows)
             totals = [measurement(row, "total_tokens") for row in rows]
-            matched = {
-                metric: matched_differences(rows, groups["walkaway"], metric)
-                for metric in MATCHED_METRICS
-                if strategy != "walkaway"
-            }
-            paired = matched.get("total_tokens", {"differences": [], "median": None})
+            matched = {}
+            if strategy != "walkaway":
+                matched = {
+                    metric: matched_differences(rows, groups["walkaway"], metric)
+                    for metric in MATCHED_METRICS
+                }
+            unpaired = {"differences": [], "median": None, "n": 0}
+            paired = matched.get("total_tokens", unpaired)
             result[strategy] = {
                 **count_outcomes(rows, BLOCKS),
                 "unsuccessful": [
@@ -162,9 +165,10 @@ def paired_analysis(records, durations=DURATIONS):
                 and len(rows) == BLOCKS
                 and all(value is not None for value in totals)
                 else None,
+                # Published cohorts have these three. They repeat `matched`.
                 "paired_differences": paired["differences"],
                 "paired_median": paired["median"],
-                "eligible_pairs": paired.get("n", 0),
+                "eligible_pairs": paired["n"],
                 "successful_medians": metric_medians(
                     [row for row in rows if row["status"] == "correct"],
                     MATCHED_METRICS,
@@ -259,7 +263,10 @@ def record(trial, index, row):
         finished=(trial / "finished.json").exists(),
         reconciled="reconciled" in (read_json(trial / "finished.json") or {}),
         observation_complete=summary["observation_complete"],
-        observed_waits=summary["observed_waits"],
+        observed_waits=numeric_fields(
+            summary["observed_waits"],
+            ("sleeps", "requested_sleep_seconds", "slept_seconds", "terminal_polls"),
+        ),
         delegation=summary["delegation"] if row["strategy"] == "walkaway" else None,
         delegated_jobs=[public_job(job) for job in delegated_jobs(trial)],
         verified_action_order=outcome.get("verified_action_order"),
