@@ -36,7 +36,7 @@ The command checks each cohort in two ways.
   directory and runs that revision's own analysis and plots with its own locked
   packages. It then compares today's published files with the outcome. For #70
   that is `f1dc321` with three figures, for #73 `bab2371` with six and for #78
-  `@@HASH@@` with three.
+  `55bac3b` with three.
 - **Current harness.** It runs today's analysis and plots on the published
   records, so a harness change that would alter a published value is noticed.
 
@@ -90,7 +90,7 @@ coordinate in its last digit and would be reported as a changed plot.
 | --- | --- | --- | --- |
 | Workload, prompts and settings | `72862c9` | `09251f9` | `051be47` |
 | Scoring behind the published outcomes | `f1dc321` | `09251f9`, with trial 05 reviewed by hand | `051be47` |
-| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` | `@@HASH@@` |
+| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` | `55bac3b` |
 | Figures comparing the cohorts | None | `1a6724c`, final set of three in `bab2371` | None |
 | Codex CLI | 0.179.0 | 0.180.0 | 0.180.0 |
 | App-server daemon | 0.179.0 in trials 01–20, 0.180.0 in 21–27 | 0.180.0 | 0.180.0 |

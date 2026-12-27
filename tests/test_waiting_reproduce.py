@@ -34,6 +34,8 @@ def test_published_results_reproduce_without_starting_a_trial(
     for harness in ("publishing", "current"):
         assert len(list((output / "comparison-27" / harness).glob("*.svg"))) == 3
         assert len(list((output / "pinned-hour" / harness).glob("*.svg"))) == 6
+        quarter_hour = output / "current-quarter-hour" / harness
+        assert len(list(quarter_hour.glob("*.svg"))) == 3
     report = capsys.readouterr().out
     assert "FAILED" not in report
     # The harness of #72 reports handoffs, which the older publication lacks.
