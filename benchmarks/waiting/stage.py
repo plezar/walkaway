@@ -196,7 +196,7 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
             if row["seconds"] != seconds or finished.exists():
                 continue
             if trial.exists():
-                raise ValueError(f"Reconcile the interrupted {trial.name} first")
+                raise ValueError(f"Reconcile {trial.name} first. It was never closed")
             try:
                 verify(frozen, observe(frozen))
                 trial.mkdir(mode=0o700)
@@ -217,10 +217,11 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
 
 
 def reconcile_run(directory, note, retire):
-    """Accept reviewed stops and interrupted trials so that the run can resume.
+    """Accept reviewed stops and open trials so that the run can resume.
 
-    An interrupted trial is closed with the evidence it has. It keeps its slot
-    and is never launched again. `retire` stops what the trial left running.
+    An interrupted trial, or one that the usage limit ended, is closed with the
+    evidence it has. It keeps its slot and is never launched again. `retire`
+    stops what the trial left running.
     """
     record = {"note": note, "reconciled_at_ns": time.time_ns()}
     names = []

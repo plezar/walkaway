@@ -333,15 +333,16 @@ def run(
                 state = call("thread/read", threadId=thread, includeTurns=True)
                 status = state["thread"]["status"]["type"]
                 if status in ("idle", "systemError") and settled():
+                    ending = (
+                        {"idle": True}
+                        if status == "idle"
+                        else {
+                            "system_error": True,
+                            "usage_limit": reached_usage_limit(state["thread"]),
+                        }
+                    )
                     observation = {
-                        **(
-                            {"idle": True}
-                            if status == "idle"
-                            else {
-                                "system_error": True,
-                                "usage_limit": reached_usage_limit(state["thread"]),
-                            }
-                        ),
+                        **ending,
                         "pending_work": False,
                         "pending_wakeups": False,
                         "events": saved,

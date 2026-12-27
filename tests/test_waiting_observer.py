@@ -379,11 +379,11 @@ def exported(trial, strategy="native"):
 def test_conversation_error_ends_the_observation(
     observe, error, limited, status, reasons
 ):
-    def cut_off(daemon):
+    def fail(daemon):
         daemon.says("Start the computation.")
         daemon.turn(daemon.launch_workload, error=error)
 
-    daemon, summary = observe(cut_off)
+    daemon, summary = observe(fail)
     trial = daemon.trial
     observation = json.loads((trial / "observation.json").read_text())
     events, _ = read_events(trial / "events.jsonl")
@@ -407,11 +407,11 @@ def test_conversation_error_ends_the_observation(
 
 
 def test_usage_limit_before_the_workload_starts_ends_the_observation(observe):
-    def cut_off(daemon):
+    def fail(daemon):
         daemon.says("Start the computation.")
         daemon.turn(error=LIMIT)
 
-    daemon, _ = observe(cut_off)
+    daemon, _ = observe(fail)
     row = exported(daemon.trial)
     assert row["status"] == "unresolved"
     assert row["failure_reasons"] == ["usage_limit", "unpublished_result"]
@@ -449,6 +449,7 @@ def test_pending_command_keeps_a_failed_conversation_open(observe):
 
 
 def test_wake_up_after_a_conversation_error_is_observed(observe):
+    """Walkaway 0.4.2 holds such a Wake-up back, but the observer must not care."""
     waiting = delegated(thread=THREAD, state="running", wake_up=None)
     after = delegated(thread=THREAD)
 

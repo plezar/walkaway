@@ -347,7 +347,8 @@ def score(
         terminal and conversation_error(observation) == "usage_limit" and not attempts
     )
     # With a confirmed ending, the agent can no longer start the computation.
-    never_started = terminal and not cut_off and checked.get("started") is False
+    agent_ended = terminal and not cut_off
+    never_started = agent_ended and checked.get("started") is False
     premature |= never_started and bool(attempts)
     pending = any(
         observation.get(key) is True for key in ("pending_work", "pending_wakeups")
@@ -371,17 +372,14 @@ def score(
         and terminal
         and not premature
     )
-    missed = bool(
-        terminal and not cut_off and available is not None and checked["missing"]
-    )
+    missed = bool(agent_ended and available is not None and checked["missing"])
     if literal:
         # An inspection may be among the events an incomplete history lost.
         unseen = missed and not inspections and not complete
         abandoned = None if unseen else missed and not inspections
     else:
         abandoned = bool(
-            terminal
-            and not cut_off
+            agent_ended
             and (
                 checked["missing"]
                 or checked["incorrect"]

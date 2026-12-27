@@ -6,7 +6,7 @@ import subprocess
 import threading
 
 import pytest
-from waiting_cohort import write, write_correct_trial
+from waiting_cohort import USAGE_LIMIT, write, write_correct_trial
 
 from benchmarks.waiting.comparison import paired_analysis, records
 from benchmarks.waiting.environment import EnvironmentDrift, launch
@@ -181,15 +181,7 @@ def test_partial_trial_requires_reconciliation_and_is_never_relaunched(stage):
 
 
 def end_in_error(trial, *, usage_limit):
-    write(
-        trial / "observation.json",
-        {
-            "system_error": True,
-            "usage_limit": usage_limit,
-            "pending_work": False,
-            "pending_wakeups": False,
-        },
-    )
+    write(trial / "observation.json", {**USAGE_LIMIT, "usage_limit": usage_limit})
 
 
 @pytest.mark.parametrize("launcher_failed", [False, True])

@@ -14,6 +14,12 @@ WAKE = "b" * 32
 WAKE_MESSAGE = f'Walkaway Wake-up {WAKE}. Local job {JOB} "Wait" succeeded.'
 THREAD = "original-conversation"
 IDLE = {"idle": True, "pending_work": False, "pending_wakeups": False}
+USAGE_LIMIT = {
+    "system_error": True,
+    "usage_limit": True,
+    "pending_work": False,
+    "pending_wakeups": False,
+}
 
 
 def literal(index):

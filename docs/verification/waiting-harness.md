@@ -3,7 +3,8 @@
 [Issue #72](https://github.com/plezar/walkaway/issues/72) prepares the harness
 of the [27-trial comparison](waiting-after-pilot.md) for another one-hour
 cohort. All checks here ran offline on 2026-12-23. No model was called and no
-new trial was run.
+new trial was run. The error endings of #83 were checked the same way on
+2026-12-27.
 
 ## Outcomes
 

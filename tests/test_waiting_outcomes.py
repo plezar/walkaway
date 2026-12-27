@@ -7,6 +7,7 @@ import pytest
 from waiting_cohort import (
     IDLE,
     JOB,
+    USAGE_LIMIT,
     command,
     delegated,
     read_events,
@@ -118,15 +119,7 @@ def leave_work_pending(trial):
 
 def reach_usage_limit(trial):
     never_inspect_or_answer(trial)
-    write(
-        trial / "observation.json",
-        {
-            "system_error": True,
-            "usage_limit": True,
-            "pending_work": False,
-            "pending_wakeups": False,
-        },
-    )
+    write(trial / "observation.json", USAGE_LIMIT)
     write(trial / "finished.json", {"failed": False, "reconciled": {"note": "x"}})
 
 
