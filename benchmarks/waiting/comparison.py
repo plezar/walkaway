@@ -276,6 +276,9 @@ def record(trial, index, row):
         quota_before=quota_reading(trial / "quota-before.json"),
         quota_after=quota_reading(trial / "quota-after.json"),
     )
+    if summary["conversation_error"]:
+        # Absent from every other record, as in the cohorts published before #83.
+        sanitized["conversation_error"] = summary["conversation_error"]
     sanitized["timing"]["end_to_end_seconds"] = end_to_end(sanitized)
     if sanitized["finished"] and not sanitized["launched"]:
         # The prompt is only sent after trial.json is saved.

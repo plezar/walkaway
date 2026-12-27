@@ -12,10 +12,22 @@ from waiting_cohort import JOB, WAKE, WAKE_MESSAGE, delegated, write
 from websockets.sync.server import unix_serve
 
 from benchmarks.waiting import native_trial
+from benchmarks.waiting.comparison import record
 from benchmarks.waiting.evidence import read_events, summarize_trial
 
 THREAD = "scripted-conversation"
 QUOTA = "account/rateLimits/read"
+READS = 10
+# As Codex 0.180.0 worded it in #82, with invented account details.
+LIMIT = {
+    "message": "You've hit your usage limit. Upgrade to Secret Plan.",
+    "codexErrorInfo": "usageLimitExceeded",
+}
+OVERLOAD = {"message": "Secret outage", "codexErrorInfo": "serverOverloaded"}
+DISCONNECT = {
+    "message": "Secret outage",
+    "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": 502}},
+}
 
 
 class Daemon:
@@ -30,6 +42,8 @@ class Daemon:
         self.quota = quota
         self.calls = []
         self.items = 0
+        self.status = "idle"
+        self.turns = []
 
     def serve(self, socket):
         self.socket = socket
@@ -39,6 +53,8 @@ class Daemon:
                 continue
             method = request["method"]
             self.calls.append(method)
+            if self.calls.count("thread/read") > READS:
+                return  # Hang up on an observer that would never finish.
             if method == QUOTA and not self.quota(self, self.calls.count(QUOTA)):
                 continue  # Never answered, so the harness times out.
             socket.send(json.dumps({"id": request["id"], "result": self.reply(method)}))
@@ -70,7 +86,9 @@ class Daemon:
                 "reasoningEffort": "low",
                 "thread": {"id": THREAD},
             },
-            "thread/read": {"thread": {"status": {"type": "idle"}}},
+            "thread/read": {
+                "thread": {"status": {"type": self.status}, "turns": self.turns}
+            },
         }.get(method, {})
 
     def notify(self, method, **params):
@@ -78,11 +96,14 @@ class Daemon:
             json.dumps({"method": method, "params": {"threadId": THREAD, **params}})
         )
 
-    def turn(self, *steps):
+    def turn(self, *steps, error=None):
         self.notify("turn/started", turn={"status": "inProgress"})
         for step in steps:
             step()
-        self.notify("turn/completed", turn={"status": "completed"})
+        turn = {"status": "failed" if error else "completed", "error": error}
+        self.status = "systemError" if error else "idle"
+        self.turns.append(turn)
+        self.notify("turn/completed", turn=turn)
 
     def says(self, text, turn="first"):
         self.items += 1
@@ -128,8 +149,14 @@ class Daemon:
         """Read the result and submit it in a separate command."""
         self.await_result()
         output = (self.workspace / "result.json").read_text()
-        self.end(self.begin("cat result.json"), output)
-        time.sleep(0.02)
+        read = self.begin("cat result.json")
+        self.end(read, output)
+        # The submission must follow the read in the observer's own log.
+        deadline = time.monotonic() + 10
+        while (self.trial / "events.jsonl").read_text().count(read["id"]) < 2:
+            assert time.monotonic() < deadline, "The observer logged no read"
+            time.sleep(0.01)
+        time.sleep(0.002)  # Command stamps are whole milliseconds.
         submit = f"python3 task.py submit {json.loads(output)}"
         item = self.begin(submit)
         subprocess.run(
@@ -322,3 +349,123 @@ def test_lost_connection_keeps_the_partial_evidence(observe, tmp_path):
     assert summary["outcome"]["unresolved_evidence"]
     assert summary["outcome"]["pending"]  # The command never ended.
     assert summary["timing"]["workload_seconds"] >= 0.1
+
+
+def exported(trial, strategy="native"):
+    """The public record of a trial that the stage runner has closed."""
+    write(trial / "finished.json", {"failed": False})
+    return record(trial, 1, {"seconds": 120, "block": 1, "strategy": strategy})
+
+
+@pytest.mark.parametrize(
+    ("error", "limited", "status", "reasons"),
+    [
+        (LIMIT, True, "unresolved", ["usage_limit"]),
+        (
+            OVERLOAD,
+            False,
+            "failed",
+            ["missing_submission", "early_stop", "conversation_error"],
+        ),
+        (
+            DISCONNECT,
+            False,
+            "failed",
+            ["missing_submission", "early_stop", "conversation_error"],
+        ),
+    ],
+    ids=["usage-limit", "overload", "disconnect"],
+)
+def test_conversation_error_ends_the_observation(
+    observe, error, limited, status, reasons
+):
+    def cut_off(daemon):
+        daemon.says("Start the computation.")
+        daemon.turn(daemon.launch_workload, error=error)
+
+    daemon, summary = observe(cut_off)
+    trial = daemon.trial
+    observation = json.loads((trial / "observation.json").read_text())
+    events, _ = read_events(trial / "events.jsonl")
+    assert observation == {
+        "system_error": True,
+        "usage_limit": limited,
+        "pending_work": False,
+        "pending_wakeups": False,
+        "events": len(events),
+    }
+    # The error did not cut the workload short.
+    assert (trial / "workspace/result.json").exists()
+    assert json.loads((trial / "check.json").read_text())["missing"]
+    assert (trial / "quota-after.json").exists()
+    assert summary["observation_complete"]
+    row = exported(trial)
+    assert row["status"] == status
+    assert row["failure_reasons"] == reasons
+    assert row["conversation_error"] == ("usage_limit" if limited else "other")
+    assert "Secret" not in json.dumps(row)
+
+
+def test_usage_limit_before_the_workload_starts_ends_the_observation(observe):
+    def cut_off(daemon):
+        daemon.says("Start the computation.")
+        daemon.turn(error=LIMIT)
+
+    daemon, _ = observe(cut_off)
+    row = exported(daemon.trial)
+    assert row["status"] == "unresolved"
+    assert row["failure_reasons"] == ["usage_limit", "unpublished_result"]
+
+
+def test_error_after_a_verified_submission_keeps_the_trial_correct(observe):
+    def finish_then_fail(daemon):
+        daemon.says("Start the computation.")
+        daemon.turn(daemon.launch_workload, daemon.follow_up, error=LIMIT)
+
+    daemon, _ = observe(finish_then_fail)
+    row = exported(daemon.trial)
+    assert row["status"] == "correct"
+    assert row["failure_reasons"] == []
+    assert row["conversation_error"] == "usage_limit"
+
+
+def test_pending_command_keeps_a_failed_conversation_open(observe):
+    def background(daemon):
+        daemon.says("Start the computation.")
+        running = []
+
+        def start():
+            daemon.launch_workload()
+            running.append(daemon.begin("python3 task.py start"))
+
+        daemon.turn(start, error=LIMIT)
+        daemon.await_result()
+        time.sleep(0.4)
+        assert "thread/read" not in daemon.calls
+        daemon.end(running[0])
+
+    _, summary = observe(background)
+    assert summary["observation_complete"]
+
+
+def test_wake_up_after_a_conversation_error_is_observed(observe):
+    waiting = delegated(thread=THREAD, state="running", wake_up=None)
+    after = delegated(thread=THREAD)
+
+    def delegate(daemon):
+        write(daemon.jobs, [waiting])
+        daemon.says("Start the computation.")
+        daemon.turn(daemon.launch_workload, error=LIMIT)
+        daemon.await_result()
+        time.sleep(0.4)
+        assert "thread/read" not in daemon.calls
+        write(daemon.trial / f"walkaway-state/{JOB}.json", after)
+        write(daemon.jobs, [after])
+        daemon.turn(lambda: daemon.says(WAKE_MESSAGE, "woken"), daemon.follow_up)
+
+    daemon, summary = observe(delegate, strategy="walkaway")
+    assert summary["turns_completed"] == 2
+    assert summary["outcome"]["correct_continuation"]
+    # The Conversation recovered, so its ending is an ordinary one.
+    assert json.loads((daemon.trial / "observation.json").read_text())["idle"] is True
+    assert "conversation_error" not in exported(daemon.trial, "walkaway")

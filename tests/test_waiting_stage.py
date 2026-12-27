@@ -6,11 +6,12 @@ import subprocess
 import threading
 
 import pytest
-from waiting_cohort import write_correct_trial
+from waiting_cohort import write, write_correct_trial
 
 from benchmarks.waiting.comparison import paired_analysis, records
 from benchmarks.waiting.environment import EnvironmentDrift, launch
 from benchmarks.waiting.stage import (
+    UsageLimitReached,
     assignments,
     configuration,
     reconcile_run,
@@ -177,6 +178,46 @@ def test_partial_trial_requires_reconciliation_and_is_never_relaunched(stage):
     row = records(stage.directory)[3]
     assert row["status"] == "unresolved"
     assert "interrupted_attempt" in row["failure_reasons"]
+
+
+def end_in_error(trial, *, usage_limit):
+    write(
+        trial / "observation.json",
+        {
+            "system_error": True,
+            "usage_limit": usage_limit,
+            "pending_work": False,
+            "pending_wakeups": False,
+        },
+    )
+
+
+@pytest.mark.parametrize("launcher_failed", [False, True])
+def test_usage_limit_stops_the_stage_until_it_is_reconciled(stage, launcher_failed):
+    fourth, fifth = names(4, 5)
+
+    def limit(path, name):
+        if name == fourth:
+            end_in_error(path, usage_limit=True)
+            if launcher_failed:
+                raise RuntimeError("Shutdown failed after the trial")
+
+    stage.outcome = limit
+    with pytest.raises(UsageLimitReached, match=f"{fourth}.*usage limit"):
+        stage.run()
+    assert stage.launched == names(1, 4)
+    assert not (stage.directory / fifth).exists()
+    with pytest.raises(ValueError, match=f"[Rr]econcile.*{fourth}"):
+        stage.run()
+    assert stage.reconcile("The limit has reset") == [fourth]
+    stage.run()
+    assert stage.launched == names(1, 9)
+
+
+def test_other_conversation_errors_do_not_stop_the_stage(stage):
+    stage.outcome = lambda path, name: end_in_error(path, usage_limit=False)
+    stage.run()
+    assert stage.launched == names(1, 9)
 
 
 def test_partial_stage_blocks_the_next_one(stage):

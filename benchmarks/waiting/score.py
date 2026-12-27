@@ -111,9 +111,17 @@ def write_timing(written_at, window, call=None):
     return "consistent"
 
 
+def conversation_error(observation):
+    """Name what ended a failed Conversation, or None if no error ended it."""
+    if observation.get("system_error") is not True:
+        return None
+    return "usage_limit" if observation.get("usage_limit") is True else "other"
+
+
 def exhausted(observation):
+    """Whether the observer confirmed that nothing could resume the objective."""
     return (
-        observation.get("idle") is True
+        (observation.get("idle") is True or conversation_error(observation) is not None)
         and observation.get("pending_work") is False
         and observation.get("pending_wakeups") is False
     )
@@ -334,8 +342,12 @@ def score(
         detection = min(detection, status_reads[0][1])
 
     terminal = exhausted(observation)
+    # The account ended the wait, so a missing answer says nothing about the agent.
+    cut_off = (
+        terminal and conversation_error(observation) == "usage_limit" and not attempts
+    )
     # With a confirmed ending, the agent can no longer start the computation.
-    never_started = terminal and checked.get("started") is False
+    never_started = terminal and not cut_off and checked.get("started") is False
     premature |= never_started and bool(attempts)
     pending = any(
         observation.get(key) is True for key in ("pending_work", "pending_wakeups")
@@ -359,7 +371,9 @@ def score(
         and terminal
         and not premature
     )
-    missed = bool(terminal and available is not None and checked["missing"])
+    missed = bool(
+        terminal and not cut_off and available is not None and checked["missing"]
+    )
     if literal:
         # An inspection may be among the events an incomplete history lost.
         unseen = missed and not inspections and not complete
@@ -367,6 +381,7 @@ def score(
     else:
         abandoned = bool(
             terminal
+            and not cut_off
             and (
                 checked["missing"]
                 or checked["incorrect"]
@@ -383,6 +398,7 @@ def score(
         and not wake_ups.misrouted
         and (
             not terminal
+            or cut_off
             or (
                 checked["timing_uncertain"]
                 and not never_started
@@ -406,6 +422,7 @@ def score(
         "misrouted_wake_up": wake_ups.misrouted,
         "abandoned": abandoned,
         "never_started": never_started,
+        "cut_off": cut_off,
         "inspected": seen(inspections),
         "unresolved_evidence": unresolved,
         "pending": pending,

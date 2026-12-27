@@ -91,6 +91,10 @@ def test_unrecognized_fields_never_leave_the_private_directory(tmp_path):
                 trial / name,
                 {"account": SECRET, "rateLimits": {"primary": quota, SECRET: quota}},
             )
+    rewrite(
+        trials[1] / "observation.json",
+        lambda saved: saved.update(idle=None, system_error=True, usage_limit=SECRET),
+    )
     (trials[0] / "failure.txt").write_text(SECRET)
     rewrite(
         trials[0] / "finished.json",
@@ -117,6 +121,7 @@ def test_unrecognized_fields_never_leave_the_private_directory(tmp_path):
         "task.py s",
     ):
         assert value not in json.dumps(public["trials"])
+    assert public["trials"][1]["conversation_error"] == "other"
     assert public["configuration"] == CONFIGURATION
     assert set(public["assignments"][0]) == {"seconds", "block", "strategy"}
     assert public["environment_stops"] == [

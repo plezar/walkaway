@@ -23,7 +23,9 @@ Each unsuccessful attempt lists the reasons that apply.
 | `incomplete_record` | The runner never closed the trial |
 | `interrupted_attempt` | The trial was closed by reconciliation |
 | `incomplete_event_stream` | Events are missing, malformed or fewer than the observer saved |
-| `unconfirmed_ending` | The observer never confirmed an idle Conversation |
+| `unconfirmed_ending` | The observer never confirmed that the Conversation had ended |
+| `usage_limit` | The account's usage limit ended the Conversation |
+| `conversation_error` | Another error ended the Conversation |
 | `pending_work` | A command, Delegated job or Wake-up was open when observing stopped |
 | `never_started` | The agent ended without starting the computation |
 | `unpublished_result` | The controller recorded no publication |
@@ -36,6 +38,26 @@ Each unsuccessful attempt lists the reasons that apply.
 | `missing_submission` | No answer followed publication, or the computation was never started and no answer exists |
 | `early_stop` | No answer and no inspection followed publication |
 | `unverified_action_order` | A correct answer without a verified separate read and submission, including one whose [write time](submission-timing.md) the submission does not explain |
+
+A Conversation can also end in an error, which Codex reports as `systemError`
+([#83](https://github.com/plezar/walkaway/issues/83)). The observer accepts it
+under the same conditions as an idle one, and `observation.json` then holds
+`system_error` and `usage_limit` instead of `idle`. The export adds
+`conversation_error`, which is `usage_limit` or `other`, to such a record only.
+No error message is exported.
+
+- A trial that the usage limit ended before any submission is unresolved. Its
+  token counts are lower bounds, so they are left out of medians and totals.
+- Any other error is scored like an idle ending, so a missing answer is a
+  failure.
+- An answer submitted before the error is scored as usual.
+
+The stage stops after a usage limit and continues after any other error.
+
+One case still does not end by itself. Walkaway does not deliver a Wake-up to
+a Conversation in `systemError`. If a Walkaway trial fails after its handoff
+and before its Wake-up, that Wake-up stays outstanding and the observer keeps
+waiting. Such a trial must be interrupted and reconciled.
 
 `handoffs` separates what happened to delegation. `attempted` counts observed
 `walkaway run` commands, without help requests or mentions, `accepted` counts jobs that Walkaway recorded as
@@ -51,7 +73,8 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Damaged evidence next to unaffected trials | `test_waiting_export.py` |
 | Counts, reasons, handoffs and the original cohort | `test_waiting_outcomes.py` |
 | Quota timeouts, pending work, outstanding Wake-ups and late turns | `test_waiting_observer.py` |
-| Frozen versions, drift, missing releases, progression and recovery | `test_waiting_stage.py` |
+| Conversations that end in an error, with and without the usage limit | `test_waiting_observer.py`, `test_waiting_outcomes.py` |
+| Frozen versions, drift, missing releases, usage-limit stops, progression and recovery | `test_waiting_stage.py` |
 | Answer writes before, during and after their submission | `test_waiting_score.py`, `test_waiting_submission_timing.py` |
 | Published outcomes against retained evidence | `test_waiting_recheck.py` |
 | Complete public allowlist | `test_waiting_privacy.py` |

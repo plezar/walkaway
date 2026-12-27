@@ -52,6 +52,8 @@ def failure_reasons(row):
                 or (never_started and row.get("answer_attempts") == 0),
             ),
             ("early_stop", outcome.get("abandoned") is True),
+            ("usage_limit", row.get("conversation_error") == "usage_limit"),
+            ("conversation_error", row.get("conversation_error") == "other"),
             ("pending_work", outcome.get("pending") is True),
             ("observer_failed", row.get("failure") is True),
             ("incomplete_record", row.get("finished") is False),

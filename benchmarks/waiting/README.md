@@ -534,6 +534,9 @@ while the controller, native tool calls or outstanding Walkaway jobs and
 Wake-ups can resume the objective, with no continuation deadline. It records
 an idle Conversation with no remaining work or Wake-up in
 `observation.json` only after checking the live thread and outstanding jobs.
+A Conversation that ended in an error (`systemError`) is recorded under the
+same conditions, as an error and not as idle, together with whether the
+account's usage limit caused it.
 An interrupted observation retains available artifacts but supplies no such
 confirmation. A missing or known invalid answer with confirmed exhaustion is abandonment.
 A missing answer after confirmed publication is also a missed outcome. Pending and
@@ -545,7 +548,8 @@ remain unresolved where appropriate.
 `measure.py` accepts missing, empty, malformed and truncated event streams. It
 scores what is left, repeats a missing answer check from the retained
 workspace, and reports lost counts as null. Usage counts as complete only if
-the stream is intact and the observer confirmed the ending. The observer also
+the stream is intact, the observer confirmed the ending and the usage limit did
+not cut the trial off before a submission. The observer also
 saves how many events it wrote, so whole lost events are noticed.
 
 Exercise controlled histories without inference:
@@ -747,17 +751,26 @@ The evidence is kept in `drift-NN/`. No Conversation exists at that point, so
 the scheduled trial is still open and is not counted as an attempt. The export
 lists every stop under `environment_stops`.
 
+If the account's usage limit ends a trial, the stage also stops with a nonzero
+exit, before it uses up another scheduled trial. The error names the trial and
+the cause. The trial has saved its evidence as usual and counts as an attempt.
+Any other error that ends a Conversation ends only that trial, and the stage
+continues. The
+[harness validation](../../docs/verification/waiting-harness.md#outcomes)
+explains how both are scored, and one case that still needs an interruption.
+
 ### Resuming after a stop
 
-The runner refuses to resume until each drift stop and each interrupted trial
-is reconciled. Review the evidence, restore the frozen versions, then record
-what you found:
+The runner refuses to resume until each drift stop, each interrupted trial and
+each trial stopped by the usage limit is reconciled. Review the evidence,
+restore the frozen versions or wait for the limit to reset, then record what
+you found:
 
 ```sh
 uv run python -m benchmarks.waiting.comparison "$directory" --seed 70427 --reconcile "Restored the pinned release"
 ```
 
-This stops the interrupted trial's own daemon and monitor, removes its copied
+This stops the trial's own daemon and monitor, removes its copied
 credentials, and closes it with the evidence it has. The trial keeps its place
 in the schedule and is never launched again. A trial that is still being
 observed cannot be reconciled. Check for a leftover `task.py start` process if

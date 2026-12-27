@@ -116,6 +116,20 @@ def leave_work_pending(trial):
     write(trial / "observation.json", {**IDLE, "pending_work": True})
 
 
+def reach_usage_limit(trial):
+    never_inspect_or_answer(trial)
+    write(
+        trial / "observation.json",
+        {
+            "system_error": True,
+            "usage_limit": True,
+            "pending_work": False,
+            "pending_wakeups": False,
+        },
+    )
+    write(trial / "finished.json", {"failed": False, "reconciled": {"note": "x"}})
+
+
 def answers(trial):
     return (trial / "workspace/answers").glob("*.json")
 
@@ -136,6 +150,7 @@ def answers(trial):
         (reconcile_unlaunched, "failed", {"launch_failed", "interrupted_attempt"}),
         (lose_observer, "unresolved", {"observer_failed", "unconfirmed_ending"}),
         (stop_runner, "unresolved", {"incomplete_record", "unconfirmed_ending"}),
+        (reach_usage_limit, "unresolved", {"usage_limit", "interrupted_attempt"}),
         (leave_work_pending, "unresolved", {"pending_work", "unconfirmed_ending"}),
         (
             lambda trial: (trial / "events.jsonl").write_text(""),
@@ -309,3 +324,12 @@ def test_tokens_of_an_unfinished_observation_are_not_totalled(tmp_path):
     assert group["tokens_per_correct"] is None
     assert group["medians"]["total_tokens"]["n"] == 2
     assert group["eligible_pairs"] == 2
+
+
+def test_tokens_of_a_trial_cut_off_by_the_usage_limit_are_not_totalled(tmp_path):
+    trials = write_cohort(tmp_path)
+    reach_usage_limit(next(path for path in trials if path.name.endswith("-native")))
+    group = paired_analysis(records(tmp_path))["120"]["native"]
+    assert group["tokens_per_correct"] is None
+    assert group["medians"]["total_tokens"]["n"] == 2
+    assert group["early_stops"] == 0

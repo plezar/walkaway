@@ -4,10 +4,10 @@ from pathlib import Path
 
 if __package__:
     from .delegation import assess, turns_from_events
-    from .score import exhausted, invocations, score
+    from .score import conversation_error, exhausted, invocations, score
 else:
     from delegation import assess, turns_from_events
-    from score import exhausted, invocations, score
+    from score import conversation_error, exhausted, invocations, score
 
 COUNTERS = (
     "inputTokens",
@@ -213,8 +213,9 @@ def summarize(
     ]
     counters = usage(snapshots)
     confirmed = exhausted(observation or {})
-    if not (complete and confirmed):
-        # Later requests may be missing, so these totals are lower bounds.
+    if not (complete and confirmed) or outcome["cut_off"]:
+        # Later requests may be missing, or the usage limit prevented them, so
+        # these totals are lower bounds.
         counters.update(usage_missing=True, model_requests=None)
     choices = observed_choices(notifications)
     waits = observed_waits(notifications)
@@ -233,6 +234,7 @@ def summarize(
         ),
         "event_stream_complete": complete,
         "observation_complete": confirmed,
+        "conversation_error": conversation_error(observation or {}),
         "observed_choices": choices if complete else dict.fromkeys(choices),
         "observed_waits": waits if complete else dict.fromkeys(waits),
         "timing": timing(

@@ -79,6 +79,13 @@ def pending_wakeups(thread):
     return any(job.get("thread") == thread and is_outstanding(job) for job in jobs)
 
 
+def reached_usage_limit(thread):
+    """Whether the account's usage limit failed the Conversation's last turn."""
+    turns = thread.get("turns") or [{}]
+    error = turns[-1].get("error") or {}
+    return error.get("codexErrorInfo") == "usageLimitExceeded"
+
+
 def require_isolation(config, strategy):
     """Refuse a configuration that hides or leaks Walkaway or its instructions."""
     shell_path = (
@@ -310,8 +317,8 @@ def run(
                 )
 
             # Observe ongoing work even if the agent ends its initial turn.
-            # There is no deadline for an active turn. An idle Conversation
-            # with unfinished work requires manual evidence review.
+            # There is no deadline for an active turn. A Conversation that is
+            # idle or failed with unfinished work requires manual evidence review.
             while not observation:
                 try:
                     receive(OBSERVER_SECONDS)
@@ -324,9 +331,17 @@ def run(
                     # it precedes the confirmation. Nothing may follow that.
                     read_quota("quota-after.json")
                 state = call("thread/read", threadId=thread, includeTurns=True)
-                if state["thread"]["status"]["type"] == "idle" and settled():
+                status = state["thread"]["status"]["type"]
+                if status in ("idle", "systemError") and settled():
                     observation = {
-                        "idle": True,
+                        **(
+                            {"idle": True}
+                            if status == "idle"
+                            else {
+                                "system_error": True,
+                                "usage_limit": reached_usage_limit(state["thread"]),
+                            }
+                        ),
                         "pending_work": False,
                         "pending_wakeups": False,
                         "events": saved,

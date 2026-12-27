@@ -19,10 +19,21 @@ from .native_trial import (
     comparison_prompt,
 )
 from .pilot import DURATIONS, STRATEGIES
-from .storage import exclusive, write_json
+from .score import conversation_error
+from .storage import exclusive, read_json, write_json
 
 BLOCKS = 3
 REPOSITORY = Path(__file__).resolve().parents[2]
+
+
+class UsageLimitReached(RuntimeError):
+    """The account's usage limit ended a trial, and would end the next ones."""
+
+    def __init__(self, trial):
+        super().__init__(
+            f"{trial} ended because the account reached its usage limit. "
+            "No further trial was launched. Reconcile it before resuming"
+        )
 
 
 def assignments(seed, durations=DURATIONS):
@@ -165,7 +176,9 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
 
     `observe` returns the current configuration, given the frozen one or None.
     Every trial is preceded by a comparison of the two. A difference stops the
-    stage, and an interrupted trial blocks it, until `reconcile_run`.
+    stage, and so does a trial that the account's usage limit ended. Such a
+    trial stays open and, like an interrupted one, blocks the stage until
+    `reconcile_run`.
     """
     if directory.stat().st_mode & 0o077:
         raise ValueError("Use a private directory")
@@ -197,6 +210,9 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
             except EnvironmentDrift as drift:
                 _record_drift(directory, index, trial, drift)
                 raise
+            observation = read_json(trial / "observation.json") or {}
+            if conversation_error(observation) == "usage_limit":
+                raise UsageLimitReached(trial.name)
             write_json(finished, {"failed": (trial / "failure.txt").exists()})
 
 
