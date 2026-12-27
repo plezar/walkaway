@@ -626,7 +626,7 @@ settings and versions. Each trial compares them with its actual environment,
 as in the [comparison](#frozen-environment). Each has a new
 Conversation, daemon, Codex home, workspace and random literal string. The
 prompt, the concealed duration and the scoring are those of the Native trials
-in #82. Walkaway may delegate the batch, but it is unavailable inside a trial.
+in #82. The batch may be delegated to Walkaway, which is unavailable inside a trial.
 
 Each trial is attempted once. The runner refuses a directory that already
 holds a plan, so after an uncertain handoff it is safe to run the same command
@@ -649,9 +649,9 @@ credentials, then export again to another file:
 uv run python -m benchmarks.waiting.native_trials close "$directory" "The computer restarted"
 ```
 
-A trial that is still being observed cannot be closed. Check for leftover
-`task.py start` and `workload.py publish` processes, as after an interrupted
-comparison.
+A trial that is still being observed cannot be closed. The controller ends
+with its observer. If either was killed, check for a leftover `task.py start`
+process, as after an interrupted comparison.
 
 The export has the allowlisted trial records of the comparison, with
 `"design": "parallel-native"`. It has no seed, blocks or paired differences,
@@ -664,13 +664,14 @@ of each trial. `windows` gives them in seconds after the first launch.
 | Window | From | To |
 | --- | --- | --- |
 | `attempt` | The runner starts preparing the trial | Its daemon is retired |
-| `conversation` | The observer's first event | Its last event, if the ending was confirmed |
+| `conversation` | The observer's first event | The end of its last turn, if the ending was confirmed and no event is missing |
 | `workload` | The computation starts | Its result is published |
 
 `peak_concurrent` counts the most windows open at once and `measured` the
 windows with both ends. `shared_seconds` is the time that all of them have in
 common. It and `all_overlapped` are null unless every scheduled trial was
-measured. Use `conversation` or `workload` to establish overlap, since an
+measured, so one lost trial leaves them unknown. The windows of the others
+remain. Use `conversation` or `workload` to establish overlap, since an
 attempt also includes setup.
 
 ## Offline benchmark reports (#66)

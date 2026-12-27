@@ -263,7 +263,8 @@ def record(trial, index, row):
     )
     sanitized.update(
         seconds=row["seconds"],
-        block=row["block"],
+        # Only the trials of a randomized cohort belong to a block.
+        **({"block": row["block"]} if "block" in row else {}),
         strategy=row["strategy"],
         launched=(trial / "trial.json").exists(),
         event_stream_complete=summary["event_stream_complete"],

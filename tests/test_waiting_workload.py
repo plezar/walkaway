@@ -1,9 +1,11 @@
 """Exercise the benchmark's public commands and independently checked artifacts."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -153,3 +155,47 @@ def test_unpublished_workload_retains_attempts(trial):
     assert report["timing_uncertain"]
     assert not report["passed"]
     assert [attempt["answer"] for attempt in report["attempts"]] == [5]
+
+
+def test_controller_ends_with_the_observer_that_started_it(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "started").touch()
+    # An observer that is killed while its controller waits.
+    observer = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import os, subprocess, sys, time\n"
+                "child = subprocess.Popen([*sys.argv[1:], '--observer', str(os.getpid())])\n"
+                "print(child.pid, flush=True)\n"
+                "time.sleep(60)"
+            ),
+            sys.executable,
+            str(BENCHMARK / "workload.py"),
+            "publish",
+            str(workspace),
+            str(tmp_path / "evidence.json"),
+            "--seconds",
+            "20",
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert observer.stdout is not None
+    controller = int(observer.stdout.readline())
+    deadline = time.monotonic() + 10
+    while not (tmp_path / "evidence.json").exists():
+        assert time.monotonic() < deadline, "The controller never started"
+        time.sleep(0.05)
+    observer.kill()
+    observer.wait()
+    while True:
+        try:
+            os.kill(controller, 0)
+        except ProcessLookupError:
+            break
+        assert time.monotonic() < deadline, "The controller outlived its observer"
+        time.sleep(0.05)
+    assert not (workspace / "result.json").exists()

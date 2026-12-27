@@ -273,6 +273,8 @@ def run(
                 str(evidence),
                 "--seconds",
                 str(seconds),
+                "--observer",
+                str(os.getpid()),
                 *(["--literal"] if literal else []),
             ]
         )

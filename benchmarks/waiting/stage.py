@@ -20,7 +20,7 @@ from .native_trial import (
 )
 from .pilot import DURATIONS, STRATEGIES
 from .score import conversation_error
-from .storage import exclusive, read_json, write_json
+from .storage import create_json, exclusive, read_json, require_private, write_json
 
 BLOCKS = 3
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -89,20 +89,23 @@ def configuration(frozen=None):
     }
 
 
+def save_failure(trial, error):
+    (trial / "failure.txt").write_text(f"{type(error).__name__}: {error}\n")
+
+
 def attempt_each(directory, trials, launch):
     """Attempt every new trial directory once, side by side.
 
     A failure is kept with its trial and does not stop the others.
     """
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Use a private directory")
+    require_private(directory)
 
     def attempt(trial):
         trial.mkdir(mode=0o700)  # Refuse to repeat or overwrite an attempt.
         try:
             launch(trial)
         except Exception as error:  # noqa: BLE001 - Keep every other trial running.
-            (trial / "failure.txt").write_text(f"{type(error).__name__}: {error}\n")
+            save_failure(trial, error)
 
     with (
         exclusive(directory / "trials.lock", "Trials are already running here"),
@@ -113,15 +116,12 @@ def attempt_each(directory, trials, launch):
 
 def freeze_attempts(directory, plan):
     """Save the plan of a run whose attempts are never repeated."""
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Use a private directory")
+    require_private(directory)
     settings = plan["configuration"]
     if missing := [key for key, value in settings.items() if value is None]:
         raise RuntimeError(f"Missing or modified: {', '.join(missing)}")
     try:
-        # Created exclusively, so that a second runner cannot replace the plan.
-        with (directory / "plan.json").open("x") as file:
-            file.write(json.dumps(plan, indent=2) + "\n")
+        create_json(directory / "plan.json", plan)
     except FileExistsError as error:
         raise ValueError("Use a new directory. Attempts are never repeated") from error
 
@@ -185,8 +185,7 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
     trial stays open and, like an interrupted one, blocks the stage until
     `reconcile_run`.
     """
-    if directory.stat().st_mode & 0o077:
-        raise ValueError("Use a private directory")
+    require_private(directory)
     with _hold(directory):
         for stop in drift_stops(directory):
             if not (stop / "reconciled.json").exists():

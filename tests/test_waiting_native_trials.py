@@ -10,14 +10,21 @@ import pytest
 from test_waiting_observer import Daemon
 from test_waiting_privacy import CONFIGURATION, PATH, PRIVATE, PUBLISHED, SECRET
 from test_waiting_stage import host  # noqa: F401
-from waiting_cohort import START, rewrite, write_correct_trial
+from waiting_cohort import (
+    START,
+    message,
+    read_events,
+    rewrite,
+    write_correct_trial,
+    write_events,
+)
 from websockets.sync.server import unix_serve
 
 from benchmarks.waiting import environment
 from benchmarks.waiting.environment import EnvironmentDrift
 from benchmarks.waiting.native_trial import comparison_prompt
 from benchmarks.waiting.native_trials import close, export, main, run
-from benchmarks.waiting.storage import exclusive
+from benchmarks.waiting.storage import exclusive, write_json
 
 COHORT_82 = "current-two-and-sixty-minutes/measurements.json"
 
@@ -412,3 +419,52 @@ def test_the_command_reports_every_attempt_that_did_not_succeed(batch, capsys):
     printed = capsys.readouterr().out
     assert "2 correct, 0 failed, 1 unresolved and 0 not attempted of 3" in printed
     assert "02: observer_failed" in printed
+
+
+def test_a_conversation_that_stops_early_does_not_count_as_overlapping(batch):
+    def stop_early(trial, index):
+        # The observer keeps watching until the workload ends, an hour later.
+        events = read_events(trial)
+        ending = events[-1]
+        assert ending["message"]["method"] == "turn/completed"
+        ending["at_ns"] = at(5)
+        write_events(trial, [*events, message(START + 3600, "account/updated")])
+
+    batch.change = lambda trial, index: index == 2 and stop_early(trial, index)
+    batch.run()
+    public = batch.export()
+    assert not list(batch.directory.glob("*/failure.txt"))
+    assert public["overlap"]["conversation"]["shared_seconds"] == 14.0
+
+
+def test_a_damaged_stream_has_no_known_ending(batch):
+    def damage(trial, index):
+        if index == 2:
+            lines = (trial / "events.jsonl").read_text().splitlines(keepends=True)
+            (trial / "events.jsonl").write_text("".join(lines[:-1]))
+
+    batch.change = damage
+    batch.run()
+    public = batch.export()
+    assert public["trials"][1]["windows"]["conversation"]["end_seconds"] is None
+    assert public["overlap"]["conversation"]["measured"] == 2
+    assert public["overlap"]["conversation"]["all_overlapped"] is None
+
+
+def test_the_reason_for_a_failure_is_saved_before_the_trial_is_closed(
+    batch, monkeypatch
+):
+    kept = []
+
+    def write(path, value):
+        if path.name == "finished.json":
+            kept.append((path.parent / "failure.txt").read_text())
+        write_json(path, value)
+
+    def fail(trial, index):
+        raise RuntimeError("The observer lost its connection")
+
+    monkeypatch.setattr("benchmarks.waiting.native_trials.write_json", write)
+    batch.change = fail
+    batch.run()
+    assert kept == ["RuntimeError: The observer lost its connection\n"] * 3

@@ -12,12 +12,12 @@ from pathlib import Path
 from .comparison import group_summary, public_configuration, record
 from .environment import EnvironmentDrift, launch, retire, verify
 from .evidence import read_events
-from .score import exhausted
 from .stage import (
     attempt_each,
     close_open_trials,
     configuration,
     freeze_attempts,
+    save_failure,
     trial_directory,
 )
 from .storage import exclusive, read_json, write_json
@@ -61,23 +61,23 @@ def run(directory, trials, seconds, launch=launch, observe=configuration):
 
     def attempt(trial):
         write_json(trial / "launched.json", {"launched_at_ns": time.time_ns()})
-        failure = None
+        failed = True
         try:
             verify(settings, native_only(observe(settings)))
             launch(trial, seconds, STRATEGY, literal=True, frozen=settings)
-        except Exception as error:  # noqa: BLE001 - Raised again once recorded.
-            failure = error
-        if isinstance(failure, EnvironmentDrift):
-            write_json(
-                trial / "drift.json",
-                {"expected": failure.expected, "observed": failure.observed},
-            )
+            failed = False
+        except Exception as error:  # noqa: BLE001 - Kept with the trial.
+            # Saved before the trial is closed, so that no reason is lost.
+            save_failure(trial, error)
+            if isinstance(error, EnvironmentDrift):
+                write_json(
+                    trial / "drift.json",
+                    {"expected": error.expected, "observed": error.observed},
+                )
         write_json(
             trial / "finished.json",
-            {"failed": failure is not None, "finished_at_ns": time.time_ns()},
+            {"failed": failed, "finished_at_ns": time.time_ns()},
         )
-        if failure:
-            raise failure
 
     attempt_each(directory, trial_directories(directory, plan), attempt)
 
@@ -107,26 +107,31 @@ def close(directory, note, retire=retire):
         )
 
 
-def windows(trial):
+def windows(trial, row):
     """When an attempt, its Conversation and its workload began and ended."""
     launched = read_json(trial / "launched.json") or {}
     finished = read_json(trial / "finished.json") or {}
     events, _ = read_events(trial / "events.jsonl")
-    # Without a confirmed ending the last event says little about the end, since
-    # a waiting Conversation can be silent for its whole wait.
-    ended = exhausted(read_json(trial / "observation.json") or {})
     published = publication_record(trial / "evidence.json")
-    bounds = (
-        (launched.get("launched_at_ns"), finished.get("finished_at_ns")),
-        (
+    # The observer can outlast the agent by the rest of the workload, so its
+    # last event is no ending. A lost or unconfirmed ending stays unknown.
+    endings = [
+        event["at_ns"]
+        for event in events
+        if event["message"].get("method") == "turn/completed"
+    ]
+    confirmed = row["event_stream_complete"] and row["observation_complete"]
+    bounds = {
+        "attempt": (launched.get("launched_at_ns"), finished.get("finished_at_ns")),
+        "conversation": (
             events[0]["at_ns"] if events else None,
-            events[-1]["at_ns"] if events and ended else None,
+            endings[-1] if endings and confirmed else None,
         ),
-        (published["started_at_ns"], published["available_at_ns"]),
-    )
+        "workload": (published["started_at_ns"], published["available_at_ns"]),
+    }
     return {
         kind: [value if type(value) is int else None for value in pair]
-        for kind, pair in zip(WINDOWS, bounds)
+        for kind, pair in bounds.items()
     }
 
 
@@ -138,11 +143,11 @@ def overlap(pairs, scheduled):
     known = [pair for pair in pairs if None not in pair]
     shared = None
     if len(known) == scheduled:
-        shared = max(0, min(end for _, end in known) - max(at for at, _ in known))
+        shared = max(0, min(end for _, end in known) - max(start for start, _ in known))
     return {
         "measured": len(known),
         "peak_concurrent": max(
-            (sum(at <= start < end for at, end in known) for start, _ in known),
+            (sum(start <= at < end for start, end in known) for at, _ in known),
             default=None,
         ),
         "shared_seconds": None if shared is None else round(shared / SECOND, 3),
@@ -151,7 +156,7 @@ def overlap(pairs, scheduled):
 
 
 def public_windows(measured, origin):
-    """Give times as seconds after the first launch, without the actual date."""
+    """Give times as seconds after the first launch."""
 
     def offset(value):
         if None in (value, origin):
@@ -164,19 +169,17 @@ def public_windows(measured, origin):
     }
 
 
-def public_record(trial, row, measured, origin):
-    """Return the sanitized record of one attempt, which belongs to no block."""
-    public = record(trial, row["trial"], {**row, "block": None})
-    del public["block"]
+def public_drift(trial):
+    """Return the versions that kept a trial from launching, if they did."""
     drift = read_json(trial / "drift.json")
-    public["environment_drift"] = drift and {
+    if drift is None:
+        return None
+    return {
         key: public_configuration(drift[key])
         if isinstance(drift.get(key), dict)
         else None
         for key in ("expected", "observed")
     }
-    public["windows"] = public_windows(measured, origin)
-    return public
 
 
 def export(directory, output):
@@ -186,23 +189,24 @@ def export(directory, output):
     directory = directory.resolve()
     plan = batch_plan(directory)
     schedule = plan["assignments"]
-    attempted = [
-        (trial, row, windows(trial))
-        for trial, row in zip(trial_directories(directory, plan), schedule)
-        if trial.exists()
-    ]
-    launches = [measured["attempt"][0] for *_, measured in attempted]
-    origin = min((at for at in launches if at is not None), default=None)
-    rows = [
-        public_record(trial, row, measured, origin)
-        for trial, row, measured in attempted
-    ]
+    rows = []
+    measured = []
+    for trial, assigned in zip(trial_directories(directory, plan), schedule):
+        if trial.exists():
+            row = record(trial, assigned["trial"], assigned)
+            row["environment_drift"] = public_drift(trial)
+            rows.append(row)
+            measured.append(windows(trial, row))
+    launches = [pairs["attempt"][0] for pairs in measured]
+    origin = min((start for start in launches if start is not None), default=None)
+    for row, pairs in zip(rows, measured):
+        row["windows"] = public_windows(pairs, origin)
     public = {
         "design": DESIGN,
         "assignments": schedule,
         "configuration": native_only(public_configuration(plan["configuration"])),
         "overlap": {
-            kind: overlap([measured[kind] for *_, measured in attempted], len(schedule))
+            kind: overlap([pairs[kind] for pairs in measured], len(schedule))
             for kind in WINDOWS
         },
         "summary": group_summary(rows, len(schedule)),

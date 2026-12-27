@@ -3,12 +3,28 @@
 import argparse
 import json
 import math
+import os
 import random
 import secrets
 import statistics
 import tempfile
+import threading
 import time
 from pathlib import Path
+
+
+def end_with(observer):
+    """End this controller soon after its observer, even one that was killed.
+
+    A separate thread checks, so that the workload keeps its exact duration.
+    """
+
+    def watch():
+        while os.getppid() == observer:
+            time.sleep(0.5)
+        os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def publish(
@@ -154,6 +170,9 @@ def main():
             child.add_argument("--seconds", type=float, required=True)
             child.add_argument("--literal", action="store_true")
             child.add_argument(
+                "--observer", type=int, help="End if this parent process does"
+            )
+            child.add_argument(
                 "--fixture", type=lambda value: [int(part) for part in value.split(",")]
             )
     args = parser.parse_args()
@@ -166,6 +185,8 @@ def main():
             parser.error(
                 "A fixture must contain nine distinct integers between 1 and 10000"
             )
+        if args.observer is not None:
+            end_with(args.observer)
         publish(
             args.workspace,
             args.evidence,

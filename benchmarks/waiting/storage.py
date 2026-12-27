@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import tempfile
 from contextlib import contextmanager
 
 
@@ -20,6 +21,19 @@ def write_json(path, value):
     temporary = path.with_name(path.name + ".tmp")
     temporary.write_text(json.dumps(value, indent=2) + "\n")
     os.replace(temporary, path)
+
+
+def create_json(path, value):
+    """Save a record at once, or raise FileExistsError and change nothing."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w") as staged:
+        staged.write(json.dumps(value, indent=2) + "\n")
+        staged.flush()
+        os.link(staged.name, path)
+
+
+def require_private(directory):
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Use a private directory")
 
 
 @contextmanager
