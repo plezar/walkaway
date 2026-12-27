@@ -3,7 +3,9 @@
 [Issue #77](https://github.com/plezar/walkaway/issues/77) covers the
 [27-trial comparison](../../benchmarks/waiting/results/comparison-27.md) (#70)
 and the [pinned one-hour repeat](../../benchmarks/waiting/results/pinned-hour.md)
-(#73). The earlier nine-trial pilot (#68) has its own
+(#73). The check also covers the later
+[15-minute cohort](../../benchmarks/waiting/results/current-quarter-hour.md)
+(#78), which uses the current objective and is separate from both. The earlier nine-trial pilot (#68) has its own
 [report](../../benchmarks/waiting/results/pilot-nine-trial.md),
 [trial procedure](../../benchmarks/waiting/README.md#three-strategy-pilot-64) and
 [offline report command](../../benchmarks/waiting/README.md#offline-benchmark-reports-66).
@@ -19,7 +21,7 @@ There are three different things a reader can do.
 ## Reproduce offline
 
 You need Git and [uv](https://docs.astral.sh/uv/). Clone with full history,
-because the check reads two older revisions. No Codex, ChatGPT login or private
+because the check reads the publishing revisions. No Codex, ChatGPT login or private
 file is needed. The first run may download the locked Python packages.
 
 ```sh
@@ -33,7 +35,8 @@ The command checks each cohort in two ways.
 - **Publishing harness.** It unpacks the publishing revision into a temporary
   directory and runs that revision's own analysis and plots with its own locked
   packages. It then compares today's published files with the outcome. For #70
-  that is `f1dc321` with three figures, and for #73 `bab2371` with six.
+  that is `f1dc321` with three figures, for #73 `bab2371` with six and for #78
+  `@@HASH@@` with three.
 - **Current harness.** It runs today's analysis and plots on the published
   records, so a harness change that would alter a published value is noticed.
 
@@ -63,7 +66,7 @@ publishing revision and is not recalculated from the records.
 A field that only the newer side has is listed as a later schema addition and
 does not fail. The current harness adds four to every group of #70:
 `not_attempted`, `failed`, `unsuccessful` and `handoffs`. They came with the
-harness work in #72. Both cohorts also gain `successful_medians`, `matched` and
+harness work in #72. #70 and #73 also gain `successful_medians`, `matched` and
 `end_to_end_seconds` from #78. The published files stay without them. Passages added
 to a report are listed in the same way, such as the one on the scorer of #74 in
 the #73 report.
@@ -73,7 +76,7 @@ the #73 report.
 Figures are compared line by line, ignoring whitespace at the end of a line.
 Nothing else is normalized. Matplotlib writes such whitespace, and it was
 removed from the published #73 figures in `f8ede82`. The three #70 figures
-match byte for byte. Of the six #73 figures, three match byte for byte because
+match byte for byte, and the three #78 figures match after removing it. Of the six #73 figures, three match byte for byte because
 `hour_figures.py` removes the whitespace itself, and the other three match
 after removing it.
 
@@ -83,15 +86,15 @@ coordinate in its last digit and would be reported as a changed plot.
 
 ## Revisions
 
-| | #70, 27 trials | #73, pinned hour |
-| --- | --- | --- |
-| Workload, prompts and settings | `72862c9` | `09251f9` |
-| Scoring behind the published outcomes | `f1dc321` | `09251f9`, with trial 05 reviewed by hand |
-| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` |
-| Figures comparing the cohorts | None | `1a6724c`, final set of three in `bab2371` |
-| Codex CLI | 0.179.0 | 0.180.0 |
-| App-server daemon | 0.179.0 in trials 01–20, 0.180.0 in 21–27 | 0.180.0 |
-| Seed | 70427 | 73060 |
+| | #70, 27 trials | #73, pinned hour | #78, 15 minutes |
+| --- | --- | --- | --- |
+| Workload, prompts and settings | `72862c9` | `09251f9` | `051be47` |
+| Scoring behind the published outcomes | `f1dc321` | `09251f9`, with trial 05 reviewed by hand | `051be47` |
+| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` | `@@HASH@@` |
+| Figures comparing the cohorts | None | `1a6724c`, final set of three in `bab2371` | None |
+| Codex CLI | 0.179.0 | 0.180.0 | 0.180.0 |
+| App-server daemon | 0.179.0 in trials 01–20, 0.180.0 in 21–27 | 0.180.0 | 0.180.0 |
+| Seed | 70427 | 73060 | 78015 |
 
 **Daemon change in #70.** The harness at `72862c9` looked up the installed
 daemon again for every trial, and the host updated it between trials 20 and 21.
@@ -111,6 +114,11 @@ reviewed by hand and published as correct. `9b7293f` added a rule for that
 command (#74), and `c01c8ba` kept it from delaying an overlapping simple read.
 With them the scorer gives the published outcome without the manual step.
 
+**Timing change in #78.** The harness at `051be47` overstated one field of
+trial 02, `seconds_from_work_to_turn_end`, because it counted a command that
+outlived the turn. The next commit corrected it before publication. No outcome,
+token count or delay changed.
+
 ## Rescore private evidence
 
 Scoring reads the transcripts, answer files, publication times and Walkaway job
@@ -120,10 +128,11 @@ can do the following.
 
 - Turn transcripts into the outcomes, token counts and delays of the records.
 - Repeat the scoring changes described above, or apply a newer scorer.
-- Check the evidence reviews in the two reports.
+- Check the evidence reviews in the reports.
 
 The pinned report has the [commands for #73](../../benchmarks/waiting/results/pinned-hour.md#from-the-retained-evidence),
-including the original tally of the frozen scorer. The same export works for
+including the original tally of the frozen scorer, and the 15-minute report has
+[those for #78](../../benchmarks/waiting/results/current-quarter-hour.md#from-the-retained-evidence). The same export works for
 #70 with its own directory and seed. It only reads the run directory.
 
 ```sh

@@ -694,8 +694,9 @@ procedure above.
 
 [Results and figures](results/comparison-27.md) are available for the completed cohort.
 The [pinned one-hour repeat](results/pinned-hour.md) reports nine additional trials separately.
+The [15-minute cohort](results/current-quarter-hour.md) (#78) measures the current handoff and objective, also separately.
 
-To check either publication without starting a trial, run
+To check these publications without starting a trial, run
 `uv run --locked python -m benchmarks.waiting.reproduce`. The
 [reproduction guide](../../docs/verification/waiting-reproduction.md) explains
 the check, the revisions behind each result and what needs private evidence.

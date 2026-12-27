@@ -7,6 +7,7 @@ remain separate historical evidence. Start [#69](https://github.com/plezar/walka
 after #70 closes. Exclude all disruption trials from this comparison.
 
 [Completed comparison results and figures](../../benchmarks/waiting/results/comparison-27.md)
+· [15-minute cohort with the current handoff (#78)](../../benchmarks/waiting/results/current-quarter-hour.md)
 · [Harness validation for later cohorts](waiting-harness.md)
 · [Offline reproduction](waiting-reproduction.md)
 

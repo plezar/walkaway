@@ -23,10 +23,12 @@ def main(results, cohort, output):
         analysis = paired_analysis(rows)
         repeated_comparison_figures(rows, output)
     else:
+        durations = tuple(sorted({row["seconds"] for row in rows}))
+        analysis = paired_analysis(rows, durations)
+        repeated_comparison_figures(rows, output, durations)
+    if cohort == "pinned-hour":
         from benchmarks.waiting.hour_figures import hour_figures
 
-        analysis = paired_analysis(rows, (3600,))
-        repeated_comparison_figures(rows, output, (3600,))
         hour_figures(rows, trials("comparison-27"), output)
     (output / "analysis.json").write_text(json.dumps(analysis, indent=2) + "\n")
 
