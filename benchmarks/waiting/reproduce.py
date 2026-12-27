@@ -1,4 +1,4 @@
-"""Check the published #70, #73 and #78 comparisons offline, from public data alone."""
+"""Check the published waiting comparisons offline, from public data alone."""
 
 import argparse
 import io
@@ -20,6 +20,7 @@ PUBLICATIONS = {
     "comparison-27": "f1dc321f760ca82a62e7d8674725a1abda2f9a1f",
     "pinned-hour": "bab23715b6baff75e69f640e091e9e5cffdf0ed5",
     "current-quarter-hour": "55bac3bbe279213e41fa80cdc70ff0e86333d299",
+    "current-two-and-sixty-minutes": "98d61eb097181f7cf6ffe96d89eb3ad5bfd05007",
 }
 
 

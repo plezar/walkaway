@@ -38,8 +38,8 @@ The command checks each cohort in two ways.
 - **Publishing harness.** It unpacks the publishing revision into a temporary
   directory and runs that revision's own analysis and plots with its own locked
   packages. It then compares today's published files with the outcome. For #70
-  that is `f1dc321` with three figures, for #73 `bab2371` with six and for #78
-  `55bac3b` with three.
+  that is `f1dc321` with three figures, for #73 `bab2371` with six, for #78
+  `55bac3b` with three and for #82 `98d61eb` with three.
 - **Current harness.** It runs today's analysis and plots on the published
   records, so a harness change that would alter a published value is noticed.
 
@@ -79,25 +79,26 @@ the #73 report.
 Figures are compared line by line, ignoring whitespace at the end of a line.
 Nothing else is normalized. Matplotlib writes such whitespace, and it was
 removed from the published #73 figures in `f8ede82`. The three #70 figures
-match byte for byte, and the three #78 figures match after removing it. Of the six #73 figures, three match byte for byte because
+match byte for byte, and the three figures each of #78 and #82 match after
+removing it. Of the six #73 figures, three match byte for byte because
 `hour_figures.py` removes the whitespace itself, and the other three match
 after removing it.
 
-Personal matplotlib settings are ignored. Verified on 2026-12-26 on macOS arm64
-with Python 3.13. Other platforms were not tried. Rounding there could move a
+Personal matplotlib settings are ignored. Verified on 2026-12-26, and with #82 on
+2026-12-27, on macOS arm64 with Python 3.13. Other platforms were not tried. Rounding there could move a
 coordinate in its last digit and would be reported as a changed plot.
 
 ## Revisions
 
-| | #70, 27 trials | #73, pinned hour | #78, 15 minutes |
-| --- | --- | --- | --- |
-| Workload, prompts and settings | `72862c9` | `09251f9` | `051be47` |
-| Scoring behind the published outcomes | `f1dc321` | `09251f9`, with trial 05 reviewed by hand | `051be47` |
-| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` | `55bac3b` |
-| Figures comparing the cohorts | None | `1a6724c`, final set of three in `bab2371` | None |
-| Codex CLI | 0.179.0 | 0.180.0 | 0.180.0 |
-| App-server daemon | 0.179.0 in trials 01–20, 0.180.0 in 21–27 | 0.180.0 | 0.180.0 |
-| Seed | 70427 | 73060 | 78015 |
+| | #70, 27 trials | #73, pinned hour | #78, 15 minutes | #82, 2 and 60 minutes |
+| --- | --- | --- | --- | --- |
+| Workload, prompts and settings | `72862c9` | `09251f9` | `051be47` | `051be47` |
+| Scoring behind the published outcomes | `f1dc321` | `09251f9`, with trial 05 reviewed by hand | `051be47` | `98d61eb` |
+| Records and first three figures | `f1dc321` | `c7f3ce8`, whitespace removed in `f8ede82` | `55bac3b` | `98d61eb` |
+| Figures comparing the cohorts | None | `1a6724c`, final set of three in `bab2371` | None | None |
+| Codex CLI | 0.179.0 | 0.180.0 | 0.180.0 | 0.180.0 |
+| App-server daemon | 0.179.0 in trials 01–20, 0.180.0 in 21–27 | 0.180.0 | 0.180.0 | 0.180.0 |
+| Seed | 70427 | 73060 | 78015 | 82002 |
 
 **Daemon change in #70.** The harness at `72862c9` looked up the installed
 daemon again for every trial, and the host updated it between trials 20 and 21.
