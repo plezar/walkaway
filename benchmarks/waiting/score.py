@@ -11,27 +11,31 @@ MILLISECOND = 1_000_000
 # Codex stamps the start of a command late, by roughly 0.1 s in the retained
 # trials. A stamp this much later than the write cannot be explained by that.
 START_LAG = 1_000 * MILLISECOND
+STATUS_THEN_RESULT = re.compile(r"walkaway status *(&&|;) *cat (\./)?result\.json")
+
+
+def _script(item):
+    """The text that the shell runs, without the shell that wraps it."""
+    text = item.get("command", "")
+    try:
+        words = shlex.split(text)
+    except ValueError:
+        return text
+    return words[2] if len(words) == 3 and words[1] in ("-c", "-lc") else text
 
 
 def _command(item):
     """Recognize simple shell commands without executing or expanding them."""
     try:
-        words = shlex.split(item.get("command", ""))
-        if len(words) == 3 and words[1] in ("-c", "-lc"):
-            words = shlex.split(words[2])
-        return words
+        return shlex.split(_script(item))
     except ValueError:
         return []
 
 
 def invocations(item):
     """List the simple commands that a shell command line would run."""
-    text = item.get("command", "")
     try:
-        words = shlex.split(text)
-        if len(words) == 3 and words[1] in ("-c", "-lc"):
-            text = words[2]
-        lexer = shlex.shlex(text, posix=True, punctuation_chars=";&|()\n")
+        lexer = shlex.shlex(_script(item), posix=True, punctuation_chars=";&|()\n")
         lexer.whitespace = " \t\r"
         lexer.whitespace_split = True
         lexer.commenters = ""
@@ -64,6 +68,16 @@ def _reads_saved_output_then_result(words):
         and words[1].endswith(".out")
         and words[2:] in (["&&", "cat", "result.json"], ["&&", "cat", "./result.json"])
     )
+
+
+def _checks_status_then_reads_result(item):
+    """Whether the command checks the status, and then reads only the result.
+
+    After a semicolon the read runs even if the check failed. The output then
+    lacks the status list, which `_shows_status_then` requires. The unparsed
+    text shows whether the separator is quoted.
+    """
+    return STATUS_THEN_RESULT.fullmatch(_script(item).strip()) is not None
 
 
 def _shows_status_then(output, value):
@@ -253,8 +267,7 @@ def score(
                 inspections.append((at, at))
             elif (
                 literal
-                and words[:4] == ["walkaway", "status", "&&", "cat"]
-                and words[4:] in (["result.json"], ["./result.json"])
+                and _checks_status_then_reads_result(item)
                 and began >= available
                 and _shows_status_then(item["aggregatedOutput"], values)
             ):

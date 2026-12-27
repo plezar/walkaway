@@ -73,7 +73,15 @@ def test_status_check_and_result_read_in_one_command_is_correct(trial):
 
 
 @pytest.mark.parametrize(
-    "text", [f"/bin/zsh -c '{READ}'", "walkaway status && cat ./result.json"]
+    "text",
+    [
+        f"/bin/zsh -c '{READ}'",
+        "walkaway status && cat ./result.json",
+        # The form that left trial 10 of #82 unresolved.
+        "/bin/zsh -c 'walkaway status; cat result.json'",
+        "walkaway status ; cat ./result.json",
+        "walkaway status;cat result.json",
+    ],
 )
 def test_equivalent_spellings_are_recognized(trial, text):
     read_with(trial, text)
@@ -95,6 +103,7 @@ def test_failed_read_is_not_an_inspection(trial):
     assert unverified(trial)["inspected"] is False
 
 
+@pytest.mark.parametrize("text", [READ, "walkaway status; cat result.json"])
 @pytest.mark.parametrize(
     "output",
     [
@@ -124,15 +133,24 @@ def test_failed_read_is_not_an_inspection(trial):
         "value-before-status",
     ],
 )
-def test_output_without_exactly_status_and_the_result_is_unresolved(trial, output):
-    read_with(trial, output=output.replace("VALUE", value(trial)))
+def test_output_without_exactly_status_and_the_result_is_unresolved(
+    trial, output, text
+):
+    read_with(trial, text, output=output.replace("VALUE", value(trial)))
     assert unverified(trial)["inspected"] is False
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "walkaway status; cat result.json",
+        "walkaway status; cat other.json",
+        # Quoted, these are not separators but arguments or a command name.
+        "walkaway status \\; cat result.json",
+        "walkaway 'status; cat' result.json",
+        "'walkaway status; cat result.json'",
+        "walkaway status '&&' cat result.json",
+        "walkaway status; sleep 1; cat result.json",
+        "walkaway status; cat result.json; python3 task.py submit {value}",
         "walkaway status || cat result.json",
         "walkaway status & cat result.json",
         "walkaway status --all && cat result.json",

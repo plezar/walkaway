@@ -490,15 +490,17 @@ initiation, or the later submission initiation if the data arrived during a
 previously started read. Combined automatic calculation and submission
 commands cannot establish this sequence.
 
-For the literal task the scorer also recognizes three commands that read
+For the literal task the scorer also recognizes four commands that read
 something else before the result:
 
 - `walkaway status && cat <saved output>.out && cat result.json`
 - `cat <saved output>.out && cat result.json`
 - `walkaway status && cat result.json`
+- `walkaway status; cat result.json` (since #82)
 
-The command must begin after publication and exit zero. In the first two forms
-the last line of its output must be the published value. In the third its
+The command must begin after publication and exit zero. After a semicolon the
+exit status covers only the read, and the output shows that the check worked. In the first two forms
+the last line of its output must be the published value. In the other two its
 output must be the status list followed by exactly the published value. The
 start of the read itself is unknown, so detection uses the command's completion
 as an upper bound. No other command chain counts as an inspection.
@@ -694,7 +696,9 @@ procedure above.
 
 [Results and figures](results/comparison-27.md) are available for the completed cohort.
 The [pinned one-hour repeat](results/pinned-hour.md) reports nine additional trials separately.
-The [15-minute cohort](results/current-quarter-hour.md) (#78) measures the current handoff and objective, also separately.
+The primary benchmark of the current handoff and objective is a separate set of 27 later trials: the
+[15-minute cohort](results/current-quarter-hour.md) (#78) and the
+[2- and 60-minute cohort](results/current-two-and-sixty-minutes.md) (#82).
 
 To check these publications without starting a trial, run
 `uv run --locked python -m benchmarks.waiting.reproduce`. The

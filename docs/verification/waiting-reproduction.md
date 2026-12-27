@@ -3,9 +3,12 @@
 [Issue #77](https://github.com/plezar/walkaway/issues/77) covers the
 [27-trial comparison](../../benchmarks/waiting/results/comparison-27.md) (#70)
 and the [pinned one-hour repeat](../../benchmarks/waiting/results/pinned-hour.md)
-(#73). The check also covers the later
+(#73). The check also covers two later cohorts, which use the current objective
+and are separate from both: the
 [15-minute cohort](../../benchmarks/waiting/results/current-quarter-hour.md)
-(#78), which uses the current objective and is separate from both. The earlier nine-trial pilot (#68) has its own
+(#78) and the
+[2- and 60-minute cohort](../../benchmarks/waiting/results/current-two-and-sixty-minutes.md)
+(#82). The earlier nine-trial pilot (#68) has its own
 [report](../../benchmarks/waiting/results/pilot-nine-trial.md),
 [trial procedure](../../benchmarks/waiting/README.md#three-strategy-pilot-64) and
 [offline report command](../../benchmarks/waiting/README.md#offline-benchmark-reports-66).
@@ -119,6 +122,12 @@ trial 02, `seconds_from_work_to_turn_end`, because it counted a command that
 outlived the turn. The next commit corrected it before publication. No outcome,
 token count or delay changed.
 
+**Scoring change in #82.** The scorer at `051be47` left trial 10 unresolved,
+because it did not know `walkaway status; cat result.json`. The publishing
+commit added a rule for that command. The one-hour Walkaway count went from 2/3
+to 3/3, and no trial of #78 changed. The timing correction of #78 also applies
+to this trial.
+
 ## Rescore private evidence
 
 Scoring reads the transcripts, answer files, publication times and Walkaway job
@@ -131,8 +140,10 @@ can do the following.
 - Check the evidence reviews in the reports.
 
 The pinned report has the [commands for #73](../../benchmarks/waiting/results/pinned-hour.md#from-the-retained-evidence),
-including the original tally of the frozen scorer, and the 15-minute report has
-[those for #78](../../benchmarks/waiting/results/current-quarter-hour.md#from-the-retained-evidence). The same export works for
+including the original tally of the frozen scorer, the 15-minute report has
+[those for #78](../../benchmarks/waiting/results/current-quarter-hour.md#from-the-retained-evidence)
+and the 2- and 60-minute report has
+[those for #82](../../benchmarks/waiting/results/current-two-and-sixty-minutes.md#from-the-retained-evidence). The same export works for
 #70 with its own directory and seed. It only reads the run directory.
 
 ```sh
