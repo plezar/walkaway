@@ -113,12 +113,17 @@ def attempt_each(directory, trials, launch):
 
 def freeze_attempts(directory, plan):
     """Save the plan of a run whose attempts are never repeated."""
+    if directory.stat().st_mode & 0o077:
+        raise ValueError("Use a private directory")
     settings = plan["configuration"]
     if missing := [key for key, value in settings.items() if value is None]:
         raise RuntimeError(f"Missing or modified: {', '.join(missing)}")
-    if (directory / "plan.json").exists():
-        raise ValueError("Use a new directory. Attempts are never repeated")
-    write_json(directory / "plan.json", plan)
+    try:
+        # Created exclusively, so that a second runner cannot replace the plan.
+        with (directory / "plan.json").open("x") as file:
+            file.write(json.dumps(plan, indent=2) + "\n")
+    except FileExistsError as error:
+        raise ValueError("Use a new directory. Attempts are never repeated") from error
 
 
 def trial_directory(directory, index, strategy):
@@ -216,6 +221,27 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
             write_json(finished, {"failed": (trial / "failure.txt").exists()})
 
 
+def close_open_trials(trials, record, retire):
+    """Close each trial that never finished, with the evidence it has.
+
+    `retire` stops what the trial left running.
+    """
+    names = []
+    for trial in trials:
+        if not trial.exists() or (trial / "finished.json").exists():
+            continue
+        with exclusive(
+            trial / "observer.lock", f"{trial.name} is still being observed"
+        ):
+            retire(trial)
+            write_json(
+                trial / "finished.json",
+                {"failed": (trial / "failure.txt").exists(), "reconciled": record},
+            )
+        names.append(trial.name)
+    return names
+
+
 def reconcile_run(directory, note, retire):
     """Accept reviewed stops and open trials so that the run can resume.
 
@@ -231,17 +257,9 @@ def reconcile_run(directory, note, retire):
                 write_json(stop / "reconciled.json", record)
                 names.append(stop.name)
         plan = json.loads((directory / "plan.json").read_text())
-        for index, row in enumerate(plan["assignments"], 1):
-            trial = trial_directory(directory, index, row["strategy"])
-            if not trial.exists() or (trial / "finished.json").exists():
-                continue
-            with exclusive(
-                trial / "observer.lock", f"{trial.name} is still being observed"
-            ):
-                retire(trial)
-                write_json(
-                    trial / "finished.json",
-                    {"failed": (trial / "failure.txt").exists(), "reconciled": record},
-                )
-            names.append(trial.name)
+        trials = [
+            trial_directory(directory, index, row["strategy"])
+            for index, row in enumerate(plan["assignments"], 1)
+        ]
+        names += close_open_trials(trials, record, retire)
     return names

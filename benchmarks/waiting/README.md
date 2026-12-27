@@ -608,6 +608,71 @@ uv run python -m benchmarks.waiting.delegation_trials export "$directory" /tmp/d
 New runs of every suite share one objective, `OBJECTIVE` in `native_trial.py`.
 Published runs used earlier wording, which their records retain.
 
+## Parallel Native trials (#85)
+
+A batch runs a chosen number of Native trials side by side, all for the same
+duration. It answers how often the Native strategy succeeds, and nothing about
+the other strategies. Use a new private directory with a short path, and run
+from a dedicated worktree without uncommitted changes:
+
+```sh
+directory=$(mktemp -d /tmp/w85.XXXXXX)
+walkaway run --label "Three parallel Native trials: 1 hour" -- uv run python -m benchmarks.waiting.native_trials run "$directory" --trials 3 --seconds 3600
+```
+
+`--trials` takes two or more, and `--seconds` any positive whole number. Before
+the first launch, `plan.json` freezes the count, duration, assignments, prompt,
+settings and versions. Each trial compares them with its actual environment,
+as in the [comparison](#frozen-environment). Each has a new
+Conversation, daemon, Codex home, workspace and random literal string. The
+prompt, the concealed duration and the scoring are those of the Native trials
+in #82. Walkaway may delegate the batch, but it is unavailable inside a trial.
+
+Each trial is attempted once. The runner refuses a directory that already
+holds a plan, so after an uncertain handoff it is safe to run the same command
+again. A failed trial, including one whose environment had drifted, keeps its
+evidence. It is not replaced and does not stop the others. There is no quota
+gate, and a usage limit can end several trials at once.
+
+After the Wake-up, export every attempt to a new file:
+
+```sh
+uv run python -m benchmarks.waiting.native_trials export "$directory" /tmp/w85-export/measurements.json
+```
+
+The command also prints why each unsuccessful attempt did not count. If the
+runner was killed, its trials stay open and are exported with the reason
+`incomplete_record`. Close them to stop their daemons and remove their copied
+credentials, then export again to another file:
+
+```sh
+uv run python -m benchmarks.waiting.native_trials close "$directory" "The computer restarted"
+```
+
+A trial that is still being observed cannot be closed. Check for leftover
+`task.py start` and `workload.py publish` processes, as after an interrupted
+comparison.
+
+The export has the allowlisted trial records of the comparison, with
+`"design": "parallel-native"`. It has no seed, blocks or paired differences,
+because the trials share one time window and one account. Do not merge them into a
+randomized cohort. `summary` covers the whole batch.
+
+`overlap` shows whether the trials really ran side by side, from three windows
+of each trial. `windows` gives them in seconds after the first launch.
+
+| Window | From | To |
+| --- | --- | --- |
+| `attempt` | The runner starts preparing the trial | Its daemon is retired |
+| `conversation` | The observer's first event | Its last event, if the ending was confirmed |
+| `workload` | The computation starts | Its result is published |
+
+`peak_concurrent` counts the most windows open at once and `measured` the
+windows with both ends. `shared_seconds` is the time that all of them have in
+common. It and `all_overlapped` are null unless every scheduled trial was
+measured. Use `conversation` or `workload` to establish overlap, since an
+attempt also includes setup.
+
 ## Offline benchmark reports (#66)
 
 Regenerate a report from an ordered array of sanitized summaries, without

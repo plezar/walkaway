@@ -118,6 +118,42 @@ def matched_differences(baseline, walkaway, metric):
     return {"differences": differences, **summary_median(differences)}
 
 
+def group_summary(rows, scheduled):
+    """Account for every attempt of one group, without comparing it to another."""
+    count = sum(row["status"] == "correct" for row in rows)
+    totals = [measurement(row, "total_tokens") for row in rows]
+    return {
+        **count_outcomes(rows, scheduled),
+        "unsuccessful": [
+            {
+                "trial": row["trial"],
+                "status": row["status"],
+                "reasons": failure_reasons(row),
+            }
+            for row in rows
+            if row["status"] != "correct"
+        ],
+        "handoffs": total_handoffs(rows),
+        "inspected": sum(row.get("inspected") is True for row in rows),
+        "wrong_answers": sum(
+            row.get("outcome", {}).get("incorrect_result") is True for row in rows
+        ),
+        "early_stops": sum(
+            row.get("outcome", {}).get("abandoned") is True for row in rows
+        ),
+        "other_failures": sum(row.get("failure") is True for row in rows),
+        "medians": metric_medians(rows, ATTEMPT_METRICS),
+        "tokens_per_correct": sum(totals) / count
+        if count
+        and len(rows) == scheduled
+        and all(value is not None for value in totals)
+        else None,
+        "successful_medians": metric_medians(
+            [row for row in rows if row["status"] == "correct"], MATCHED_METRICS
+        ),
+    }
+
+
 def paired_analysis(records, durations=DURATIONS):
     analysis = {}
     for seconds in durations:
@@ -128,8 +164,6 @@ def paired_analysis(records, durations=DURATIONS):
         }
         result = analysis[str(seconds)] = {}
         for strategy, rows in groups.items():
-            count = sum(row["status"] == "correct" for row in rows)
-            totals = [measurement(row, "total_tokens") for row in rows]
             matched = {}
             if strategy != "walkaway":
                 matched = {
@@ -138,41 +172,16 @@ def paired_analysis(records, durations=DURATIONS):
                 }
             unpaired = {"differences": [], "median": None, "n": 0}
             paired = matched.get("total_tokens", unpaired)
+            summary = group_summary(rows, BLOCKS)
+            # Kept last, in the order of the published cohorts.
+            successful = summary.pop("successful_medians")
             result[strategy] = {
-                **count_outcomes(rows, BLOCKS),
-                "unsuccessful": [
-                    {
-                        "trial": row["trial"],
-                        "status": row["status"],
-                        "reasons": failure_reasons(row),
-                    }
-                    for row in rows
-                    if row["status"] != "correct"
-                ],
-                "handoffs": total_handoffs(rows),
-                "inspected": sum(row.get("inspected") is True for row in rows),
-                "wrong_answers": sum(
-                    row.get("outcome", {}).get("incorrect_result") is True
-                    for row in rows
-                ),
-                "early_stops": sum(
-                    row.get("outcome", {}).get("abandoned") is True for row in rows
-                ),
-                "other_failures": sum(row.get("failure") is True for row in rows),
-                "medians": metric_medians(rows, ATTEMPT_METRICS),
-                "tokens_per_correct": sum(totals) / count
-                if count
-                and len(rows) == BLOCKS
-                and all(value is not None for value in totals)
-                else None,
+                **summary,
                 # Published cohorts have these three. They repeat `matched`.
                 "paired_differences": paired["differences"],
                 "paired_median": paired["median"],
                 "eligible_pairs": paired["n"],
-                "successful_medians": metric_medians(
-                    [row for row in rows if row["status"] == "correct"],
-                    MATCHED_METRICS,
-                ),
+                "successful_medians": successful,
                 **({"matched": matched} if matched else {}),
             }
     return analysis

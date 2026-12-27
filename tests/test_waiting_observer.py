@@ -33,8 +33,9 @@ DISCONNECT = {
 class Daemon:
     """An app server whose agent follows a script instead of a model."""
 
-    def __init__(self, trial, jobs, shell_path, agent, quota):
+    def __init__(self, trial, jobs, shell_path, agent, quota, thread=THREAD):
         self.trial = trial
+        self.thread = thread
         self.jobs = jobs
         self.shell_path = shell_path
         self.workspace = trial / "workspace"
@@ -84,7 +85,7 @@ class Daemon:
                 "modelProvider": "openai",
                 "model": native_trial.MODEL,
                 "reasoningEffort": "low",
-                "thread": {"id": THREAD},
+                "thread": {"id": self.thread},
             },
             "thread/read": {
                 "thread": {"status": {"type": self.status}, "turns": self.turns}
@@ -93,7 +94,9 @@ class Daemon:
 
     def notify(self, method, **params):
         self.socket.send(
-            json.dumps({"method": method, "params": {"threadId": THREAD, **params}})
+            json.dumps(
+                {"method": method, "params": {"threadId": self.thread, **params}}
+            )
         )
 
     def turn(self, *steps, error=None):

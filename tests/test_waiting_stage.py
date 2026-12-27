@@ -291,7 +291,7 @@ echo "$*" >> {tmp_path}/codex.log
 case "$*" in
   "app-server daemon start") [ ! -e {tmp_path}/broken-start ] ;;
   --version) echo "codex-cli $(cat {tmp_path}/cli)" ;;
-  "app-server daemon version") [ ! -e {tmp_path}/broken-version ] || {{ cat {tmp_path}/broken-version; exit; }}; printf '{{"status":"%s","cliVersion":"%s","appServerVersion":"%s"}}' "$([ -e {tmp_path}/broken-start ] && echo stopped || echo running)" "$(cat {tmp_path}/cli)" "$(cat {tmp_path}/daemon)" ;;
+  "app-server daemon version") [ ! -e {tmp_path}/broken-version ] || {{ cat {tmp_path}/broken-version; exit; }}; printf '{{"status":"%s","cliVersion":"%s","appServerVersion":"%s","socketPath":"%s"}}' "$([ -e {tmp_path}/broken-start ] && echo stopped || echo running)" "$(cat {tmp_path}/cli)" "$(cat {tmp_path}/daemon)" "$(cat "$CODEX_HOME/../socket" 2>/dev/null)" ;;
 esac
 """
     )

@@ -4,7 +4,7 @@
 of the [27-trial comparison](waiting-after-pilot.md) for another one-hour
 cohort. All checks here ran offline on 2026-12-23. No model was called and no
 new trial was run. The error endings of #83 were checked the same way on
-2026-12-27.
+2026-12-27, and so was the parallel Native batch of #85.
 
 ## Outcomes
 
@@ -76,12 +76,13 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Quota timeouts, pending work, outstanding Wake-ups and late turns | `test_waiting_observer.py` |
 | Conversations that end in an error, with and without the usage limit | `test_waiting_observer.py`, `test_waiting_outcomes.py` |
 | Frozen versions, drift, missing releases, usage-limit stops, progression and recovery | `test_waiting_stage.py` |
+| Parallel Native trials: overlap, isolation, failing peers, killed runners, repeats and export | `test_waiting_native_trials.py` |
 | Answer writes before, during and after their submission | `test_waiting_score.py`, `test_waiting_submission_timing.py` |
 | Published outcomes against retained evidence | `test_waiting_recheck.py` |
 | Complete public allowlist | `test_waiting_privacy.py` |
 
-The observer tests run the real observer, controller and task against a
-scripted app server. They do not show that a current Codex release behaves like
+The observer tests, and one test of a parallel batch, run the real observer,
+controller and task against a scripted app server. They do not show that a current Codex release behaves like
 the script. The launch tests use stub binaries and native trials only, so the
 launchd monitor setup of a Walkaway trial is not covered offline.
 
