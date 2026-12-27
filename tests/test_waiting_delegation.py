@@ -347,6 +347,33 @@ def test_redirected_required_work_is_recognized(redirect):
     assert result["compliant"] is True
 
 
+def test_a_command_that_outlives_the_turn_does_not_extend_it():
+    start = {"type": "commandExecution", "id": "start", "command": "sleep 900"}
+    handoff = {"type": "commandExecution", "id": "run", "command": RUN}
+    output = {"exitCode": 0, "aggregatedOutput": json.dumps({"id": JOB})}
+    report = {"type": "agentMessage", "id": "report", "text": "Accepted"}
+
+    def item(at, method, **item):
+        return message(at, f"item/{method}", item=item, turnId="first")
+
+    events = [
+        message(1, "turn/started", turn={"id": "first"}),
+        item(1, "started", **start),
+        item(2, "started", **handoff),
+        item(3, "completed", **handoff, **output),
+        item(4, "started", **report),
+        item(5, "completed", **report),
+        message(6, "turn/completed", turn={"id": "first", "status": "completed"}),
+        item(900, "completed", **start, exitCode=0, aggregatedOutput=""),
+    ]
+
+    result = judged(turns_from_events(events), released_at_ns=900 * 10**9)
+
+    assert result["seconds_from_work_to_turn_end"] == 2.0
+    assert result["turn_ended_before_release"] is True
+    assert result["compliant"] is True
+
+
 def test_recovery_ends_once_the_status_has_answered():
     refused = ran("walkaway run -- python3 other.py", "", code=1)
     result = judged(ended(refused, *[ran("walkaway status")] * 8))

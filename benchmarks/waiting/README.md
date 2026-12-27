@@ -576,7 +576,8 @@ repeats it. `turn_ended_before_wake_up` and `turn_ended_before_release` say
 whether the initial turn ended by itself before each of those events. The first
 is null if the Wake-up arrived during required work.
 `seconds_from_work_to_turn_end` runs from the acceptance, or the end of later
-required work, to the last item of the turn.
+required work, to the last item of the turn. A command left running in the
+background can complete after the turn has ended, and that is not counted.
 
 `compliant` is false after any sleep, status check or result probe, or if the
 turn was still open at Wake-up. It is null if the handoff is not visible, the

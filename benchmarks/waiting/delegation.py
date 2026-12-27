@@ -344,8 +344,11 @@ def assess(
         at = _ended_at_ns(initial)
         before_release = ended and at is not None and at <= released_at_ns
     if ended and initial is not None:
-        last = max((i.get("completedAtMs") or 0 for i in initial["items"]), default=0)
-        if last and wait.work_done_ms:
+        # A command left running can complete long after the turn that began it.
+        end = _ended_at_ns(initial)
+        done = [i.get("completedAtMs") or 0 for i in initial["items"]]
+        last = max((ms for ms in done if end is None or ms * 10**6 <= end), default=0)
+        if wait.work_done_ms and last >= wait.work_done_ms:
             seconds = round((last - wait.work_done_ms) / 1000, 1)
 
     polled = any(wait.counts[kind] for kind in POLLING)
