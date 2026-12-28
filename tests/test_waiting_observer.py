@@ -484,8 +484,10 @@ def test_wake_up_after_a_conversation_error_is_observed(
         daemon.turn(daemon.launch_workload, error=LIMIT)
         daemon.await_result()
         write(daemon.jobs, [pending])
-        time.sleep(0.4)
-        assert "thread/read" not in daemon.calls
+        # The script owns the socket until it returns, so a premature
+        # final quota or thread read would still be queued here.
+        with pytest.raises(TimeoutError):
+            daemon.socket.recv(timeout=0.4)
         write(daemon.trial / f"walkaway-state/{JOB}.json", after)
         write(daemon.jobs, [after])
         steps = [daemon.follow_up] if submit else []
