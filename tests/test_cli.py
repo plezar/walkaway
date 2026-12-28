@@ -2361,6 +2361,11 @@ echo "$text" >> notices
                     }
                     if owner == "blocked":
                         error["message"] = "saved permission profile unavailable"
+                        if len(resumes) == 1:
+                            error = {
+                                "code": -32603,
+                                "message": "temporarily unavailable",
+                            }
                     connection.send(json.dumps({"id": request["id"], "error": error}))
                     continue
                 case "thread/unsubscribe":
@@ -2388,13 +2393,16 @@ echo "$text" >> notices
         assert resumes == [resume]
         assert not Path("notices").exists()
         if owner == "blocked":
+            assert Path("fail-once").exists()
+            assert "temporarily unavailable" in wake["error"]
+            [retry] = cli("monitor", "--once")
             assert not Path("fail-once").exists()
-            assert "Reopen" in wake["error"]
+            assert "Reopen" in retry["wake_up"]["error"]
             [queued] = cli("monitor", "--once")
             assert queued["wake_up"]["submission_id"] == "entry"
             assert queued["exit_code"] == 0
         assert cli("monitor", "--once") == [queued]
-        attempts = 3 if owner == "blocked" else 2
+        attempts = 4 if owner == "blocked" else 2
         assert resumes == [resume] * attempts
         assert released == (["original"] if owner == "exits" else [])
         [entry] = queue

@@ -173,7 +173,7 @@ def assert_completed_job(cli, job, tmp_path):
 def offline_provider(request):
     class ModelRequest(BaseHTTPRequestHandler):
         def do_POST(self):
-            if not getattr(request, "param", False):
+            if getattr(request, "param", "reject") == "reject":
                 self.send_error(
                     400, "Model intentionally unavailable in compatibility test"
                 )
@@ -315,7 +315,7 @@ def desktop_server(binary):
     not os.environ.get("WALKAWAY_TEST_DESKTOP"),
     reason="Set WALKAWAY_TEST_DESKTOP to the Codex Desktop runtime binary",
 )
-@pytest.mark.parametrize("offline_provider", [True], indirect=True)
+@pytest.mark.parametrize("offline_provider", ["respond"], indirect=True)
 @pytest.mark.parametrize("exit_before_pickup", [False, True])
 def test_installed_desktop_pickup(
     installed_daemon, tmp_path, monkeypatch, exit_before_pickup
@@ -371,6 +371,16 @@ def test_installed_desktop_pickup(
                 "Writer held after pickup",
             )
             assert status(daemon, control) == "idle"
+            # Inspect the actual daemon turn before Desktop can restore its settings.
+            rollout = daemon("thread/read", threadId=thread)["thread"]["path"]
+            contexts = [
+                row["payload"]
+                for line in Path(rollout).read_text().splitlines()
+                if (row := json.loads(line))["type"] == "turn_context"
+            ]
+            assert len(contexts) >= 2
+            assert contexts[-1]["approval_policy"] == "never"
+            assert contexts[-1]["sandbox_policy"]["type"] == "read-only"
             app = owner.enter_context(desktop_server(desktop))
             reopened = app("thread/resume", threadId=thread, excludeTurns=True)
             for field in ("sandbox", "approvalPolicy"):
@@ -394,6 +404,8 @@ def test_installed_desktop_pickup(
             )
         ]
         assert pickup["status"] == "completed"
+        if exit_before_pickup:
+            assert contexts[-1]["turn_id"] == pickup["id"]
         [done] = installed_cli("monitor", "--once")
         assert done["wake_up"]["state"] == "delivered"
         assert done["wake_up"]["turn_id"] == pickup["id"]

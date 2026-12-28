@@ -128,11 +128,12 @@ conversation with its saved permissions subject to current policy. Walkaway
 releases its subscription and requests a one-second idle unload delay for
 that resume so you can reopen the conversation promptly after the turn.
 
-If the daemon needs your help, Walkaway posts a macOS notification naming
+Walkaway retries temporary errors on the next monitor pass. If the daemon
+needs your help, Walkaway posts a macOS notification naming
 the job and conversation. Reopen that conversation in Codex Desktop and let
 it finish the current turn. The queued Wake-up and job evidence are saved.
 Use `walkaway status` to check delivery and inspect the agent’s follow-up
-separately. Run the job only once.
+separately. The existing job needs no new submission.
 
 ### Claude Code permissions and compatibility
 

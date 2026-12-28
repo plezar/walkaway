@@ -274,6 +274,9 @@ def resume_queued(call, thread_id, wake_id):
         if cursor is None:
             return
 
+    fallback = (
+        f"Reopen conversation {thread_id} in Codex Desktop to receive its Wake-up."
+    )
     try:
         status = read_thread_status(
             call,
@@ -283,19 +286,16 @@ def resume_queued(call, thread_id, wake_id):
             config={"thread_unload_delay_secs": 1},
         )
     except RPCError as error:
-        if error.args[0] == {
-            "code": -32600,
-            "message": f"thread {thread_id} already has an active writer",
-        }:
+        reply = error.args[0]
+        if reply["code"] not in {-32600, -32602}:
+            # A transient daemon failure can clear on the next monitor pass.
+            raise
+        if reply["message"] == f"thread {thread_id} already has an active writer":
             return
-        raise lifecycle.Unreachable(
-            f"Reopen conversation {thread_id} in Codex Desktop to receive its Wake-up."
-        ) from error
+        raise lifecycle.Unreachable(fallback) from error
     call("thread/unsubscribe", threadId=thread_id)
     if status in {"notLoaded", "systemError"}:
-        raise lifecycle.Unreachable(
-            f"Reopen conversation {thread_id} in Codex Desktop to receive its Wake-up."
-        )
+        raise lifecycle.Unreachable(fallback)
 
 
 def verify_desktop_queue(call, thread_id, history):

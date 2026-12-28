@@ -286,8 +286,9 @@ bundled Codex binary. With the Desktop server running, the daemon's competing
 resume returned `already has an active writer`. Desktop picked up the queued
 message while idle. In the second run, Desktop exited with the original
 submission still queued. The next monitor pass let the daemon process it.
-Within ten seconds the daemon had unloaded the conversation and Desktop
-could reopen it with the saved read-only sandbox and approval policy.
+The daemon turn's recorded context retained the read-only sandbox and
+`never` approval policy. Within ten seconds the daemon had unloaded the
+conversation and Desktop could reopen it with those same settings.
 An unrelated unsubscribed conversation stayed idle on the daemon.
 
 Both histories contained the seed turn and exactly one completed Wake-up
