@@ -93,7 +93,8 @@ esac
         if now is None:
             return json.loads(subprocess.check_output(["walkaway", *args]))
         # Enter through the CLI with a fixed clock. For continuous mode, stop
-        # at the first sleep so a test can drive individual scheduled passes.
+        # at the monitor's first sleep so a test can drive individual scheduled
+        # passes. subprocess also sleeps, while a finished command exits.
         driver = """
 import sys
 import time
@@ -102,7 +103,12 @@ _, now, continuous, *args = sys.argv
 sys.argv = ["walkaway", *args]
 time.time = lambda: float(now)
 if continuous == "True":
-    time.sleep = lambda _: sys.exit(0)
+    wait = time.sleep
+    def sleep(seconds):
+        if sys._getframe(1).f_globals["__name__"] == "walkaway.cli":
+            sys.exit(0)
+        wait(seconds)
+    time.sleep = sleep
 main()
 """
         output = subprocess.check_output(
