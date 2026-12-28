@@ -77,9 +77,11 @@ by a background tool or a previous turn), register a policy-only watch using
 its existing run reference and outcome evidence. Never pass its start command
 to Walkaway again.
 
-In Codex Desktop, keep the original conversation open. A queued Wake-up
-waits for the current turn to finish. If status shows `queued`, the handoff
-is accepted. Reopen that same conversation if needed. Delivery is confirmed
+In Codex Desktop, a queued Wake-up waits for the current turn to finish.
+If Desktop closes, the shared daemon can resume the original conversation
+with its saved permissions. If status shows `queued`, the handoff is
+accepted. If Walkaway requests intervention, ask the user to reopen that
+conversation in Desktop for pickup. Delivery is confirmed
 by the matching user message. Check the saved outcome before acting.
 If preflight refuses the handoff, report the failed check and follow the
 project’s resource rules for ordinary execution. Use an open Desktop

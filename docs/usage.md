@@ -121,9 +121,18 @@ compatible Codex versions or a CLI conversation on the shared daemon.
 Desktop checks its queue when idle. A busy conversation finishes the current
 turn first. A job can show `succeeded` while `wake_up.state` is `queued`.
 The monitor waits for the matching user message in the originating history
-before recording `delivered` and its turn ID. If Desktop closes, reopen the
-original conversation for pickup. Leave the existing job in place. Verify the
-agent’s follow-up separately from delivery.
+before recording `delivered` and its turn ID.
+
+If Desktop closes before pickup, the shared daemon can resume the same
+conversation with its saved permissions subject to current policy. Walkaway
+releases its subscription and requests a one-second idle unload delay for
+that resume so you can reopen the conversation promptly after the turn.
+
+If the daemon needs your help, Walkaway posts a macOS notification naming
+the job and conversation. Reopen that conversation in Codex Desktop and let
+it finish the current turn. The queued Wake-up and job evidence are saved.
+Use `walkaway status` to check delivery and inspect the agent’s follow-up
+separately. Run the job only once.
 
 ### Claude Code permissions and compatibility
 

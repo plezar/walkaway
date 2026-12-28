@@ -269,6 +269,32 @@ Repeated setup reused the runtime. The upgraded installation preserved the
 watch record and evidence, and a new local command completed successfully
 after the temporary copy of the plugin source was removed.
 
+## Desktop queue pickup with two Codex servers (#89)
+
+On December 28, 2026, the installed wheel passed both pickup scenarios on
+macOS with the Desktop runtime 0.180.0-alpha.5.1, CLI daemon 0.180.0 and a
+loopback Responses model. Each scenario used a fresh shared Codex home.
+
+```sh
+WALKAWAY_TEST_CODEX="$(command -v codex)" \
+WALKAWAY_TEST_DESKTOP="$CODEX_APP_RUNTIME_CLI_PATH" \
+  uv run --locked pytest -v -s tests/test_package.py::test_installed_desktop_pickup
+```
+
+Run from Desktop or set `WALKAWAY_TEST_DESKTOP` to the absolute path of its
+bundled Codex binary. With the Desktop server running, the daemon's competing
+resume returned `already has an active writer`. Desktop picked up the queued
+message while idle. In the second run, Desktop exited with the original
+submission still queued. The next monitor pass let the daemon process it.
+Within ten seconds the daemon had unloaded the conversation and Desktop
+could reopen it with the saved read-only sandbox and approval policy.
+An unrelated unsubscribed conversation stayed idle on the daemon.
+
+Both histories contained the seed turn and exactly one completed Wake-up
+turn. The monitor recorded that turn's ID. The mock model returned a fixed
+reply, so this check establishes delivery. The app smoke below covers the
+agent's follow-up with Desktop open.
+
 ## Open Codex Desktop smoke test (#88)
 
 On macOS, the Desktop app (26.1218.51550, bundled Codex

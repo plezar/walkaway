@@ -7,6 +7,7 @@ import plistlib
 import subprocess
 import sys
 import time
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,8 +16,8 @@ from threading import Thread
 import pytest
 from real_claude import ClaudeCode, LoopbackAnthropic, wait_until
 
-from walkaway import claude, lifecycle
-from walkaway.codex import connect
+from walkaway import claude, codex, lifecycle
+from walkaway.codex import RPCError, connect, text_input
 
 pytest_plugins = ["test_cli"]
 
@@ -169,14 +170,35 @@ def assert_completed_job(cli, job, tmp_path):
 
 
 @pytest.fixture
-def offline_provider():
-    class RejectRequest(BaseHTTPRequestHandler):
+def offline_provider(request):
+    class ModelRequest(BaseHTTPRequestHandler):
         def do_POST(self):
-            self.send_error(
-                400, "Model intentionally unavailable in compatibility test"
-            )
+            if not getattr(request, "param", False):
+                self.send_error(
+                    400, "Model intentionally unavailable in compatibility test"
+                )
+                return
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            message = {
+                "type": "message",
+                "id": "m1",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "OK"}],
+            }
+            for event in [
+                {"type": "response.created", "response": {"id": "r1"}},
+                {"type": "response.output_item.done", "item": message},
+                {
+                    "type": "response.completed",
+                    "response": {"id": "r1", "status": "completed", "output": []},
+                },
+            ]:
+                self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
 
-    with HTTPServer(("127.0.0.1", 0), RejectRequest) as server:
+    with HTTPServer(("127.0.0.1", 0), ModelRequest) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
@@ -186,13 +208,10 @@ def offline_provider():
             worker.join()
 
 
-@pytest.mark.skipif(
-    not os.environ.get("WALKAWAY_TEST_CODEX"),
-    reason="Set WALKAWAY_TEST_CODEX to an absolute Codex release binary",
-)
-def test_installed_command_with_stable_codex(
-    setup_installed_monitor, tmp_path, monkeypatch, offline_provider
-):
+@pytest.fixture
+def installed_daemon(setup_installed_monitor, tmp_path, monkeypatch, offline_provider):
+    if not os.environ.get("WALKAWAY_TEST_CODEX"):
+        pytest.skip("Set WALKAWAY_TEST_CODEX to an absolute Codex release binary")
     codex = Path(os.environ["WALKAWAY_TEST_CODEX"])
     assert codex.is_absolute() and codex.name == "codex" and codex.is_file()
     monkeypatch.setenv("PATH", f"{codex.parent}:{os.environ['PATH']}")
@@ -210,6 +229,9 @@ def test_installed_command_with_stable_codex(
         )
         (Path(directory) / "config.toml").write_text(f"""
 model_provider = "fixture"
+[features]
+plugins = false
+apps = false
 [model_providers.fixture]
 name = "Offline test provider"
 base_url = "{offline_provider}"
@@ -225,43 +247,157 @@ stream_max_retries = 0
             info = json.loads(subprocess.check_output([*daemon, "version"], timeout=15))
             print(f"Codex CLI {cli_version}; daemon {info['appServerVersion']}")
             assert info["appServerVersion"] == cli_version
-            # The model call fails offline, but Codex persists the user turn.
-            seed = subprocess.run(
-                [codex, "exec", "--skip-git-repo-check", "--json", "Walkaway fixture"],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                timeout=45,
-                check=False,
-            )
-            events = [json.loads(line) for line in seed.stdout.splitlines()]
-            threads = [
-                event["thread_id"]
-                for event in events
-                if event["type"] == "thread.started"
-            ]
-            assert len(threads) == 1, (seed.stdout, seed.stderr)
-            (thread_id,) = threads
-            with connect(Path(info["socketPath"])) as call:
-                call("thread/resume", threadId=thread_id, excludeTurns=True)
-            monkeypatch.setenv("CODEX_THREAD_ID", thread_id)
-            assert installed_cli("status") == []
-            # Hold the monitor lock as in the CLI fixture. Real launchd and
-            # Wake-up delivery belong to the interactive host smoke.
-            with (tmp_path / "monitor.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                job = installed_cli(
-                    "run",
-                    "--wake-on",
-                    "failure-only",
-                    "--",
-                    "/bin/sh",
-                    "-c",
-                    "pwd; printf 'installed-output\\n'",
-                )
-                assert_completed_job(installed_cli, job, tmp_path)
+            yield Path(info["socketPath"])
         finally:
             subprocess.run([*daemon, "stop"], timeout=30, check=True)
+
+
+def test_installed_command_with_stable_codex(installed_daemon, tmp_path, monkeypatch):
+    codex = Path(os.environ["WALKAWAY_TEST_CODEX"])
+    # The model call fails offline, but Codex persists the user turn.
+    seed = subprocess.run(
+        [codex, "exec", "--skip-git-repo-check", "--json", "Walkaway fixture"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+    )
+    events = [json.loads(line) for line in seed.stdout.splitlines()]
+    threads = [
+        event["thread_id"] for event in events if event["type"] == "thread.started"
+    ]
+    assert len(threads) == 1, (seed.stdout, seed.stderr)
+    (thread_id,) = threads
+    with connect(installed_daemon) as call:
+        call("thread/resume", threadId=thread_id, excludeTurns=True)
+    monkeypatch.setenv("CODEX_THREAD_ID", thread_id)
+    assert installed_cli("status") == []
+    # Hold the monitor lock as in the CLI fixture. Real launchd and
+    # Wake-up delivery belong to the interactive host smoke.
+    with (tmp_path / "monitor.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        job = installed_cli(
+            "run",
+            "--wake-on",
+            "failure-only",
+            "--",
+            "/bin/sh",
+            "-c",
+            "pwd; printf 'installed-output\\n'",
+        )
+        assert_completed_job(installed_cli, job, tmp_path)
+
+
+@contextmanager
+def desktop_server(binary):
+    root = Path(os.environ["CODEX_HOME"])
+    socket = root / "desktop.sock"
+    socket.unlink(missing_ok=True)
+    with subprocess.Popen(
+        [binary, "app-server", "--listen", f"unix://{socket}"],
+        cwd=root,
+        stdin=subprocess.DEVNULL,
+    ) as process:
+        try:
+            wait_until(socket.exists, 10, "Desktop server did not start")
+            with connect(socket, experimental=True) as call:
+                yield call
+        finally:
+            process.terminate()
+            try:
+                process.wait(5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WALKAWAY_TEST_DESKTOP"),
+    reason="Set WALKAWAY_TEST_DESKTOP to the Codex Desktop runtime binary",
+)
+@pytest.mark.parametrize("offline_provider", [True], indirect=True)
+@pytest.mark.parametrize("exit_before_pickup", [False, True])
+def test_installed_desktop_pickup(
+    installed_daemon, tmp_path, monkeypatch, exit_before_pickup
+):
+    desktop = Path(os.environ["WALKAWAY_TEST_DESKTOP"])
+    print(subprocess.check_output([desktop, "--version"], text=True).strip())
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+    with connect(installed_daemon, experimental=True) as daemon, ExitStack() as owner:
+        app = owner.enter_context(desktop_server(desktop))
+        seed = app(
+            "thread/start",
+            cwd=str(tmp_path),
+            approvalPolicy="never",
+            sandbox="read-only",
+        )
+        thread = seed["thread"]["id"]
+        monkeypatch.setenv("CODEX_THREAD_ID", thread)
+        app("turn/start", threadId=thread, input=text_input("Seed the conversation"))
+
+        def status(call, target):
+            return call("thread/read", threadId=target)["thread"]["status"]["type"]
+
+        wait_until(lambda: status(app, thread) == "idle", 15, "Seed turn failed")
+        with pytest.raises(RPCError, match="already has an active writer"):
+            daemon("thread/resume", threadId=thread, excludeTurns=True)
+        with (tmp_path / "monitor.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            job = installed_cli("run", "--label", "Desktop test", "--", "true")
+            assert job["codex_backend"] == "desktop"
+            wait_until(
+                lambda: installed_cli("status")[0]["state"] == "succeeded",
+                10,
+                "Job failed",
+            )
+        monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
+        monkeypatch.delenv("CODEX_THREAD_ID")
+        [saved] = installed_cli("monitor", "--once")
+        wake = saved["wake_up"]
+        assert wake["state"] == "queued" and "error" not in wake
+        if exit_before_pickup:
+            owner.close()
+            [entry] = daemon("thread/queue/list", threadId=thread)["data"]
+            assert entry["id"] == wake["submission_id"]
+            control = daemon("thread/start", cwd=str(tmp_path))["thread"]["id"]
+            daemon("thread/unsubscribe", threadId=control)
+            installed_cli("monitor", "--once")
+            wait_until(
+                lambda: (
+                    status(daemon, thread) == "notLoaded"
+                    and not daemon("thread/queue/list", threadId=thread)["data"]
+                ),
+                10,
+                "Writer held after pickup",
+            )
+            assert status(daemon, control) == "idle"
+            app = owner.enter_context(desktop_server(desktop))
+            reopened = app("thread/resume", threadId=thread, excludeTurns=True)
+            for field in ("sandbox", "approvalPolicy"):
+                assert reopened[field] == seed[field]
+        wait_until(
+            lambda: (
+                not app("thread/queue/list", threadId=thread)["data"]
+                and status(app, thread) == "idle"
+            ),
+            15,
+            "Desktop did not pick up the Wake-up",
+        )
+        turns = app("thread/turns/list", threadId=thread, limit=10)["data"]
+        assert len(turns) == 2
+        [pickup] = [
+            turn
+            for turn in turns
+            if any(
+                text.startswith(lifecycle.wake_up_marker(wake["id"]))
+                for text in codex.user_texts(turn)
+            )
+        ]
+        assert pickup["status"] == "completed"
+        [done] = installed_cli("monitor", "--once")
+        assert done["wake_up"]["state"] == "delivered"
+        assert done["wake_up"]["turn_id"] == pickup["id"]
+        assert installed_cli("monitor", "--once") == [done]
 
 
 @pytest.fixture
