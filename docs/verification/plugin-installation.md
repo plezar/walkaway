@@ -19,8 +19,14 @@ the fewest attempts first, and each run summary lists them.
 
 The report job lists every selected release as passed, failed, stopped before
 every check finished, or never tested because no runner started the job. A
-missing runner is only a warning. The run fails if a check failed, if a job
-stopped early, or if nothing was tested.
+missing runner is only a warning there. The report fails if a check failed, if
+a job stopped early, or if nothing was tested.
+
+GitHub itself also marks a run as failed when a job never got a runner. The
+[retry workflow](https://github.com/plezar/walkaway/actions/workflows/compatibility-retry.yml)
+then restarts those jobs once. It restarts nothing if any job failed or stopped
+early. If a runner is still missing, the run stays red, its report says "Never
+tested", and a later night tests the release.
 
 Each job summary records the Walkaway revision, runner platform, Python
 series, and outcomes. The job logs record the exact Python, Codex CLI, and

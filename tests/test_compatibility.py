@@ -25,6 +25,8 @@ github = json.load(open(os.environ["FAKE_GITHUB"]))
 arguments = sys.argv[1:]
 if arguments[:2] == ["release", "list"]:
     print(json.dumps(github["releases"]))
+elif arguments[:3] == ["api", "--method", "POST"]:
+    print(arguments[-1], file=open(os.environ["FAKE_POSTS"], "a"))
 elif arguments[0] == "api":
     path = arguments[-1].split("?")[0]
     if path not in github["api"]:
@@ -108,6 +110,8 @@ def compatibility(tmp_path):
         github = tmp_path / "github.json"
         github.write_text(json.dumps({"releases": published, "api": responses}))
         output, summary = tmp_path / "output", tmp_path / "summary"
+        posts = tmp_path / "posts"
+        posts.write_text("")
         output.write_text("")
         summary.write_text("")
         result = subprocess.run(
@@ -116,8 +120,10 @@ def compatibility(tmp_path):
                 **os.environ,
                 "PATH": f"{gh.parent}:{os.environ['PATH']}",
                 "FAKE_GITHUB": str(github),
+                "FAKE_POSTS": str(posts),
                 "GITHUB_REPOSITORY": "plezar/walkaway",
-                "GITHUB_RUN_ID": "99",
+                "GITHUB_RUN_ID": "100" if command == "retry" else "99",
+                "RETRY_RUN_ID": "99",
                 "GITHUB_SHA": sha,
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
@@ -137,6 +143,7 @@ def compatibility(tmp_path):
             stderr=result.stderr,
             selected=selected,
             summary=summary.read_text(),
+            posts=posts.read_text().splitlines(),
         )
 
     return run
@@ -305,6 +312,24 @@ def test_a_night_that_tested_nothing_fails(compatibility):
     result = compatibility("report", jobs=both("v1.0.9", "never started"))
     assert result.returncode == 1
     assert "No release was tested" in result.stdout
+
+
+@pytest.mark.parametrize("started", ["passed", "never started"])
+def test_jobs_without_a_runner_are_restarted(compatibility, started):
+    result = compatibility(
+        "retry", jobs=both("v1.0.9", started) + both("v1.0.8", "never started")
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.posts == ["repos/plezar/walkaway/actions/runs/99/rerun-failed-jobs"]
+
+
+@pytest.mark.parametrize("outcome", ["passed", "failed", "timed out", "setup failed"])
+def test_a_job_that_ran_is_never_restarted(compatibility, outcome):
+    # GitHub restarts failed jobs together with the ones that never started.
+    waiting = [] if outcome == "passed" else both("v1.0.8", "never started")
+    result = compatibility("retry", jobs=both("v1.0.9", outcome) + waiting)
+    assert result.returncode == 0, result.stderr
+    assert result.posts == []
 
 
 @pytest.mark.parametrize("host", ["codex", "claude-code"])

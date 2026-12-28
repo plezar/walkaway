@@ -2,7 +2,8 @@
 
 `select` writes the job matrix. `report` reads the finished jobs and fails the
 run only for a real problem: a runner GitHub could not provide is a warning,
-and the next scheduled run selects that release again.
+and the next scheduled run selects that release again. `retry` restarts the jobs
+of a finished run that never got a runner, because GitHub fails such a run.
 """
 
 import json
@@ -269,10 +270,28 @@ def report(host):
         sys.exit(1)
 
 
+def retry(host):
+    """Restart the jobs that never got a runner, unless another job had a problem.
+
+    GitHub can only restart them together with the failed ones, and a check that
+    failed must not be repeated until it passes.
+    """
+    run = os.environ["RETRY_RUN_ID"]
+    results = run_results(host, run)
+    untested = [target for target, result in results.items() if result == "untested"]
+    if not untested or set(results.values()) - {"passed", "untested"}:
+        print("Nothing to restart")
+        return
+    repository = os.environ["GITHUB_REPOSITORY"]
+    path = f"repos/{repository}/actions/runs/{run}/rerun-failed-jobs"
+    subprocess.run(["gh", "api", "--method", "POST", path], check=True)
+    print(f"::notice::Restarted, no runner: {listing(untested)}")
+
+
 def main():
     command, name = sys.argv[1:]
     try:
-        {"select": select, "report": report}[command](HOSTS[name])
+        {"select": select, "report": report, "retry": retry}[command](HOSTS[name])
     except SystemExit as error:
         # Workflow commands are read from standard output.
         if isinstance(error.code, str):
