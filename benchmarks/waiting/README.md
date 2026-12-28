@@ -1,4 +1,17 @@
-# Native Codex waiting probes
+# Codex waiting benchmark
+
+**[When to delegate a wait](findings.md)** gives the results and practical
+advice: the [27 trials with the current handoff](findings.md#the-primary-comparison)
+at 2, 15 and 60 minutes, the trade-offs, and how the earlier cohorts relate to
+them. Check its figures offline from the published records:
+
+```sh
+uv run --locked python -m benchmarks.waiting.findings
+```
+
+The rest of this page is the harness guide, in the order in which it was built.
+
+## Native Codex waiting probes
 
 These probes address [#61](https://github.com/plezar/walkaway/issues/61) and
 are separate from the nine-trial waiting benchmark described in
@@ -783,6 +796,7 @@ The primary benchmark of the current handoff and objective is a separate set of 
 [15-minute cohort](results/current-quarter-hour.md) (#78) and the
 [2- and 60-minute cohort](results/current-two-and-sixty-minutes.md) (#82).
 [Three parallel 60-minute Native trials](results/parallel-native-hour.md) (#86) are reported separately.
+[When to delegate a wait](findings.md) (#79) brings all of them together.
 
 To check these publications without starting a trial, run
 `uv run --locked python -m benchmarks.waiting.reproduce`. The

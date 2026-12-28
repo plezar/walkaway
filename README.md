@@ -169,6 +169,11 @@ native tools may be simpler. Walkaway is particularly useful when a wait spans
 conversation restarts, depends on an external system, or requires a custom
 Rendezvous condition.
 
+In Codex, waiting natively is as cheap for a wait of about two minutes and
+responds sooner. Over 15 and 60 minutes Walkaway used far fewer tokens in a
+small benchmark. See [when to delegate a wait](benchmarks/waiting/findings.md)
+for the results, trade-offs and limits.
+
 ## Documentation
 
 - [Usage and reference](docs/usage.md) — installation, local commands, recovery,

@@ -10,6 +10,7 @@ after #70 closes. Exclude all disruption trials from this comparison.
 · [15-minute cohort with the current handoff (#78)](../../benchmarks/waiting/results/current-quarter-hour.md)
 · [2- and 60-minute cohort with the current handoff (#82)](../../benchmarks/waiting/results/current-two-and-sixty-minutes.md)
 · [Three parallel 60-minute Native trials (#86)](../../benchmarks/waiting/results/parallel-native-hour.md) and their [protocol](waiting-parallel-native.md)
+· [Findings and practical advice (#79)](../../benchmarks/waiting/findings.md)
 · [Harness validation for later cohorts](waiting-harness.md)
 · [Offline reproduction](waiting-reproduction.md)
 

@@ -59,6 +59,17 @@ files, name a new directory. `--cohort` and `--harness` narrow the check.
 uv run --locked python -m benchmarks.waiting.reproduce --output /tmp/waiting-reproduced
 ```
 
+### The consolidated findings
+
+[When to delegate a wait](../../benchmarks/waiting/findings.md) (#79) quotes
+figures from all of these cohorts and the pilot. This command recalculates its
+result tables and main figures from the published records and starts nothing.
+It exits with 1 and prints the calculated passage if the page differs.
+
+```sh
+uv run --locked python -m benchmarks.waiting.findings
+```
+
 ### What counts as a change
 
 A published field with another value, a missing field and a different number of
