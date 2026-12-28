@@ -31,8 +31,8 @@ One batch of three Native trials, 3600 seconds each, all launched together.
 `plan.json` freezes the exact values before the first launch, and every trial
 compares them with its own running daemon. `--match-sequential` first compares
 them with the published settings of #82, except the harness revision. If
-Codex has been updated in the meantime, nothing starts. The plan also records Walkaway 0.4.2 and
-its five-second monitor. Neither is used in a Native trial.
+Codex has been updated in the meantime, nothing starts. The plan also records
+Walkaway 0.4.2 and its five-second monitor. Neither is used in a Native trial.
 
 ## Harness changes since `051be47`
 
