@@ -3,19 +3,15 @@
 ## Codex release coverage
 
 The [Codex compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/codex-compatibility.yml)
-runs daily on the default branch. It checks the two most recently published
-stable releases, plus up to two jobs for earlier releases without a result, so
-a run never has more than six jobs. The first run uses a three-day lookback. The
-workflow tests macOS arm64 with Python 3.12 and 3.13 against the Walkaway
-revision in each run. Stable release discovery is independent of
-Walkaway releases. Maintainers can also dispatch the workflow with a specific
-stable tag such as `rust-v0.179.0`.
+runs daily on the default branch. A nightly run is one job: the newest stable
+release on macOS arm64 with Python 3.13, against the Walkaway revision in that
+run. It is an early warning, not full coverage. Its summary names any other
+release from the last two days, which it did not test.
 
-An earlier release needs a result on each Python series. A pass settles it. A
-failure settles it only for the Walkaway revision that was tested, so the
-release is retested after the next change. The workflow reads its last 40 runs
-on `main`, including manual ones. Releases without a result wait, those with
-the fewest attempts first, and each run summary lists them.
+Dispatch the workflow by hand for wider coverage, for example before a Walkaway
+release. Without a tag it tests the two newest stable releases on Python 3.12
+and 3.13. With a stable tag such as `rust-v0.179.0` it tests that release on
+both.
 
 The report job lists every selected release as passed, failed, stopped before
 every check finished, or never tested because no runner started the job. A
@@ -25,8 +21,8 @@ a job stopped early, or if nothing was tested.
 GitHub itself also marks a run as failed when a job never got a runner. The
 [retry workflow](https://github.com/plezar/walkaway/actions/workflows/compatibility-retry.yml)
 then restarts those jobs once. It restarts nothing if any job failed or stopped
-early. If a runner is still missing, the run stays red, its report says "Never
-tested", and a later night tests the release.
+early. If a runner is still missing, the run stays red and its report says
+"Never tested".
 
 Each job summary records the Walkaway revision, runner platform, Python
 series, and outcomes. The job logs record the exact Python, Codex CLI, and

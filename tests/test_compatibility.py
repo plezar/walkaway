@@ -78,32 +78,11 @@ def compatibility(tmp_path):
     gh.write_text(f"#!{sys.executable}\n{FAKE_GH}")
     gh.chmod(0o755)
 
-    def run(
-        command, releases=(), nights=(), jobs=(), tag="", api=None, sha="old", gap=0
-    ):
-        """`nights` lists the jobs of each earlier scheduled run, newest first.
-
-        They ran on revision "old", the latest one `gap` days before yesterday.
-        """
-        actions = "repos/plezar/walkaway/actions"
-        runs = [
-            {
-                "id": index,
-                "event": "schedule",
-                "created_at": days_ago(index + gap),
-                "head_sha": "old",
-            }
-            for index in range(1, len(nights) + 1)
-        ]
+    def run(command, releases=(), jobs=(), tag="", api=None, event="workflow_dispatch"):
         responses = {
-            f"{actions}/workflows/claude-code-compatibility.yml/runs": {
-                "workflow_runs": runs
-            },
-            f"{actions}/runs/99/jobs": {"jobs": list(jobs)},
+            "repos/plezar/walkaway/actions/runs/99/jobs": {"jobs": list(jobs)},
             **(api or {}),
         }
-        for index, night in enumerate(nights, 1):
-            responses[f"{actions}/runs/{index}/jobs"] = {"jobs": night}
         published = [
             {"tagName": name, "publishedAt": days_ago(age)} for name, age in releases
         ]
@@ -124,7 +103,7 @@ def compatibility(tmp_path):
                 "GITHUB_REPOSITORY": "plezar/walkaway",
                 "GITHUB_RUN_ID": "100" if command == "retry" else "99",
                 "RETRY_RUN_ID": "99",
-                "GITHUB_SHA": sha,
+                "GITHUB_EVENT_NAME": event,
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
                 "REQUESTED_TAG": tag,
@@ -149,110 +128,43 @@ def compatibility(tmp_path):
     return run
 
 
-NEWEST = [(tag, python) for tag in ("v1.0.9", "v1.0.8") for python in ("3.12", "3.13")]
+RELEASES = [("v1.0.9", 0.1), ("v1.0.8", 0.9), ("v1.0.7", 1.5), ("v1.0.6", 9)]
 
 
-def test_a_covered_history_selects_the_two_newest_releases(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 0.1), ("v1.0.8", 1.5), ("v1.0.7", 2.5), ("v1.0.6", 9)],
-        nights=[both("v1.0.8", "passed") + both("v1.0.7", "passed")],
-    )
+def test_a_nightly_run_tests_the_newest_release_once(compatibility):
+    result = compatibility("select", releases=RELEASES, event="schedule")
     assert result.returncode == 0, result.stderr
-    assert result.selected == NEWEST
+    assert result.selected == [("v1.0.9", "3.13")]
 
 
-def test_only_the_untested_python_series_is_carried_over(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 0.1), ("v1.0.8", 0.5), ("v1.0.7", 2.5)],
-        nights=[[job("v1.0.7", "3.12", "passed"), job("v1.0.7", "3.13", "timed out")]],
+def test_a_nightly_run_names_recent_releases_it_leaves_out(compatibility):
+    result = compatibility("select", releases=RELEASES, event="schedule")
+    left_out = next(
+        line for line in result.summary.splitlines() if "Not selected" in line
     )
-    assert result.selected == [*NEWEST, ("v1.0.7", "3.13")]
+    assert "v1.0.8, v1.0.7" in left_out
+    assert "v1.0.6" not in left_out
 
-
-def test_outages_keep_the_matrix_bounded_and_list_what_waits(compatibility):
-    releases = [(f"v1.0.{patch}", 9.5 - patch) for patch in range(9, 2, -1)]
-    outage = [both(f"v1.0.{patch}", "never started") for patch in (7, 6, 5, 4)]
-    nights = [*outage, both("v1.0.3", "passed")]
-
-    result = compatibility("select", releases=releases, nights=nights)
-
-    assert result.selected == [*NEWEST, ("v1.0.4", "3.12"), ("v1.0.4", "3.13")]
-    waiting = next(line for line in result.summary.splitlines() if "Waiting" in line)
-    for patch in (5, 6, 7):
-        assert f"v1.0.{patch}" in waiting
-    assert "v1.0.4" not in waiting
-
-    nights.insert(0, both("v1.0.4", "passed"))
-    result = compatibility("select", releases=releases, nights=nights)
-    assert result.selected[4:] == [("v1.0.5", "3.12"), ("v1.0.5", "3.13")]
-
-
-def test_a_failure_is_retested_only_on_another_walkaway_revision(compatibility):
-    history = {
-        "releases": [("v1.0.9", 0.1), ("v1.0.8", 0.5), ("v1.0.7", 2.5)],
-        "nights": [[job("v1.0.7", "3.12", "passed"), job("v1.0.7", "3.13", "failed")]],
-    }
-    result = compatibility("select", **history, sha="old")
-    assert result.selected == NEWEST
-    failed = next(line for line in result.summary.splitlines() if "Failed" in line)
-    assert "v1.0.7 (3.13)" in failed
-
-    result = compatibility("select", **history, sha="new")
-    assert result.selected == [*NEWEST, ("v1.0.7", "3.13")]
-    assert "Failed" not in result.summary
-
-
-def test_a_release_that_never_finishes_does_not_block_later_ones(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 0.1), ("v1.0.8", 0.5), ("v1.0.7", 2.5), ("v1.0.6", 3.5)],
-        nights=[both("v1.0.6", "timed out")],
+    quiet = compatibility(
+        "select", releases=[("v1.0.9", 0.1), ("v1.0.8", 5)], event="schedule"
     )
-    assert result.selected[4:] == [("v1.0.7", "3.12"), ("v1.0.7", "3.13")]
-    assert "v1.0.6 (3.12 and 3.13)" in result.summary
+    assert "Not selected" not in quiet.summary
 
 
-def test_a_pause_in_the_schedule_hides_no_release(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 1), ("v1.0.8", 9), ("v1.0.7", 20), ("v1.0.6", 41)],
-        nights=[both("v1.0.6", "passed")],
-        gap=39,
-    )
-    assert result.selected[4:] == [("v1.0.7", "3.12"), ("v1.0.7", "3.13")]
+def test_a_manual_run_tests_two_releases_on_both_python_series(compatibility):
+    result = compatibility("select", releases=RELEASES)
+    assert result.selected == [
+        ("v1.0.9", "3.12"),
+        ("v1.0.9", "3.13"),
+        ("v1.0.8", "3.12"),
+        ("v1.0.8", "3.13"),
+    ]
 
 
-def test_an_untested_release_that_left_the_listing_is_named(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 0.1), ("v1.0.8", 1), ("v1.0.7", 2)],
-        nights=[both("v1.0.7", "passed") + both("v1.0.1", "never started")],
-    )
-    assert result.returncode == 0, result.stderr
-    gone = next(line for line in result.summary.splitlines() if "listing" in line)
-    assert "v1.0.1 (3.12 and 3.13)" in gone
-
-
-def test_history_entirely_beyond_the_listing_is_an_error(compatibility):
-    result = compatibility(
-        "select",
-        releases=[(f"v1.1.{patch}", 90 - patch / 2) for patch in range(100)],
-        nights=[both("v1.0.7", "passed")],
-        gap=100,
-    )
+def test_a_listing_without_stable_releases_is_an_error(compatibility):
+    result = compatibility("select", releases=[("v2.0.0-beta", 1)], event="schedule")
     assert result.returncode == 1
-    assert "Release history exceeds" in result.stdout
-
-
-def test_the_first_run_looks_back_three_days(compatibility):
-    result = compatibility(
-        "select",
-        releases=[("v1.0.9", 0.1), ("v1.0.8", 1), ("v1.0.7", 2), ("v1.0.6", 4)],
-    )
-    assert result.selected == [*NEWEST, ("v1.0.7", "3.12"), ("v1.0.7", "3.13")]
-    assert "Waiting" not in result.summary
+    assert "::error::" in result.stdout
 
 
 def test_a_requested_tag_is_tested_alone(compatibility):
@@ -268,15 +180,6 @@ def test_a_requested_tag_is_tested_alone(compatibility):
     assert result.returncode == 1
     assert "::error::" in result.stdout
     assert compatibility("select", tag="v1.0.2-beta").returncode == 1
-
-
-def test_release_history_beyond_the_listing_is_an_error(compatibility):
-    result = compatibility(
-        "select",
-        releases=[(f"v1.0.{patch}", 2 - patch / 100) for patch in range(100)],
-    )
-    assert result.returncode == 1
-    assert "Release history exceeds" in result.stdout
 
 
 def test_an_unavailable_runner_is_a_warning_not_a_failure(compatibility):

@@ -1,9 +1,9 @@
 """Choose the releases a compatibility run tests, and report what it tested.
 
 `select` writes the job matrix. `report` reads the finished jobs and fails the
-run only for a real problem: a runner GitHub could not provide is a warning,
-and the next scheduled run selects that release again. `retry` restarts the jobs
-of a finished run that never got a runner, because GitHub fails such a run.
+run for a real problem, or when nothing was tested. A runner that GitHub could
+not provide is otherwise a warning. `retry` restarts the jobs of a finished run
+that never got a runner, because GitHub fails such a run.
 """
 
 import json
@@ -11,13 +11,11 @@ import os
 import re
 import subprocess
 import sys
-from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 HOSTS = {
     "codex": {
-        "workflow": "codex-compatibility.yml",
         "title": "Codex",
         "repository": "openai/codex",
         "tag": r"rust-v\d+\.\d+\.\d+",
@@ -27,7 +25,6 @@ HOSTS = {
         ),
     },
     "claude-code": {
-        "workflow": "claude-code-compatibility.yml",
         "title": "Claude Code",
         "repository": "anthropics/claude-code",
         "tag": r"v\d+\.\d+\.\d+",
@@ -40,12 +37,10 @@ HOSTS = {
     },
 }
 PYTHONS = ("3.12", "3.13")
-NEWEST = 2
-# The newest releases on every Python, plus room to test one earlier release.
-MAX_JOBS = (NEWEST + 1) * len(PYTHONS)
-RELEASE_LIMIT = 100
-HISTORY_RUNS = 40
-FIRST_LOOKBACK = timedelta(days=3)
+# A nightly run is one job, because hosted macOS runners are often unavailable.
+NIGHTLY_PYTHON = "3.13"
+MANUAL_RELEASES = 2
+RECENT = timedelta(days=2)
 JOB = re.compile(r"compatibility \((\S+), (\S+)\)")
 LABELS = {
     "passed": "Passed",
@@ -74,10 +69,6 @@ def pages(path, key):
     return [
         item for page in gh("api", "--paginate", "--slurp", path) for item in page[key]
     ]
-
-
-def timestamp(moment):
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def write(variable, text):
@@ -129,7 +120,7 @@ def select(host):
     if tag := os.environ.get("REQUESTED_TAG"):
         selected, notes = requested_release(host, tag), []
     else:
-        selected, notes = scheduled_releases(host)
+        selected, notes = newest_releases(host)
     matrix = [target._asdict() for target in selected]
     write("GITHUB_OUTPUT", f"matrix={json.dumps(matrix)}")
     notes.insert(0, f"Selected: {listing(selected)}")
@@ -144,95 +135,34 @@ def listing(targets):
     return ", ".join(f"{tag} ({' and '.join(names)})" for tag, names in series.items())
 
 
-def scheduled_releases(host):
+def newest_releases(host):
     listed = gh(
         *("release", "list", "--repo", host["repository"]),
         *("--exclude-drafts", "--exclude-pre-releases"),
-        *("--limit", str(RELEASE_LIMIT), "--json", "tagName,publishedAt"),
+        *("--limit", "100", "--json", "tagName,publishedAt"),
     )
     published = {
         release["tagName"]: release["publishedAt"]
-        for release in sorted(listed, key=lambda item: item["publishedAt"])
+        for release in sorted(
+            listed, key=lambda item: item["publishedAt"], reverse=True
+        )
         if re.fullmatch(host["tag"], release["tagName"])
     }
-    if len(published) < NEWEST:
-        sys.exit(f"::error::Expected at least {NEWEST} stable releases")
+    if not published:
+        sys.exit(f"::error::Found no stable {host['title']} release")
+    tags = list(published)
+    if os.environ["GITHUB_EVENT_NAME"] != "schedule":
+        newest = tags[:MANUAL_RELEASES]
+        return [Target(tag, python) for tag in newest for python in PYTHONS], []
 
-    settled, attempts, scheduled = history(host)
-    # Every release since the earliest one a scheduled run selected needs a result.
-    if known := [published[tag] for tag, _ in scheduled if tag in published]:
-        since = min(known)
-    elif scheduled:
-        since = ""
-    else:
-        since = timestamp(datetime.now(UTC) - FIRST_LOOKBACK)
-    if len(listed) == RELEASE_LIMIT and min(published.values()) > since:
-        sys.exit(
-            "::error::Release history exceeds the discovery window. "
-            "Retest omitted tags individually."
+    since = (datetime.now(UTC) - RECENT).strftime("%Y-%m-%dT%H:%M:%SZ")
+    notes = []
+    if left_out := [tag for tag in tags[1:] if published[tag] >= since]:
+        notes.append(
+            "Not selected, though published in the last two days: "
+            f"{', '.join(left_out)}. Dispatch the workflow with a tag to test one."
         )
-
-    oldest_first = list(published)
-    newest = oldest_first[: -NEWEST - 1 : -1]
-    earlier = [
-        Target(tag, python)
-        for tag in oldest_first[:-NEWEST]
-        if published[tag] >= since
-        for python in PYTHONS
-    ]
-    # Fewest attempts first, so a release that never finishes blocks no other.
-    backlog = sorted(
-        (target for target in earlier if target not in settled),
-        key=lambda target: attempts[target],
-    )
-    selected = [Target(tag, python) for tag in newest for python in PYTHONS]
-    room = MAX_JOBS - len(selected)
-    remarks = {
-        "Waiting for a later night": backlog[room:],
-        "Failed on this Walkaway revision, retested after the next change": [
-            target for target in earlier if settled.get(target) == "failed"
-        ],
-        "Never settled and no longer in the release listing": [
-            target
-            for target in scheduled
-            if target.tag not in published and target not in settled
-        ],
-    }
-    notes = [
-        f"{remark}: {listing(targets)}"
-        for remark, targets in remarks.items()
-        if targets
-    ]
-    return selected + backlog[:room], notes
-
-
-def history(host):
-    """What recent runs settled, tried without settling, and were scheduled to test.
-
-    A pass settles a target. A failure settles it only for the Walkaway revision
-    it ran on, because a later revision may have fixed the cause.
-    """
-    repository = os.environ["GITHUB_REPOSITORY"]
-    runs = gh(
-        "api",
-        f"repos/{repository}/actions/workflows/{host['workflow']}/runs"
-        f"?branch=main&status=completed&per_page={HISTORY_RUNS}",
-    )["workflow_runs"]
-    latest, attempts, scheduled = {}, Counter(), set()
-    for run in sorted(runs, key=lambda item: item["created_at"], reverse=True):
-        for target, result in run_results(host, run["id"]).items():
-            if run["event"] == "schedule":
-                scheduled.add(target)
-            if result in ("passed", "failed"):
-                latest.setdefault(target, (result, run["head_sha"]))
-            if result in ("failed", "incomplete"):
-                attempts[target] += 1
-    settled = {
-        target: result
-        for target, (result, revision) in latest.items()
-        if result == "passed" or revision == os.environ["GITHUB_SHA"]
-    }
-    return settled, attempts, scheduled
+    return [Target(tags[0], NIGHTLY_PYTHON)], notes
 
 
 def report(host):

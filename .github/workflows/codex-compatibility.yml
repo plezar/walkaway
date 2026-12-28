@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       codex_tag:
-        description: 'Stable Codex release tag to retest (blank uses scheduled release discovery)'
+        description: 'Stable Codex release tag to retest (blank tests the two newest)'
         type: string
 
 permissions:
@@ -14,9 +14,6 @@ permissions:
 
 jobs:
   releases:
-    permissions:
-      actions: read
-      contents: read
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
