@@ -53,12 +53,21 @@ No error message is exported.
   failure.
 - An answer submitted before the error is scored as usual.
 
-The stage stops after a usage limit and continues after any other error.
+The observer waits for the workload, commands, Delegated jobs and Wake-ups
+to settle even if the first turn fails. When the Rendezvous policy is
+satisfied, direct delivery can start a fresh turn in the same Conversation
+while Codex still reports `systemError`. The observer follows that turn.
+A verified follow-up can earn Autonomous continuation. If the turn fails,
+the export keeps `wake_up_delivered` alongside the final `conversation_error`
+and the submission outcome. Codex's acknowledgement alone earns no credit.
 
-One case still does not end by itself. Walkaway does not deliver a Wake-up to
-a Conversation in `systemError`. If a Walkaway trial fails after its handoff
-and before its Wake-up, that Wake-up stays outstanding and the observer keeps
-waiting. Such a trial must be interrupted and reconciled.
+Only the final error governs the stage. A usage limit stops it even after a
+verified submission. Reconcile the stopped trial before resuming at the next
+scheduled slot. Other final errors let the stage continue.
+
+If Codex persistently rejects delivery, the Wake-up can stay pending and
+the observer keeps waiting without a deadline. An operator who interrupts
+the trial must reconcile it before resuming.
 
 `handoffs` separates what happened to delegation. `attempted` counts observed
 `walkaway run` commands, without help requests or mentions, `accepted` counts jobs that Walkaway recorded as
@@ -74,6 +83,7 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Damaged evidence next to unaffected trials | `test_waiting_export.py` |
 | Counts, reasons, handoffs and the original cohort | `test_waiting_outcomes.py` |
 | Quota timeouts, pending work, outstanding Wake-ups and late turns | `test_waiting_observer.py` |
+| Recovery after handoff and failed Wake-up turns before or after submission | `test_waiting_observer.py` |
 | Conversations that end in an error, with and without the usage limit | `test_waiting_observer.py`, `test_waiting_outcomes.py` |
 | Frozen versions, drift, missing releases, usage-limit stops, progression and recovery | `test_waiting_stage.py` |
 | Parallel Native trials: overlap, isolation, failing peers, killed runners, repeats and export | `test_waiting_native_trials.py` |

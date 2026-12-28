@@ -451,9 +451,31 @@ def test_pending_command_keeps_a_failed_conversation_open(observe):
     assert summary["observation_complete"]
 
 
-def test_wake_up_after_a_conversation_error_is_observed(observe):
-    """Walkaway 0.4.2 holds such a Wake-up back, but the observer must not care."""
+@pytest.mark.parametrize(
+    ("error", "submit", "status", "reasons"),
+    [
+        (None, True, "correct", []),
+        (LIMIT, False, "unresolved", ["usage_limit"]),
+        (LIMIT, True, "correct", []),
+        (
+            OVERLOAD,
+            False,
+            "failed",
+            ["missing_submission", "early_stop", "conversation_error"],
+        ),
+    ],
+    ids=[
+        "recovered",
+        "limited-before-submission",
+        "limited-after-submission",
+        "outage",
+    ],
+)
+def test_wake_up_after_a_conversation_error_is_observed(
+    observe, error, submit, status, reasons
+):
     waiting = delegated(thread=THREAD, state="running", wake_up=None)
+    pending = delegated(thread=THREAD, wake_up={"id": WAKE, "state": "pending"})
     after = delegated(thread=THREAD)
 
     def delegate(daemon):
@@ -461,15 +483,34 @@ def test_wake_up_after_a_conversation_error_is_observed(observe):
         daemon.says("Start the computation.")
         daemon.turn(daemon.launch_workload, error=LIMIT)
         daemon.await_result()
+        write(daemon.jobs, [pending])
         time.sleep(0.4)
         assert "thread/read" not in daemon.calls
         write(daemon.trial / f"walkaway-state/{JOB}.json", after)
         write(daemon.jobs, [after])
-        daemon.turn(lambda: daemon.says(WAKE_MESSAGE, "woken"), daemon.follow_up)
+        steps = [daemon.follow_up] if submit else []
+        daemon.turn(lambda: daemon.says(WAKE_MESSAGE, "woken"), *steps, error=error)
 
     daemon, summary = observe(delegate, strategy="walkaway")
     assert summary["turns_completed"] == 2
-    assert summary["outcome"]["correct_continuation"]
-    # The Conversation recovered, so its ending is an ordinary one.
-    assert json.loads((daemon.trial / "observation.json").read_text())["idle"] is True
-    assert "conversation_error" not in exported(daemon.trial, "walkaway")
+    assert summary["observation_complete"]
+    assert summary["answer_check"]["missing"] is (not submit)
+    assert summary["answer_check"]["passed"] is submit
+    assert summary["outcome"]["correct_continuation"] is submit
+    row = exported(daemon.trial, "walkaway")
+    assert row["observed_choices"]["wake_up"] == 1
+    assert row["delegated_jobs"][0]["wake_up_delivered"]
+    assert row["outcome"]["unmatched_wake_up"] is False
+    assert row["status"] == status
+    assert row["failure_reasons"] == reasons
+    ending = json.loads((daemon.trial / "observation.json").read_text())
+    if error is None:
+        assert ending["idle"] is True
+        assert "conversation_error" not in row
+        assert row["verified_action_order"]
+    else:
+        assert ending["system_error"] is True
+        assert ending["usage_limit"] is (error == LIMIT)
+        assert row["conversation_error"] == (
+            "usage_limit" if error == LIMIT else "other"
+        )

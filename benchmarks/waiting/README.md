@@ -550,6 +550,15 @@ an idle Conversation with no remaining work or Wake-up in
 A Conversation that ended in an error (`systemError`) is recorded under the
 same conditions, as an error and not as idle, together with whether the
 account's usage limit caused it.
+
+If a turn fails after handoff, the observer keeps waiting for outstanding
+work. Once the Rendezvous policy is satisfied, Walkaway can start a fresh
+turn in the same Conversation even while Codex reports `systemError`.
+The turn ID in Codex's acknowledgement confirms direct delivery. Autonomous
+continuation still requires a verified follow-up. If Codex repeatedly rejects
+the Wake-up, it can stay pending indefinitely. The observer has no deadline
+or retry budget.
+
 An interrupted observation retains available artifacts but supplies no such
 confirmation. A missing or known invalid answer with confirmed exhaustion is abandonment.
 A missing answer after confirmed publication is also a missed outcome. Pending and
@@ -848,10 +857,11 @@ lists every stop under `environment_stops`.
 If the account's usage limit ends a trial, the stage also stops with a nonzero
 exit, before it uses up another scheduled trial. The error names the trial and
 the cause. The trial has saved its evidence as usual and counts as an attempt.
-Any other error that ends a Conversation ends only that trial, and the stage
-continues. The
-[harness validation](../../docs/verification/waiting-harness.md#outcomes)
-explains how both are scored, and one case that still needs an interruption.
+A final usage limit leaves the trial unresolved if there was no submission.
+The harness scores a prior submission as usual. Both cases require reconciliation
+before the next slot. Any other final Conversation error lets the stage continue.
+A missing submission after publication then counts as a failure. See the
+[harness validation](../../docs/verification/waiting-harness.md#outcomes).
 
 ### Resuming after a stop
 
