@@ -86,7 +86,9 @@ def _deliver_wake_up(home: Path, job: dict):
         receipt = None
         should_send = wake["state"] == "pending"
         if not should_send:
-            receipt = conversation.reconcile(wake["id"])
+            receipt = conversation.reconcile(
+                wake["id"], queued=wake["state"] == "queued"
+            )
             should_send = not receipt and _may_resend(wake, conversation.process())
             if not receipt and not should_send and awaits_approval(wake):
                 _post_notification(
@@ -100,10 +102,11 @@ def _deliver_wake_up(home: Path, job: dict):
             receipt = conversation.deliver(wake["id"], message, before_send)
         if isinstance(receipt, lifecycle.Queued):
             wake.update(state="queued", submission_id=receipt.submission_id)
+            wake.pop("error", None)
         elif receipt:
             _acknowledge(wake, receipt)
             wake.pop("error", None)
-        elif wake["state"] == "pending":
+        elif wake["state"] in {"pending", "queued"}:
             wake.pop("error", None)
     except lifecycle.DeliveryRejected as error:
         _reject_delivery(wake, str(error))

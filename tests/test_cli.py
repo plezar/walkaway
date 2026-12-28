@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
+from threading import Event, Thread
 
 import pytest
 from websockets.sync.server import unix_serve
@@ -2274,7 +2274,7 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
     assert policy_log.read_text().splitlines() == ["check", "check"]
 
 
-@pytest.mark.parametrize("kind", ["watch", "local"])
+@pytest.mark.parametrize("kind", ["watch", "local", "lost-reply", "rejected", "gap"])
 def test_desktop_waits_for_user_message_in_original_conversation(
     cli, monkeypatch, kind
 ):
@@ -2304,6 +2304,9 @@ def test_desktop_waits_for_user_message_in_original_conversation(
     monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
     queue = []
     history = []
+    history_available = True
+    reading_pickup = Event()
+    attempts = []
     if kind == "local":
         history.append({"id": "submitting", "status": "inProgress", "items": []})
 
@@ -2326,10 +2329,46 @@ def test_desktop_waits_for_user_message_in_original_conversation(
                         "input": params["input"],
                         "clientUserMessageId": params["clientUserMessageId"],
                     }
+                    attempts.append(entry)
+                    if kind == "rejected" and len(attempts) == 1:
+                        connection.send(
+                            json.dumps(
+                                {
+                                    "id": request["id"],
+                                    "error": {
+                                        "code": -32602,
+                                        "message": "invalid input",
+                                    },
+                                }
+                            )
+                        )
+                        continue
                     queue.append(entry)
+                    if kind in {"lost-reply", "gap"}:
+                        return
                     result = {"queuedSubmission": entry}
+                case "thread/queue/list":
+                    assert params["threadId"] == "original"
+                    if params.get("cursor") is None:
+                        result = {
+                            "data": [{"id": "other", "clientUserMessageId": "other"}],
+                            "nextCursor": "more",
+                        }
+                    else:
+                        assert params["cursor"] == "more"
+                        result = {"data": queue, "nextCursor": None}
                 case "thread/turns/list":
                     assert params["threadId"] == "original"
+                    if (
+                        kind == "gap"
+                        and history[-1]["id"] == "pickup"
+                        and not reading_pickup.is_set()
+                    ):
+                        reading_pickup.set()
+                        connection.wait_closed(timeout=5)
+                        return
+                    if not history_available:
+                        return
                     result = {"data": history, "nextCursor": None}
                 case _:
                     pytest.fail(f"Unexpected Desktop RPC: {request}")
@@ -2338,9 +2377,64 @@ def test_desktop_waits_for_user_message_in_original_conversation(
     with unix_serve(respond, "daemon.sock") as server:
         Thread(target=server.serve_forever, daemon=True).start()
         [queued] = cli("monitor", "--once")
+        if kind == "rejected":
+            assert queued["wake_up"]["state"] == "pending"
+            [queued] = cli("monitor", "--once")
+            assert attempts[0] == attempts[1]
+        if kind == "gap":
+            assert queued["wake_up"]["state"] == "uncertain"
+            [entry] = queue
+            queue.clear()
+            history.append(
+                {
+                    "id": "unrelated",
+                    "items": [
+                        {
+                            "type": "userMessage",
+                            "content": [
+                                {"type": "text", "text": "Walkaway Wake-up other."}
+                            ],
+                        }
+                    ],
+                }
+            )
+            for _ in range(2):
+                [gap] = cli("monitor", "--once")
+                assert gap["wake_up"]["state"] == "uncertain"
+            history.append(
+                {
+                    "id": "pickup",
+                    "items": [{"type": "userMessage", "content": entry["input"]}],
+                }
+            )
+            # Interrupt the monitor before it can persist the delivery receipt.
+            with subprocess.Popen(["walkaway", "monitor", "--once"]) as monitor:
+                try:
+                    assert reading_pickup.wait(timeout=5)
+                finally:
+                    monitor.kill()
+            assert cli("status") == [gap]
+            [done] = cli("monitor", "--once")
+            assert done["wake_up"] == {
+                "id": queued["wake_up"]["id"],
+                "state": "delivered",
+                "turn_id": "pickup",
+            }
+            assert cli("monitor", "--once") == [done]
+            assert len(attempts) == 1
+            return
+        if kind == "lost-reply":
+            assert queued["wake_up"]["state"] == "uncertain"
+            assert "uncertain" in subprocess.check_output(
+                ["walkaway", "top"], text=True
+            )
+            [queued] = cli("monitor", "--once")
         assert queued["state"] == outcome
         wake = queued["wake_up"]
         assert wake["state"] == "queued"
+        assert wake["submission_id"] == "entry"
+        assert "· queued" in subprocess.check_output(["walkaway", "top"], text=True)
+        assert "error" not in wake
         assert "turn_id" not in wake
         assert cli("monitor", "--once") == [queued]
         [entry] = queue
@@ -2349,6 +2443,12 @@ def test_desktop_waits_for_user_message_in_original_conversation(
         if history:
             history[0]["status"] = "completed"
         queue.clear()
+        if kind == "lost-reply":
+            history_available = False
+            [offline] = cli("monitor", "--once")
+            assert offline["wake_up"]["state"] == "queued"
+            assert offline["wake_up"]["error"]
+            history_available = True
         history.append(
             {
                 "id": "busy",
@@ -2377,6 +2477,7 @@ def test_desktop_waits_for_user_message_in_original_conversation(
         }
         assert cli("monitor", "--once") == [done]
         assert queue == []
+        assert len(attempts) == (2 if kind == "rejected" else 1)
 
 
 @pytest.mark.parametrize("origin", ["Codex VS Code", "codex_cli_rs", "unknown"])

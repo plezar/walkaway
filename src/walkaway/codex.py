@@ -85,15 +85,7 @@ class Thread:
                     result = enqueue(call, self.thread_id, wake_id, message)
                 except RPCError as error:
                     raise TurnRejected(*error.args) from error
-                entry = result["queuedSubmission"]
-                submission_id = entry["id"]
-                if (
-                    entry["clientUserMessageId"] != wake_id
-                    or not isinstance(submission_id, str)
-                    or not submission_id
-                ):
-                    raise ValueError("Invalid Codex queue receipt")
-                return lifecycle.Queued(submission_id)
+                return queue_receipt(result["queuedSubmission"], wake_id)
 
         with connect(self.socket()) as call:
             # A busy conversation takes the Wake-up into its running turn.
@@ -112,11 +104,14 @@ class Thread:
             except RPCError as error:
                 raise TurnRejected(*error.args) from error
 
-    def reconcile(self, wake_id):
+    def reconcile(self, wake_id, *, queued=False):
         with connect(self.socket(), experimental=self.backend == "desktop") as call:
-            return find_delivery(
+            turn_id = find_delivery(
                 call, self.thread_id, lifecycle.wake_up_marker(wake_id)
             )
+            if turn_id or self.backend != "desktop" or queued:
+                return turn_id
+            return find_submission(call, self.thread_id, wake_id)
 
 
 @contextmanager
@@ -261,6 +256,38 @@ def enqueue(call, thread_id, wake_id, message):
     )
 
 
+def queue_receipt(entry, wake_id):
+    submission_id = entry["id"]
+    if (
+        entry["clientUserMessageId"] != wake_id
+        or not isinstance(submission_id, str)
+        or not submission_id
+    ):
+        raise ValueError("Invalid Codex queue receipt")
+    return lifecycle.Queued(submission_id)
+
+
+def queue_page(call, thread_id, *, limit, cursor=None):
+    page = call("thread/queue/list", threadId=thread_id, limit=limit, cursor=cursor)
+    if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+        raise TypeError("Codex returned an invalid Desktop queue")
+    return page
+
+
+def find_submission(call, thread_id, wake_id):
+    cursor = None
+    while True:
+        page = queue_page(call, thread_id, limit=10, cursor=cursor)
+        for entry in page["data"]:
+            if entry["clientUserMessageId"] == wake_id:
+                return queue_receipt(entry, wake_id)
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            return None
+        if not isinstance(cursor, str):
+            raise TypeError("Codex returned an invalid Desktop queue cursor")
+
+
 def verify_desktop_queue(call, thread_id, history):
     # A history page with unloaded items cannot confirm queue pickup.
     try:
@@ -270,11 +297,9 @@ def verify_desktop_queue(call, thread_id, history):
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("Codex returned unreadable Desktop turn history") from error
     try:
-        page = call("thread/queue/list", threadId=thread_id, limit=1)
+        queue_page(call, thread_id, limit=1)
     except RPCError as error:
         raise ValueError(f"Codex could not read the Desktop queue: {error}") from error
-    if not isinstance(page, dict) or not isinstance(page.get("data"), list):
-        raise TypeError("Codex returned an invalid Desktop queue")
 
 
 def verify_thread(path, thread_id):
