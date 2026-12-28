@@ -78,6 +78,7 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Frozen versions, drift, missing releases, usage-limit stops, progression and recovery | `test_waiting_stage.py` |
 | Parallel Native trials: overlap, isolation, failing peers, killed runners, repeats and export | `test_waiting_native_trials.py` |
 | Answer writes before, during and after their submission | `test_waiting_score.py`, `test_waiting_submission_timing.py` |
+| A parallel batch recomputed from its published records | `test_waiting_reproduce.py` |
 | Published outcomes against retained evidence | `test_waiting_recheck.py` |
 | Complete public allowlist | `test_waiting_privacy.py` |
 

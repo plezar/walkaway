@@ -135,11 +135,16 @@ def windows(trial, row):
     }
 
 
-def overlap(pairs, scheduled):
-    """Measure how far the known windows overlap.
+def overlap(rows, kind, scheduled):
+    """Measure how far the known windows of one kind overlap.
 
-    Whether all trials overlapped stays unknown while any window is missing.
+    Only published times are used, so that a reader can repeat it. Whether all
+    trials overlapped stays unknown while any window is missing.
     """
+    pairs = [
+        (row["windows"][kind]["start_seconds"], row["windows"][kind]["end_seconds"])
+        for row in rows
+    ]
     known = [pair for pair in pairs if None not in pair]
     shared = None
     if len(known) == scheduled:
@@ -150,7 +155,7 @@ def overlap(pairs, scheduled):
             (sum(start <= at < end for start, end in known) for at, _ in known),
             default=None,
         ),
-        "shared_seconds": None if shared is None else round(shared / SECOND, 3),
+        "shared_seconds": None if shared is None else round(shared, 3),
         "all_overlapped": None if shared is None else shared > 0,
     }
 
@@ -169,6 +174,35 @@ def public_windows(measured, origin):
     }
 
 
+def sequential_native(path, seconds):
+    """Return the Native trials of one duration in a published sequential cohort."""
+    rows = [
+        row
+        for row in json.loads(path.read_text())["trials"]
+        if (row["strategy"], row["seconds"]) == (STRATEGY, seconds)
+    ]
+    if not rows:
+        raise ValueError(f"No sequential Native trials of {seconds} seconds in {path}")
+    return rows
+
+
+def batch_analysis(rows, schedule, sequential=None):
+    """Summarize a batch from its published records.
+
+    Sequential Native trials only add a secondary summary of both groups. They
+    ran under other conditions and are not controls for the batch.
+    """
+    analysis = {
+        "overlap": {kind: overlap(rows, kind, len(schedule)) for kind in WINDOWS},
+        "summary": group_summary(rows, len(schedule)),
+    }
+    if sequential:
+        analysis["with_sequential"] = group_summary(
+            [*sequential, *rows], len(sequential) + len(schedule)
+        )
+    return analysis
+
+
 def public_drift(trial):
     """Return the versions that kept a trial from launching, if they did."""
     drift = read_json(trial / "drift.json")
@@ -182,13 +216,18 @@ def public_drift(trial):
     }
 
 
-def export(directory, output):
-    """Publish the allowlisted record of every attempt and how they overlapped."""
+def export(directory, output, sequential=None):
+    """Publish the allowlisted record of every attempt and how they overlapped.
+
+    `sequential` names the published records of a cohort whose Native trials of
+    the same duration are added in a secondary summary.
+    """
     if output.exists():
         raise ValueError("Choose a new output file. Exports are never overwritten")
     directory = directory.resolve()
     plan = batch_plan(directory)
     schedule = plan["assignments"]
+    earlier = sequential and sequential_native(sequential, schedule[0]["seconds"])
     rows = []
     measured = []
     for trial, assigned in zip(trial_directories(directory, plan), schedule):
@@ -205,12 +244,8 @@ def export(directory, output):
         "design": DESIGN,
         "assignments": schedule,
         "configuration": native_only(public_configuration(plan["configuration"])),
-        "overlap": {
-            kind: overlap([pairs[kind] for pairs in measured], len(schedule))
-            for kind in WINDOWS
-        },
-        "summary": group_summary(rows, len(schedule)),
         "trials": rows,
+        "analysis": batch_analysis(rows, schedule, earlier),
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x") as file:
@@ -233,6 +268,13 @@ def main(argv=None):
     publish = commands.add_parser("export", help="Export every attempt")
     publish.add_argument("directory", type=Path)
     publish.add_argument("output", type=Path)
+    publish.add_argument(
+        "--sequential",
+        type=Path,
+        metavar="MEASUREMENTS",
+        help="Also summarize the batch together with the Native trials of the same "
+        "duration in these published records.",
+    )
     args = parser.parse_args(argv)
     if args.command == "run":
         run(args.directory, args.trials, args.seconds)
@@ -242,8 +284,8 @@ def main(argv=None):
         for name in close(args.directory, args.note):
             print(f"Closed {name}")
     else:
-        public = export(args.directory, args.output)
-        counts = public["summary"]
+        public = export(args.directory, args.output, args.sequential)
+        counts = public["analysis"]["summary"]
         print(
             f"{counts['correct']} correct, {counts['failed']} failed, "
             f"{counts['unresolved']} unresolved and {counts['not_attempted']} "

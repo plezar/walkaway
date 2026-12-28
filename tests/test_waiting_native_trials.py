@@ -107,7 +107,7 @@ def test_real_trials_overlap_in_isolation_and_survive_a_failing_peer(
     ]
     assert public["configuration"]["prompts"] == {"native": comparison_prompt("native")}
     assert "observer_failed" in public["trials"][1]["failure_reasons"]
-    overlap = public["overlap"]
+    overlap = public["analysis"]["overlap"]
     assert overlap["attempt"]["all_overlapped"] is True
     # The lost trial has no confirmed ending, and its controller was stopped
     # before it saved any time. Both stay unknown instead of being guessed.
@@ -145,9 +145,9 @@ class Batch:
     def run(self, trials=3, seconds=3600, observe=lambda frozen=None: CONFIGURATION):
         run(self.directory, trials, seconds, self.launch, observe)
 
-    def export(self):
+    def export(self, sequential=None):
         self.output.unlink(missing_ok=True)
-        return export(self.directory, self.output)
+        return export(self.directory, self.output, sequential)
 
 
 @pytest.fixture
@@ -233,10 +233,17 @@ def test_a_batch_has_no_blocks_seed_or_pairs(batch):
     batch.run()
     public = batch.export()
     assert public["design"] == "parallel-native"
-    assert public["summary"]["correct"] == public["summary"]["scheduled"] == 3
-    assert public["summary"]["medians"]["total_tokens"] == {"median": 1002, "n": 3}
-    assert public["summary"]["tokens_per_correct"] == 1002
-    assert not {"seed", "analysis"} & set(public)
+    assert (
+        public["analysis"]["summary"]["correct"]
+        == public["analysis"]["summary"]["scheduled"]
+        == 3
+    )
+    assert public["analysis"]["summary"]["medians"]["total_tokens"] == {
+        "median": 1002,
+        "n": 3,
+    }
+    assert public["analysis"]["summary"]["tokens_per_correct"] == 1002
+    assert "seed" not in public
     text = json.dumps(public)
     assert not [word for word in ("block", "pair", "matched") if f'"{word}' in text]
 
@@ -270,7 +277,7 @@ def test_settings_changed_after_the_freeze_launch_nothing(batch):
         )
     )
     assert not batch.launched
-    assert batch.export()["summary"]["failed"] == 3
+    assert batch.export()["analysis"]["summary"]["failed"] == 3
 
 
 def test_a_killed_runner_leaves_open_trials_visible_until_they_are_closed(batch):
@@ -290,8 +297,8 @@ def test_a_killed_runner_leaves_open_trials_visible_until_they_are_closed(batch)
         "correct",
     ]
     assert "incomplete_record" in public["trials"][0]["failure_reasons"]
-    assert public["summary"]["tokens_per_correct"] is None
-    assert public["overlap"]["attempt"]["all_overlapped"] is None
+    assert public["analysis"]["summary"]["tokens_per_correct"] is None
+    assert public["analysis"]["overlap"]["attempt"]["all_overlapped"] is None
 
     first = batch.directory / "01-native"
     with (
@@ -329,7 +336,7 @@ def test_overlap_is_measured_from_the_first_launch(batch):
     for index, (start, end) in enumerate([(10, 100), (12, 90), (15, 120)], 1):
         set_attempt(batch, index, start, end)
     public = batch.export()
-    assert public["overlap"]["attempt"] == {
+    assert public["analysis"]["overlap"]["attempt"] == {
         "measured": 3,
         "peak_concurrent": 3,
         "shared_seconds": 75.0,
@@ -341,7 +348,7 @@ def test_overlap_is_measured_from_the_first_launch(batch):
     }
     # The third starts when the second has ended.
     set_attempt(batch, 3, 90, 120)
-    assert batch.export()["overlap"]["attempt"] == {
+    assert batch.export()["analysis"]["overlap"]["attempt"] == {
         "measured": 3,
         "peak_concurrent": 2,
         "shared_seconds": 0.0,
@@ -381,7 +388,9 @@ def test_only_allowlisted_fields_leave_the_private_directory(batch):
     assert json.loads(text) == public
     answers = [f"{index:032x}" for index in (1, 2, 3)]
     for value in (*PRIVATE, *answers, "original-conversation", "task.py s"):
-        assert value not in json.dumps([public["trials"], public["overlap"]])
+        assert value not in json.dumps(
+            [public["trials"], public["analysis"]["overlap"]]
+        )
         assert value == "task.py s" or value not in text
     assert public["configuration"]["model"] is None
     assert public["trials"][0]["windows"]["attempt"]["start_seconds"] is None
@@ -434,7 +443,7 @@ def test_a_conversation_that_stops_early_does_not_count_as_overlapping(batch):
     batch.run()
     public = batch.export()
     assert not list(batch.directory.glob("*/failure.txt"))
-    assert public["overlap"]["conversation"]["shared_seconds"] == 14.0
+    assert public["analysis"]["overlap"]["conversation"]["shared_seconds"] == 14.0
 
 
 def test_a_damaged_stream_has_no_known_ending(batch):
@@ -447,8 +456,8 @@ def test_a_damaged_stream_has_no_known_ending(batch):
     batch.run()
     public = batch.export()
     assert public["trials"][1]["windows"]["conversation"]["end_seconds"] is None
-    assert public["overlap"]["conversation"]["measured"] == 2
-    assert public["overlap"]["conversation"]["all_overlapped"] is None
+    assert public["analysis"]["overlap"]["conversation"]["measured"] == 2
+    assert public["analysis"]["overlap"]["conversation"]["all_overlapped"] is None
 
 
 def test_the_reason_for_a_failure_is_saved_before_the_trial_is_closed(
@@ -468,3 +477,31 @@ def test_the_reason_for_a_failure_is_saved_before_the_trial_is_closed(
     batch.change = fail
     batch.run()
     assert kept == ["RuntimeError: The observer lost its connection\n"] * 3
+
+
+def test_a_secondary_summary_adds_the_sequential_native_trials(batch):
+    batch.run()
+    path = PUBLISHED.parents[1] / COHORT_82
+    public = batch.export(path)
+    combined = public["analysis"]["with_sequential"]
+    # Trials 11, 13 and 18 of #82 were unresolved, correct and stopped early.
+    assert combined["scheduled"] == 6
+    assert (combined["correct"], combined["failed"], combined["unresolved"]) == (
+        4,
+        1,
+        1,
+    )
+    assert [row["trial"] for row in combined["unsuccessful"]] == ["11", "18"]
+    # The usage of trial 11 is incomplete, so the attempts have no known total.
+    assert combined["tokens_per_correct"] is None
+    assert combined["successful_medians"]["total_tokens"] == {"median": 1002.5, "n": 4}
+    # The trials of the batch are still summarized alone.
+    assert public["analysis"]["summary"]["scheduled"] == len(public["trials"]) == 3
+    assert "with_sequential" not in batch.export()["analysis"]
+
+
+def test_sequential_trials_of_another_duration_are_refused(batch):
+    batch.run(seconds=900)
+    with pytest.raises(ValueError, match="No sequential Native trials"):
+        batch.export(PUBLISHED.parents[1] / COHORT_82)
+    assert not batch.output.exists()

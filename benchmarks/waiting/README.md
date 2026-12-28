@@ -612,7 +612,8 @@ Published runs used earlier wording, which their records retain.
 
 A batch runs a chosen number of Native trials side by side, all for the same
 duration. It answers how often the Native strategy succeeds, and nothing about
-the other strategies. Use a new private directory with a short path, and run
+the other strategies. The plan of the three one-hour trials is in the
+[parallel Native protocol](../../docs/verification/waiting-parallel-native.md). Use a new private directory with a short path, and run
 from a dedicated worktree without uncommitted changes:
 
 ```sh
@@ -656,7 +657,16 @@ process, as after an interrupted comparison.
 The export has the allowlisted trial records of the comparison, with
 `"design": "parallel-native"`. It has no seed, blocks or paired differences,
 because the trials share one time window and one account. Do not merge them into a
-randomized cohort. `summary` covers the whole batch.
+randomized cohort. `analysis` holds `summary`, which covers the whole batch, and
+`overlap`. Both are calculated from the published records alone, so
+[`reproduce`](../../docs/verification/waiting-reproduction.md) can repeat them
+once the batch is published.
+
+`--sequential benchmarks/waiting/results/current-two-and-sixty-minutes/measurements.json`
+adds `with_sequential`, a secondary summary of the batch together with the
+Native trials of the same duration in #82. Those ran one at a time and with
+other use of the quota, so they are no controls and are never paired with the
+batch.
 
 `overlap` shows whether the trials really ran side by side, from three windows
 of each trial. `windows` gives them in seconds after the first launch.

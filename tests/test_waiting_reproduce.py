@@ -4,8 +4,10 @@ import shutil
 from pathlib import Path
 
 import pytest
+from test_waiting_native_trials import Batch
 from waiting_cohort import rewrite
 
+from benchmarks.waiting.native_trials import export
 from benchmarks.waiting.reproduce import PUBLICATIONS, main
 
 RESULTS = Path(__file__).resolve().parents[1] / "benchmarks/waiting/results"
@@ -149,3 +151,30 @@ def test_missing_tools_are_not_reported_as_a_changed_result(
     captured = capsys.readouterr()
     assert "FAILED" not in captured.out
     assert "needs uv" in captured.err
+
+
+def test_a_parallel_batch_is_recomputed_from_its_records(
+    results, tmp_path, monkeypatch, capsys
+):
+    batch = Batch(tmp_path / "run")
+    batch.run()
+    records = results / "parallel/measurements.json"
+    sequential = results / "current-two-and-sixty-minutes/measurements.json"
+    export(batch.directory, records, sequential)
+    monkeypatch.setitem(PUBLICATIONS, "parallel", "0" * 40)
+    arguments = ["--results", str(results), "--cohort", "parallel"]
+    arguments += ["--harness", "current"]
+
+    assert main(arguments) == 0
+
+    def change(published):
+        published["trials"][1]["usage"]["total_tokens"] += 9
+        published["trials"][1]["windows"]["workload"]["end_seconds"] -= 100
+
+    rewrite(records, change)
+    capsys.readouterr()
+    assert main(arguments) == 1
+    report = capsys.readouterr().out
+    assert "analysis.summary.tokens_per_correct: 1002.0 became 1005.0" in report
+    assert "analysis.overlap.workload.shared_seconds: 3600.0 became 3500.0" in report
+    assert "analysis.with_sequential.successful_medians.total_tokens" in report
