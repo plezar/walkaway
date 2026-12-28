@@ -3,7 +3,9 @@
 [Issue #77](https://github.com/plezar/walkaway/issues/77) covers the
 [27-trial comparison](../../benchmarks/waiting/results/comparison-27.md) (#70)
 and the [pinned one-hour repeat](../../benchmarks/waiting/results/pinned-hour.md)
-(#73). The check also covers two later cohorts, which use the current objective
+(#73). It also covers the
+[three parallel one-hour Native trials](../../benchmarks/waiting/results/parallel-native-hour.md)
+(#86), which have an overlap and two summaries but no pairs or figures. The check also covers two later cohorts, which use the current objective
 and are separate from both: the
 [15-minute cohort](../../benchmarks/waiting/results/current-quarter-hour.md)
 (#78) and the
@@ -40,6 +42,7 @@ The command checks each cohort in two ways.
   packages. It then compares today's published files with the outcome. For #70
   that is `f1dc321` with three figures, for #73 `bab2371` with six, for #78
   `55bac3b` with three and for #82 `98d61eb` with three.
+  For #86 it is `53a8497`, without figures.
 - **Current harness.** It runs today's analysis and plots on the published
   records, so a harness change that would alter a published value is noticed.
 
@@ -128,6 +131,11 @@ because it did not know `walkaway status; cat result.json`. The publishing
 commit added a rule for that command. The one-hour Walkaway count went from 2/3
 to 3/3, and no trial of #78 changed. The timing correction of #78 also applies
 to this trial.
+
+**Parallel batch in #86.** The trials ran and were scored at `b22d792`, and their
+records were published in `53a8497`. Codex CLI and app server were 0.180.0. There
+is no seed, because nothing was shuffled. Its second summary also reads the
+published records of #82.
 
 ## Rescore private evidence
 

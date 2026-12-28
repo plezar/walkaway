@@ -21,6 +21,7 @@ PUBLICATIONS = {
     "pinned-hour": "bab23715b6baff75e69f640e091e9e5cffdf0ed5",
     "current-quarter-hour": "55bac3bbe279213e41fa80cdc70ff0e86333d299",
     "current-two-and-sixty-minutes": "98d61eb097181f7cf6ffe96d89eb3ad5bfd05007",
+    "parallel-native-hour": "53a849744e9c8927bc16f948a3098b79dde756d0",
 }
 
 

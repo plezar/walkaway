@@ -40,6 +40,8 @@ def test_published_results_reproduce_without_starting_a_trial(
         assert len(list(quarter_hour.glob("*.svg"))) == 3
         two_and_sixty = output / "current-two-and-sixty-minutes" / harness
         assert len(list(two_and_sixty.glob("*.svg"))) == 3
+        batch = output / "parallel-native-hour" / harness
+        assert [path.name for path in batch.iterdir()] == ["analysis.json"]
     report = capsys.readouterr().out
     assert "FAILED" not in report
     # The harness of #72 reports handoffs, which the older publication lacks.
