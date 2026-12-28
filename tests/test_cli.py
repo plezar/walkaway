@@ -2148,7 +2148,12 @@ def test_top_live(cli, monkeypatch, quit_key):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     process = subprocess.Popen(
-        ["walkaway", "top"], stdin=slave, stdout=slave, stderr=slave
+        ["walkaway", "top"],
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        # A suite started as a background job passes on an ignored SIGINT.
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
 
     def wait_for(value):

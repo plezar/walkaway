@@ -23,6 +23,11 @@ dev = [
 [project.scripts]
 walkaway = "walkaway.cli:main"
 
+[tool.pytest.ini_options]
+# Tests import the unpackaged benchmarks. Leave out src, so that a
+# non-editable run keeps testing the installed package.
+pythonpath = ["."]
+
 [build-system]
 requires = ["uv_build>=0.9,<1"]
 build-backend = "uv_build"
