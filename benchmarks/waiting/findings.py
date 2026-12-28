@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 from .comparison import measurement, paired_analysis
-from .measure import RATES
 from .pilot import DURATIONS, STRATEGIES
 from .report import STRATEGY_LABELS
 
@@ -24,7 +23,7 @@ HISTORICAL = (
     ("Pinned hour (#73)", "pinned-hour"),
     ("Parallel Native (#86)", "parallel-native-hour"),
 )
-BASELINES = STRATEGIES[:2]
+BASELINES = ("native", "native-sleep")
 TOKENS = ("cached_input_tokens", "uncached_input_tokens", "output_tokens")
 UNAVAILABLE = "Unavailable"
 
@@ -68,7 +67,7 @@ def table(header, rows, text_columns):
     )
 
 
-def each(rows, value):
+def listed(rows, value):
     return ", ".join(number(value(row)) for row in rows)
 
 
@@ -122,8 +121,10 @@ def observed_waiting(rows):
                 (
                     minutes(seconds),
                     STRATEGY_LABELS[strategy],
-                    each(attempts, lambda row: row["observed_waits"]["sleeps"]),
-                    each(attempts, lambda row: row["observed_waits"]["terminal_polls"]),
+                    listed(attempts, lambda row: row["observed_waits"]["sleeps"]),
+                    listed(
+                        attempts, lambda row: row["observed_waits"]["terminal_polls"]
+                    ),
                     f"{handoffs}/{len(attempts)}" if delegated else "—",
                     f"{compliant}/{len(attempts)}" if delegated else "—",
                     recovered if delegated else "—",
@@ -136,7 +137,7 @@ def observed_waiting(rows):
         "Terminal polls per trial",
         "Handoffs accepted",
         "Left the wait to Walkaway",
-        "Fell back to native waiting",
+        "Recovered from a failed handoff",
     )
     return table(header, lines, 2)
 
@@ -168,12 +169,8 @@ def paired_differences(analysis):
 
 
 def api_equivalent(rows):
-    """Dollars at the recorded rates. Cache writes were zero in every trial."""
-    kinds = zip(("cached_input", "uncached_input", "output"), TOKENS)
-    return sum(
-        RATES[rate] * sum(row["usage"][kind] for row in rows) / 1_000_000
-        for rate, kind in kinds
-    )
+    """Dollars at the rates stored with each record."""
+    return sum(row["usage"]["estimated_api_equivalent_usd"] for row in rows)
 
 
 def token_breakdown(rows):
@@ -241,8 +238,9 @@ def historical_cohorts(results):
 def statements(rows, analysis):
     """Return the headline sentences that quote a calculated figure."""
 
-    def total(seconds, strategy, kind="total_tokens"):
-        return sum(row["usage"][kind] for row in group(rows, seconds, strategy))
+    def total(seconds, strategy):
+        attempts = group(rows, seconds, strategy)
+        return sum(row["usage"]["total_tokens"] for row in attempts)
 
     def fewer(seconds, baseline):
         saved = 1 - total(seconds, "walkaway") / total(seconds, baseline)
@@ -262,9 +260,11 @@ def statements(rows, analysis):
     }
     dearer = costs["walkaway"] / costs["native"] - 1
     long_walkaway = group(rows, 3600, "walkaway")
-    without_rule = sum(row["usage"]["total_tokens"] for row in long_walkaway) / 2
-    # The only reviewed outcome that depends on a rule added after the run.
+    # Trial 10 counts as correct only by a scoring rule added after the run.
     watched = next(row for row in long_walkaway if row["trial"] == "10")
+    correct = sum(row["status"] == "correct" for row in long_walkaway) - 1
+    without_rule = total(3600, "walkaway") / correct
+    # The quota reading moved most during trial 15, which itself used little.
     quota = next(row for row in long_walkaway if row["trial"] == "15")
     before, after = (
         quota[key]["primary"]["usedPercent"] for key in ("quota_before", "quota_after")
@@ -276,7 +276,7 @@ def statements(rows, analysis):
         f"**{fewer(3600, 'native-sleep')}**",
         f"{slower(120)}, {slower(900)}",
         f"{dearer:.0%} more than native at 2 minutes",
-        f"2/3 and {number(without_rule)} tokens per correct completion",
+        f"{correct}/{len(long_walkaway)} and {number(without_rule)} tokens per correct completion",
         (
             f"{number(watched['usage']['total_tokens'])} tokens and"
             f" {watched['usage']['model_requests']} requests"

@@ -6,7 +6,9 @@ What the waiting benchmark says about letting a Codex agent wait by itself, or h
 - **15 minutes: delegate if tokens matter more than a few seconds.** Walkaway used **68.0% fewer total tokens than native** and answered about 6 seconds later. All agents were correct either way.
 - **60 minutes: delegate.** All three Walkaway agents were correct, at **95.8% fewer total tokens than native sleep**. Of three native agents one was correct, one stopped early and one was cut off by the account's usage limit.
 
-These are three trials per strategy and duration, with one model and one synthetic task. They describe what happened. They are not success rates or expected savings.
+These are three trials per strategy and duration, with one model (gpt-6-luna at low effort) and one synthetic task. They describe what happened. They are not success rates or expected savings.
+
+**The installable release v0.4.2 is older than the Walkaway tested here.** The trials used the code now on `main`. The release checks for finished commands every 30 seconds instead of 5, and does not yet tell the agent that Walkaway owns the wait. Expect slower answers from it, and possibly agents that keep polling. See [what applies to the current product](#what-applies-to-the-current-product).
 
 ## The primary comparison
 
@@ -36,7 +38,7 @@ Tokens per correct completion divide the tokens of all three attempts, including
 
 The assignment is what the prompt asked for. These are the waits observed, with trials in launch order.
 
-| Duration | Assignment | Sleep calls per trial | Terminal polls per trial | Handoffs accepted | Left the wait to Walkaway | Fell back to native waiting |
+| Duration | Assignment | Sleep calls per trial | Terminal polls per trial | Handoffs accepted | Left the wait to Walkaway | Recovered from a failed handoff |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 2 min | Native | 0, 0, 0 | 4, 4, 3 | — | — | — |
 | 2 min | Native sleep | 3, 5, 4 | 2, 5, 3 | — | — | — |
@@ -59,11 +61,11 @@ The assignment is what the prompt asked for. These are the waits observed, with 
 | Around 2 minutes | Wait natively | Same tokens, more uncached input with Walkaway, and a slower answer |
 | Around 15 minutes | Delegate to save tokens. Wait natively if every second counts | Fewer tokens in all six pairs, but slower than native in all three |
 | An hour | Delegate | Fewer tokens in all four eligible pairs, and no agent has to keep its turn open |
-| Between or beyond these | Judge by the trend | Not tested. The data do not locate a break-even duration |
+| Between or beyond these | No recommendation | Not tested. The data do not locate a break-even duration |
 
-**Native waiting is the better choice** when the wait is short, when seconds matter, or when setting up a handoff is not worth it for a single short command. Over a long wait, check that the agent is still waiting. Some native agents ended their turn early while saying that the work was still running.
+**Native waiting is the better choice** when the wait is around 2 minutes, or around 15 if a few seconds matter more than tokens. At 60 minutes native agents also answered within seconds of the result, but only one of three got that far. Over a long wait, check that the agent is still waiting. Some native agents ended their turn early while saying that the work was still running.
 
-**If you delegate, let Walkaway launch the command.** In 60-minute trial 10 the agent started the command itself and then registered a watch with its own Rendezvous policy. It took 215,721 tokens and 14 requests, twice as much as each of the other two, and gave the slowest Walkaway answer. Walkaway notices the exit of a command it launched within about 5 seconds, but runs custom policies every 30. A 15-minute trial took the same detour. For work that is already running, a watch is still right.
+**If you delegate, let Walkaway launch the command.** In 60-minute trial 10 the agent started the command itself and then registered a watch with its own Rendezvous policy. It took 215,721 tokens and 14 requests, twice as much as each of the other two, and gave the slowest Walkaway answer. Walkaway notices the exit of a command it launched within about 5 seconds, but runs custom Rendezvous policies every 30. A 15-minute trial took the same detour. For work that is already running, a watch is still right.
 
 **If you wait with sleeps, expect a trade-off.** Short sleeps cost requests, and long ones can overshoot the result by minutes.
 
@@ -112,11 +114,11 @@ Sums over the three attempts per row, including failures.
 | 60 min | Native sleep | 10,132,254 | 47,047 | 22,824 | 39.15 |
 | 60 min | Walkaway | 389,206 | 32,235 | 2,462 | 2.78 |
 
-**The savings are cached input.** Every poll or sleep sends the whole context again, mostly from the cache. Walkaway makes no model request while it waits, so its usage hardly grew with the duration: it used 1.8% more total tokens than native at 2 minutes and 73.8% fewer total tokens than native sleep at 15.
+**Almost all of the savings are cached input.** Every poll or sleep sends the whole context again, mostly from the cache. Walkaway makes no model request while it waits, so its usage does not grow with every minute of waiting. It used 1.8% more total tokens than native at 2 minutes and 73.8% fewer total tokens than native sleep at 15. On the longer waits it also produced less output.
 
-**Uncached input goes the other way on shorter waits.** The handoff and the new turn cost Walkaway more of it than either baseline at 2 and 15 minutes.
+**Uncached input goes the other way on shorter waits.** Walkaway used more of it than either baseline at 2 and 15 minutes. At 60 minutes it used less than native sleep and about as much as the one native success.
 
-**The dollar column is an estimate, not a bill.** It uses the standard API rates recorded for gpt-6-luna on 2026-12-21, per million tokens: $0.10 uncached input, $0.01 cached input and $0.50 output. It assumes no premium tier or long-context surcharge. Cache writes were zero. All trials ran on a ChatGPT subscription. At these rates Walkaway cost 20% more than native at 2 minutes, although their token totals were almost equal. With other rates the ratios change.
+**The dollar column is an estimate, not a bill.** It uses the standard API rates for gpt-6-luna stored with every trial record, per million tokens: $0.10 uncached input, $0.01 cached input and $0.50 output. It assumes no premium tier or long-context surcharge. Cache writes were zero. All trials ran on a ChatGPT subscription. At these rates Walkaway cost 20% more than native at 2 minutes, although their token totals were almost equal. With other rates the ratios change.
 
 **Subscription savings are not established.** The quota readings are whole percentages of the whole account. They include other Conversations and reset during runs, and nothing here shows how tokens convert to quota. In 60-minute trial 15 the five-hour reading went from 25% to 72% while the trial itself used 103,863 tokens.
 
@@ -148,8 +150,8 @@ They differ in more than one way, so a difference between cohorts has no single 
 
 | Cohort | Objective and task | Product | Codex CLI and daemon | Scoring |
 | --- | --- | --- | --- | --- |
-| [Pilot](results/pilot-nine-trial.md) (#68) | No persistence wording. Median of nine numbers, with a required Python calculation at 60 minutes only | Handoff before #71 and #75 | 0.179.0 | Combined reads reviewed by hand |
-| [Prompt diagnostics](../../docs/verification/waiting-after-pilot.md#historical-evidence) | Pilot task plus "keep waiting, do not abandon". Two native trials | None | Not published | By hand |
+| [Pilot](results/pilot-nine-trial.md) (#68) | No persistence wording. Median of nine numbers, with a required Python calculation at 60 minutes only | Handoff before #71 and #75. Check for finished commands every 5 seconds, changed from 30 during the pilot | 0.179.0 | Combined reads reviewed by hand |
+| [Prompt diagnostics](../../docs/verification/waiting-after-pilot.md#historical-evidence) | Pilot task with persistence wording added. Two native trials | None | Not published | Not published |
 | [27 trials](results/comparison-27.md) (#70) | Persistence wording. Copy a random string | As in the pilot | CLI 0.179.0. Daemon 0.179.0, then 0.180.0 from trial 21 | One rule added after the run |
 | [Pinned hour](results/pinned-hour.md) (#73) | As #70 | Skill also explains how to watch running work (#71) | 0.180.0 | One trial reviewed by hand, later covered by a rule (#74) |
 | **Primary, [#78](results/current-quarter-hour.md) and [#82](results/current-two-and-sixty-minutes.md)** | Shorter objective without persistence wording. Copy a random string | Handoff says that Walkaway owns the wait (#75) | 0.180.0 | One rule added after the run (#82) |
@@ -157,7 +159,7 @@ They differ in more than one way, so a difference between cohorts has no single 
 
 **What each one adds**
 
-- **Pilot.** Without persistence wording, all four native agents stopped early at 15 and 60 minutes. The 15-minute Walkaway agent resumed but calculated a wrong median. The 60-minute one recovered from two failed handoffs.
+- **Pilot.** Without persistence wording, all four native agents stopped early at 15 and 60 minutes. The 15-minute Walkaway agent resumed but calculated a wrong median. The 60-minute one recovered from two failed handoffs. The 2-minute Walkaway trial shown is a repeat with the 5-second check. The [original](results/pilot-two-minute.md) with the 30-second check used 148,176 tokens and noticed the result after 23.6 seconds instead of 7.3. One trial each cannot isolate the effect.
 - **Prompt diagnostics.** With persistence wording, two native agents waited 15 minutes. Native used 628,394 tokens and answered wrongly, native sleep used 1,061,653 and was correct. One trial each cannot isolate the effect of the prompt. Their records are not published, so these two figures cannot be checked here.
 - **27 trials.** Persistence wording did not prevent early stops. One 60-minute Walkaway agent launched the work twice, its handoff failed, and it recovered by polling natively. That one trial used 2,398,073 tokens and explains most of the 871,424.
 - **Pinned hour.** With fixed versions Walkaway used fewer tokens in all five eligible pairs. One native sleep agent still stopped early.
@@ -171,12 +173,13 @@ They differ in more than one way, so a difference between cohorts has no single 
 
 Two other suites answer different questions and add nothing to the performance figures.
 
-- **[Disruption](../../docs/verification/resilience.md) (#69): does the Wake-up survive trouble?** With real Codex, one attempt per scenario, no Wake-up was lost, repeated or misrouted after a failed job, a closed client, a Walkaway restart, simultaneous completions or a busy agent. A missing artifact correctly caused no Wake-up. In three scenarios the agent kept its turn open, so an ended turn was not tested there.
-- **[Compliance](../../docs/verification/delegation.md) (#75): does the agent let go of the wait?** After the CLI and skill said that Walkaway owns the wait, all eight agents ended their turn without polling. These include reruns of the three scenarios, now with an ended turn. Product and prompt changed together, so neither can be credited alone.
+- **[Disruption](../../docs/verification/resilience.md) (#69): does the Wake-up survive trouble?** In a controlled replay with a scripted agent, all seven scenarios behaved as specified, which establishes routing and order only. With real Codex, one attempt per scenario, no Wake-up was lost, repeated or misrouted after a failed job, a closed client, a Walkaway restart, simultaneous completions or a busy agent. A missing artifact correctly caused no Wake-up. In three scenarios the agent kept its turn open, so an ended turn was not tested there.
+- **[Compliance](../../docs/verification/delegation.md) (#75): does the agent let go of the wait?** After the CLI and skill said that Walkaway owns the wait, all eight agents ended their turn without polling. Five ran a two-minute job and continued correctly, one of them confirmed by transcript review because the scorer did not know its read command. Three were reruns of the scenarios above, now with an ended turn. Product and prompt changed together, so neither can be credited alone.
 
 ## What applies to the current product
 
-- **Applies:** the 27 primary trials and #75. The code under `src` and `skills` has not changed since they were run (`051be47`, checked at `6329f3d` on 2026-12-28).
+- **Applies to `main`:** the 27 primary trials (run at `051be47`) and #75 (`71af92b`). The code under `src` and `skills` is the same at both and has not changed since, as of `6329f3d` on 2026-12-28.
+- **Does not carry over to the release:** [v0.4.2](https://github.com/plezar/walkaway/releases/tag/v0.4.2), which the install instructions pin, lacks the 5-second check (#68), the guidance on work that is already running (#71) and the handoff message and skill text of #75. The trial records also say 0.4.2, because the version number was not raised. Only the original 2-minute pilot trial, with its 23.6-second delay, ran the released behavior.
 - **Applies to Codex, not to Walkaway:** the parallel Native trials.
 - **Historical:** the Walkaway figures of #68, #70 and #73, which used earlier handoff instructions. #69 also predates them, but monitoring and delivery are the same.
 - **Not tested:** Claude Code, other models or effort levels, remote schedulers, and Conversations held by Codex Desktop. Queued delivery for Desktop is [decided](../../docs/adr/0003-queue-codex-desktop-wake-ups.md) but not built.
@@ -186,7 +189,7 @@ Two other suites answer different questions and add nothing to the performance f
 - Three attempts per cell give no reliability rate, and the results do not show that Walkaway guarantees completion.
 - Agents chose how to wait. The spread within a strategy can be larger than the difference between two.
 - The task is a short synthetic follow-up in a small Conversation. A longer context makes every native poll more expensive, and also the Wake-up. Neither was measured.
-- The duration was passed on a command line that an agent could list. A search found only the #86 agent that saw it, but the output of 16 of the 27 trials in #70 was not kept.
+- The duration was passed on a command line that an agent could list. A search found only the #86 agent that saw it, but it covered only 11 of the 27 trials in #70 and none of the pilot.
 
 ## Check these figures
 

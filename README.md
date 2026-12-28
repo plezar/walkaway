@@ -171,7 +171,7 @@ Rendezvous condition.
 
 In Codex, waiting natively is as cheap for a wait of about two minutes and
 responds sooner. Over 15 and 60 minutes Walkaway used far fewer tokens in a
-small benchmark. See [when to delegate a wait](benchmarks/waiting/findings.md)
+small benchmark of the code on `main`, which is newer than v0.4.2. See [when to delegate a wait](benchmarks/waiting/findings.md)
 for the results, trade-offs and limits.
 
 ## Documentation

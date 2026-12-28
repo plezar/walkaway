@@ -48,17 +48,23 @@ def test_a_changed_record_is_noticed(copies, capsys):
 
 
 @pytest.mark.parametrize(
-    ("figure", "failure"),
+    ("figure", "wrong", "failure"),
     [
-        ("| 15 min | Walkaway | 3/3 | 142,595 |", "current comparison"),
-        ("**68.0% fewer total tokens than native**", "statement"),
+        ("3/3 | 142,595 |", "3/3 | 142,596 |", "current comparison"),
+        ("| 23, 5, 25 |", "| 23, 5, 26 |", "observed waiting"),
+        ("| −328,264 | 3/3 |", "| −328,264 | 2/3 |", "paired differences"),
+        ("≥ 3,975,115", "3,975,115", "token breakdown"),
+        ("0/1 · Unavailable · 1 wrong answer", "0/1", "historical cohorts"),
+        ("**68.0% fewer", "**78.0% fewer", "statement"),
     ],
 )
-def test_a_changed_figure_on_the_page_is_noticed(copies, capsys, figure, failure):
+def test_a_changed_figure_on_the_page_is_noticed(
+    copies, capsys, figure, wrong, failure
+):
     page, _, arguments = copies
     text = page.read_text()
     assert figure in text
-    page.write_text(text.replace(figure, figure.replace("6", "7").replace("4", "5")))
+    page.write_text(text.replace(figure, wrong))
 
     assert main(arguments) == 1
 
