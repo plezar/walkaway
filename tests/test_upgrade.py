@@ -202,7 +202,7 @@ with open(agent["StandardOutPath"], "ab") as log:
 pid.write_text(str(process.pid))
 """
     )
-    monkeypatch.delenv("PYTHONPATH")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
     try:
         yield launchctl
     finally:

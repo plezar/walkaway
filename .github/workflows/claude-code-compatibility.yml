@@ -38,7 +38,8 @@ jobs:
     # The report job decides whether the run fails.
     continue-on-error: true
     runs-on: macos-15
-    timeout-minutes: 45
+    # A complete job took up to 7 minutes on December 28, 2026.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
