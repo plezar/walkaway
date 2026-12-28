@@ -4,18 +4,18 @@
 
 The [Codex compatibility workflow](https://github.com/plezar/walkaway/actions/workflows/codex-compatibility.yml)
 runs daily on the default branch. It checks the two most recently published
-stable releases, plus one earlier release that no run has tested yet, so a run
-never has more than six jobs. The first run uses a three-day lookback. The
+stable releases, plus up to two jobs for earlier releases without a result, so
+a run never has more than six jobs. The first run uses a three-day lookback. The
 workflow tests macOS arm64 with Python 3.12 and 3.13 against the Walkaway
 revision in each run. Stable release discovery is independent of
 Walkaway releases. Maintainers can also dispatch the workflow with a specific
 stable tag such as `rust-v0.179.0`.
 
-An earlier release counts as tested on a Python series once its checks passed
-or failed there. Runs from the last 30 days count, including manual runs on
-`main`. The other releases wait, oldest first, and each run summary lists them.
-It also lists earlier releases that failed. Those are retested only when
-dispatched by tag.
+An earlier release needs a result on each Python series. A pass settles it. A
+failure settles it only for the Walkaway revision that was tested, so the
+release is retested after the next change. The workflow reads its last 40 runs
+on `main`, including manual ones. Releases without a result wait, those with
+the fewest attempts first, and each run summary lists them.
 
 The report job lists every selected release as passed, failed, stopped before
 every check finished, or never tested because no runner started the job. A

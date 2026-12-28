@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -46,6 +47,7 @@ def job(tag, python, result):
         "failed": ["success", "success", "success", "failure"],
         "timed out": ["success", "success", "success", "cancelled"],
         "download failed": ["skipped", "success", "success", "success"],
+        "setup failed": ["failure"] * 4,
         "never started": [],
     }[result]
     steps = [
@@ -53,7 +55,8 @@ def job(tag, python, result):
         for name, outcome in zip(CHECKS, outcomes, strict=False)
     ]
     if steps:
-        steps.insert(0, {"name": "Set up job", "conclusion": "success"})
+        setup = "failure" if result == "setup failed" else "success"
+        steps.insert(0, {"name": "Set up job", "conclusion": setup})
     conclusions = {"passed": "success", "failed": "failure"}
     return {
         "name": f"compatibility ({tag}, {python})",
@@ -73,11 +76,21 @@ def compatibility(tmp_path):
     gh.write_text(f"#!{sys.executable}\n{FAKE_GH}")
     gh.chmod(0o755)
 
-    def run(command, releases=(), nights=(), jobs=(), tag="", api=None):
-        """`nights` lists the jobs of each earlier scheduled run, newest first."""
+    def run(
+        command, releases=(), nights=(), jobs=(), tag="", api=None, sha="old", gap=0
+    ):
+        """`nights` lists the jobs of each earlier scheduled run, newest first.
+
+        They ran on revision "old", the latest one `gap` days before yesterday.
+        """
         actions = "repos/plezar/walkaway/actions"
         runs = [
-            {"id": index, "event": "schedule", "created_at": days_ago(index)}
+            {
+                "id": index,
+                "event": "schedule",
+                "created_at": days_ago(index + gap),
+                "head_sha": "old",
+            }
             for index in range(1, len(nights) + 1)
         ]
         responses = {
@@ -105,6 +118,7 @@ def compatibility(tmp_path):
                 "FAKE_GITHUB": str(github),
                 "GITHUB_REPOSITORY": "plezar/walkaway",
                 "GITHUB_RUN_ID": "99",
+                "GITHUB_SHA": sha,
                 "GITHUB_OUTPUT": str(output),
                 "GITHUB_STEP_SUMMARY": str(summary),
                 "REQUESTED_TAG": tag,
@@ -168,18 +182,61 @@ def test_outages_keep_the_matrix_bounded_and_list_what_waits(compatibility):
     assert result.selected[4:] == [("v1.0.5", "3.12"), ("v1.0.5", "3.13")]
 
 
-def test_a_failed_release_is_named_but_does_not_block_the_backlog(compatibility):
+def test_a_failure_is_retested_only_on_another_walkaway_revision(compatibility):
+    history = {
+        "releases": [("v1.0.9", 0.1), ("v1.0.8", 0.5), ("v1.0.7", 2.5)],
+        "nights": [[job("v1.0.7", "3.12", "passed"), job("v1.0.7", "3.13", "failed")]],
+    }
+    result = compatibility("select", **history, sha="old")
+    assert result.selected == NEWEST
+    failed = next(line for line in result.summary.splitlines() if "Failed" in line)
+    assert "v1.0.7 (3.13)" in failed
+
+    result = compatibility("select", **history, sha="new")
+    assert result.selected == [*NEWEST, ("v1.0.7", "3.13")]
+    assert "Failed" not in result.summary
+
+
+def test_a_release_that_never_finishes_does_not_block_later_ones(compatibility):
     result = compatibility(
         "select",
         releases=[("v1.0.9", 0.1), ("v1.0.8", 0.5), ("v1.0.7", 2.5), ("v1.0.6", 3.5)],
-        nights=[
-            both("v1.0.7", "never started"),
-            both("v1.0.7", "never started") + both("v1.0.6", "failed"),
-        ],
+        nights=[both("v1.0.6", "timed out")],
     )
     assert result.selected[4:] == [("v1.0.7", "3.12"), ("v1.0.7", "3.13")]
-    failed = next(line for line in result.summary.splitlines() if "Failed" in line)
-    assert "v1.0.6" in failed
+    assert "v1.0.6 (3.12 and 3.13)" in result.summary
+
+
+def test_a_pause_in_the_schedule_hides_no_release(compatibility):
+    result = compatibility(
+        "select",
+        releases=[("v1.0.9", 1), ("v1.0.8", 9), ("v1.0.7", 20), ("v1.0.6", 41)],
+        nights=[both("v1.0.6", "passed")],
+        gap=39,
+    )
+    assert result.selected[4:] == [("v1.0.7", "3.12"), ("v1.0.7", "3.13")]
+
+
+def test_an_untested_release_that_left_the_listing_is_named(compatibility):
+    result = compatibility(
+        "select",
+        releases=[("v1.0.9", 0.1), ("v1.0.8", 1), ("v1.0.7", 2)],
+        nights=[both("v1.0.7", "passed") + both("v1.0.1", "never started")],
+    )
+    assert result.returncode == 0, result.stderr
+    gone = next(line for line in result.summary.splitlines() if "listing" in line)
+    assert "v1.0.1 (3.12 and 3.13)" in gone
+
+
+def test_history_entirely_beyond_the_listing_is_an_error(compatibility):
+    result = compatibility(
+        "select",
+        releases=[(f"v1.1.{patch}", 90 - patch / 2) for patch in range(100)],
+        nights=[both("v1.0.7", "passed")],
+        gap=100,
+    )
+    assert result.returncode == 1
+    assert "Release history exceeds" in result.stdout
 
 
 def test_the_first_run_looks_back_three_days(compatibility):
@@ -233,6 +290,7 @@ def test_an_unavailable_runner_is_a_warning_not_a_failure(compatibility):
         ("failed", "Failed"),
         ("timed out", "Stopped before every check finished"),
         ("download failed", "Stopped before every check finished"),
+        ("setup failed", "Stopped before every check finished"),
     ],
 )
 def test_a_real_problem_fails_the_night(compatibility, outcome, label):
@@ -249,10 +307,10 @@ def test_a_night_that_tested_nothing_fails(compatibility):
     assert "No release was tested" in result.stdout
 
 
-@pytest.mark.parametrize("agent", ["codex", "claude-code"])
-def test_workflows_use_the_check_names_the_script_reads(agent):
-    script = (ROOT / ".github/compatibility.py").read_text()
-    workflow = (ROOT / f".github/workflows/{agent}-compatibility.yml").read_text()
+@pytest.mark.parametrize("host", ["codex", "claude-code"])
+def test_workflows_use_the_check_names_the_script_reads(host):
+    script = runpy.run_path(str(ROOT / ".github/compatibility.py"))
+    workflow = (ROOT / f".github/workflows/{host}-compatibility.yml").read_text()
     names = [
         line.split("name: ", 1)[1]
         for line in workflow.splitlines()
@@ -260,6 +318,4 @@ def test_workflows_use_the_check_names_the_script_reads(agent):
     ]
     start = next(i for i, name in enumerate(names) if name.startswith("Download"))
     checks = names[start + 1 : names.index("Record compatibility coverage")]
-    assert checks
-    for name in checks:
-        assert f'"{name}"' in script
+    assert checks == list(script["HOSTS"][host]["checks"])

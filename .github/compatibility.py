@@ -10,10 +10,13 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 
-AGENTS = {
+HOSTS = {
     "codex": {
+        "workflow": "codex-compatibility.yml",
         "title": "Codex",
         "repository": "openai/codex",
         "tag": r"rust-v\d+\.\d+\.\d+",
@@ -23,6 +26,7 @@ AGENTS = {
         ),
     },
     "claude-code": {
+        "workflow": "claude-code-compatibility.yml",
         "title": "Claude Code",
         "repository": "anthropics/claude-code",
         "tag": r"v\d+\.\d+\.\d+",
@@ -39,7 +43,7 @@ NEWEST = 2
 # The newest releases on every Python, plus room to test one earlier release.
 MAX_JOBS = (NEWEST + 1) * len(PYTHONS)
 RELEASE_LIMIT = 100
-HISTORY = timedelta(days=30)
+HISTORY_RUNS = 40
 FIRST_LOOKBACK = timedelta(days=3)
 JOB = re.compile(r"compatibility \((\S+), (\S+)\)")
 LABELS = {
@@ -48,6 +52,13 @@ LABELS = {
     "incomplete": "Stopped before every check finished",
     "untested": "Never tested: no runner started the job",
 }
+
+
+class Target(NamedTuple):
+    """What one job tests."""
+
+    tag: str
+    python: str
 
 
 def gh(*arguments):
@@ -73,7 +84,7 @@ def write(variable, text):
         file.write(text + "\n")
 
 
-def run_results(agent, run):
+def run_results(host, run):
     """The result of each release and Python series a workflow run selected."""
     repository = os.environ["GITHUB_REPOSITORY"]
     results = {}
@@ -81,16 +92,22 @@ def run_results(agent, run):
         f"repos/{repository}/actions/runs/{run}/jobs?per_page=100", "jobs"
     ):
         if match := JOB.fullmatch(job["name"]):
-            results[match.groups()] = job_result(agent, job)
+            results[Target(*match.groups())] = job_result(host, job)
     return results
 
 
-def job_result(agent, job):
+def job_result(host, job):
     if not job["steps"]:
         return "untested"
     checks = [
-        step["conclusion"] for step in job["steps"] if step["name"] in agent["checks"]
+        step["conclusion"] for step in job["steps"] if step["name"] in host["checks"]
     ]
+    # Later checks still run after a failed setup step, and then prove nothing.
+    if any(
+        step["conclusion"] == "failure" and step["name"] not in host["checks"]
+        for step in job["steps"]
+    ):
+        return "incomplete"
     if "failure" in checks:
         return "failed"
     if checks and set(checks) == {"success"}:
@@ -98,56 +115,56 @@ def job_result(agent, job):
     return "incomplete"
 
 
-def requested_release(agent, tag):
-    if not re.fullmatch(agent["tag"], tag):
-        sys.exit(f"::error::{tag} is not a stable {agent['title']} tag")
-    release = gh("api", f"repos/{agent['repository']}/releases/tags/{tag}")
+def requested_release(host, tag):
+    if not re.fullmatch(host["tag"], tag):
+        sys.exit(f"::error::{tag} is not a stable {host['title']} tag")
+    release = gh("api", f"repos/{host['repository']}/releases/tags/{tag}")
     if release["draft"] or release["prerelease"]:
-        sys.exit(f"::error::{tag} is not a stable {agent['title']} release")
-    return [(tag, python) for python in PYTHONS]
+        sys.exit(f"::error::{tag} is not a stable {host['title']} release")
+    return [Target(tag, python) for python in PYTHONS]
 
 
-def select(name, agent):
+def select(host):
     if tag := os.environ.get("REQUESTED_TAG"):
-        selected, notes = requested_release(agent, tag), []
+        selected, notes = requested_release(host, tag), []
     else:
-        selected, notes = scheduled_releases(name, agent)
-    matrix = [{"tag": tag, "python": python} for tag, python in selected]
+        selected, notes = scheduled_releases(host)
+    matrix = [target._asdict() for target in selected]
     write("GITHUB_OUTPUT", f"matrix={json.dumps(matrix)}")
     notes.insert(0, f"Selected: {listing(selected)}")
-    write("GITHUB_STEP_SUMMARY", f"### {agent['title']} releases\n")
+    write("GITHUB_STEP_SUMMARY", f"### {host['title']} releases\n")
     write("GITHUB_STEP_SUMMARY", "\n".join(f"- {note}" for note in notes))
 
 
-def listing(jobs):
+def listing(targets):
     series = {}
-    for tag, python in jobs:
+    for tag, python in sorted(targets):
         series.setdefault(tag, []).append(python)
     return ", ".join(f"{tag} ({' and '.join(names)})" for tag, names in series.items())
 
 
-def scheduled_releases(name, agent):
-    now = datetime.now(UTC)
+def scheduled_releases(host):
     listed = gh(
-        *("release", "list", "--repo", agent["repository"]),
+        *("release", "list", "--repo", host["repository"]),
         *("--exclude-drafts", "--exclude-pre-releases"),
         *("--limit", str(RELEASE_LIMIT), "--json", "tagName,publishedAt"),
     )
     published = {
         release["tagName"]: release["publishedAt"]
         for release in sorted(listed, key=lambda item: item["publishedAt"])
-        if re.fullmatch(agent["tag"], release["tagName"])
+        if re.fullmatch(host["tag"], release["tagName"])
     }
     if len(published) < NEWEST:
         sys.exit(f"::error::Expected at least {NEWEST} stable releases")
 
-    results, scheduled = history(name, agent, now - HISTORY)
-    # Every release since the earliest one that a scheduled run selected needs a
-    # result. The backlog is taken oldest first, so nothing older is waiting.
-    since = min(
-        (published[tag] for tag in scheduled if tag in published),
-        default=timestamp(now - FIRST_LOOKBACK),
-    )
+    settled, attempts, scheduled = history(host)
+    # Every release since the earliest one a scheduled run selected needs a result.
+    if known := [published[tag] for tag, _ in scheduled if tag in published]:
+        since = min(known)
+    elif scheduled:
+        since = ""
+    else:
+        since = timestamp(datetime.now(UTC) - FIRST_LOOKBACK)
     if len(listed) == RELEASE_LIMIT and min(published.values()) > since:
         sys.exit(
             "::error::Release history exceeds the discovery window. "
@@ -157,45 +174,68 @@ def scheduled_releases(name, agent):
     oldest_first = list(published)
     newest = oldest_first[: -NEWEST - 1 : -1]
     earlier = [
-        (tag, python)
+        Target(tag, python)
         for tag in oldest_first[:-NEWEST]
         if published[tag] >= since
         for python in PYTHONS
     ]
-    backlog = [job for job in earlier if job not in results]
-    failed = [job for job in earlier if results.get(job) == "failed"]
-    selected = [(tag, python) for tag in newest for python in PYTHONS]
+    # Fewest attempts first, so a release that never finishes blocks no other.
+    backlog = sorted(
+        (target for target in earlier if target not in settled),
+        key=lambda target: attempts[target],
+    )
+    selected = [Target(tag, python) for tag in newest for python in PYTHONS]
     room = MAX_JOBS - len(selected)
-    notes = []
-    if waiting := backlog[room:]:
-        notes.append(f"Waiting for a later night, not tested yet: {listing(waiting)}")
-    if failed:
-        notes.append(
-            "Failed when last tested, retested only on request: " + listing(failed)
-        )
+    remarks = {
+        "Waiting for a later night": backlog[room:],
+        "Failed on this Walkaway revision, retested after the next change": [
+            target for target in earlier if settled.get(target) == "failed"
+        ],
+        "Never settled and no longer in the release listing": [
+            target
+            for target in scheduled
+            if target.tag not in published and target not in settled
+        ],
+    }
+    notes = [
+        f"{remark}: {listing(targets)}"
+        for remark, targets in remarks.items()
+        if targets
+    ]
     return selected + backlog[:room], notes
 
 
-def history(name, agent, since):
-    """The latest pass or failure of each job, and the tags of scheduled runs."""
+def history(host):
+    """What recent runs settled, tried without settling, and were scheduled to test.
+
+    A pass settles a target. A failure settles it only for the Walkaway revision
+    it ran on, because a later revision may have fixed the cause.
+    """
     repository = os.environ["GITHUB_REPOSITORY"]
-    runs = pages(
-        f"repos/{repository}/actions/workflows/{name}-compatibility.yml/runs"
-        f"?branch=main&status=completed&created=%3E%3D{timestamp(since)}&per_page=100",
-        "workflow_runs",
-    )
-    results, scheduled = {}, set()
+    runs = gh(
+        "api",
+        f"repos/{repository}/actions/workflows/{host['workflow']}/runs"
+        f"?branch=main&status=completed&per_page={HISTORY_RUNS}",
+    )["workflow_runs"]
+    latest, attempts, scheduled = {}, Counter(), set()
     for run in sorted(runs, key=lambda item: item["created_at"], reverse=True):
-        for job, result in run_results(agent, run["id"]).items():
+        for target, result in run_results(host, run["id"]).items():
             if run["event"] == "schedule":
-                scheduled.add(job[0])
+                scheduled.add(target)
             if result in ("passed", "failed"):
-                results.setdefault(job, result)
-    return results, scheduled
+                latest.setdefault(target, (result, run["head_sha"]))
+            if result in ("failed", "incomplete"):
+                attempts[target] += 1
+    settled = {
+        target: result
+        for target, (result, revision) in latest.items()
+        if result == "passed" or revision == os.environ["GITHUB_SHA"]
+    }
+    return settled, attempts, scheduled
 
 
-def report(name, agent):
-    results = run_results(agent, os.environ["GITHUB_RUN_ID"])
+def report(host):
+    results = run_results(host, os.environ["GITHUB_RUN_ID"])
     rows = [
         f"| {tag} | {python} | {LABELS[result]} |"
         for (tag, python), result in sorted(results.items())
@@ -204,7 +244,7 @@ def report(name, agent):
         "GITHUB_STEP_SUMMARY",
         "\n".join(
             [
-                f"### {agent['title']} results\n",
+                f"### {host['title']} results\n",
                 "| Release | Python | Result |",
                 "| --- | --- | --- |",
                 *rows,
@@ -212,7 +252,7 @@ def report(name, agent):
         ),
     )
     found = {
-        result: [job for job, value in results.items() if value == result]
+        result: [target for target, value in results.items() if value == result]
         for result in LABELS
     }
     if found["untested"]:
@@ -232,7 +272,7 @@ def report(name, agent):
 def main():
     command, name = sys.argv[1:]
     try:
-        {"select": select, "report": report}[command](name, AGENTS[name])
+        {"select": select, "report": report}[command](HOSTS[name])
     except SystemExit as error:
         # Workflow commands are read from standard output.
         if isinstance(error.code, str):
