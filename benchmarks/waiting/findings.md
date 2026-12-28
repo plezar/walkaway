@@ -8,7 +8,7 @@ What the waiting benchmark says about letting a Codex agent wait by itself, or h
 
 These are three trials per strategy and duration, with one model (gpt-6-luna at low effort) and one synthetic task. They describe what happened. They are not success rates or expected savings.
 
-**The installable release v0.4.2 is older than the Walkaway tested here.** The trials used the code now on `main`. The release checks for finished commands every 30 seconds instead of 5, and does not yet tell the agent that Walkaway owns the wait. Expect slower answers from it, and possibly agents that keep polling. See [what applies to the current product](#what-applies-to-the-current-product).
+**You need v0.4.3 or later to get the Walkaway tested here.** The trials used the code that v0.4.3 released. Version 0.4.2 checks for finished commands every 30 seconds instead of 5, and does not tell the agent that Walkaway owns the wait. Expect slower answers from it, and possibly agents that keep polling. See [what applies to the current product](#what-applies-to-the-current-product).
 
 ## The primary comparison
 
@@ -178,8 +178,8 @@ Two other suites answer different questions and add nothing to the performance f
 
 ## What applies to the current product
 
-- **Applies to `main`:** the 27 primary trials (run at `051be47`) and #75 (`71af92b`). The code under `src` and `skills` is the same at both and has not changed since, as of `6329f3d` on 2026-12-28.
-- **Does not carry over to the release:** [v0.4.2](https://github.com/plezar/walkaway/releases/tag/v0.4.2), which the install instructions pin, lacks the 5-second check (#68), the guidance on work that is already running (#71) and the handoff message and skill text of #75. The trial records also say 0.4.2, because the version number was not raised. Only the original 2-minute pilot trial, with its 23.6-second delay, ran the released behavior.
+- **Applies to v0.4.3:** the 27 primary trials (run at `051be47`) and #75 (`71af92b`). The code under `src` and `skills` is the same at both and in v0.4.3. Only the version number differs.
+- **Does not carry over to v0.4.2:** [that release](https://github.com/plezar/walkaway/releases/tag/v0.4.2) lacks the 5-second check (#68), the guidance on work that is already running (#71) and the handoff message and skill text of #75. The trial records say 0.4.2, because the version number had not been raised yet. Only the original 2-minute pilot trial, with its 23.6-second delay, ran the behavior of that release.
 - **Applies to Codex, not to Walkaway:** the parallel Native trials.
 - **Historical:** the Walkaway figures of #68, #70 and #73, which used earlier handoff instructions. #69 also predates them, but monitoring and delivery are the same.
 - **Not tested:** Claude Code, other models or effort levels, remote schedulers, and Conversations held by Codex Desktop. Queued delivery for Desktop is [decided](../../docs/adr/0003-queue-codex-desktop-wake-ups.md) but not built.

@@ -83,7 +83,7 @@ Walkaway currently supports Codex CLI and Claude Code CLI on macOS. You'll
 need a logged-in graphical session, Python 3.12 or later, uv, and an
 authenticated agent host with compatible messaging support.
 
-These installation commands require the v0.4.2 release. Install Python if needed.
+These installation commands require the v0.4.3 release. Install Python if needed.
 
 ```sh
 uv python install 3.12
@@ -92,7 +92,7 @@ uv python install 3.12
 **Codex CLI**
 
 ```sh
-codex plugin marketplace add plezar/walkaway --ref v0.4.2
+codex plugin marketplace add plezar/walkaway --ref v0.4.3
 codex plugin add walkaway@walkaway
 ```
 
@@ -171,7 +171,7 @@ Rendezvous condition.
 
 In Codex, waiting natively is as cheap for a wait of about two minutes and
 responds sooner. Over 15 and 60 minutes Walkaway used far fewer tokens in a
-small benchmark of the code on `main`, which is newer than v0.4.2. See [when to delegate a wait](benchmarks/waiting/findings.md)
+small benchmark. See [when to delegate a wait](benchmarks/waiting/findings.md)
 for the results, trade-offs and limits.
 
 ## Documentation
