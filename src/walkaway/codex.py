@@ -84,16 +84,12 @@ class Thread:
                 try:
                     result = enqueue(call, self.thread_id, wake_id, message)
                 except RPCError as error:
+                    # A server failure can follow a successful queue write. Only
+                    # request-level rejections establish that a retry is safe.
+                    if error.args[0]["code"] not in {-32700, -32600, -32601, -32602}:
+                        raise
                     raise TurnRejected(*error.args) from error
-                entry = result["queuedSubmission"]
-                submission_id = entry["id"]
-                if (
-                    entry["clientUserMessageId"] != wake_id
-                    or not isinstance(submission_id, str)
-                    or not submission_id
-                ):
-                    raise ValueError("Invalid Codex queue receipt")
-                return lifecycle.Queued(submission_id)
+                return queue_receipt(result["queuedSubmission"], wake_id)
 
         with connect(self.socket()) as call:
             # A busy conversation takes the Wake-up into its running turn.
@@ -112,14 +108,19 @@ class Thread:
             except RPCError as error:
                 raise TurnRejected(*error.args) from error
 
-    def reconcile(self, wake_id):
+    def reconcile(self, wake_id, *, queued=False):
         with connect(self.socket(), experimental=self.backend == "desktop") as call:
             turn_id = find_delivery(
                 call, self.thread_id, lifecycle.wake_up_marker(wake_id)
             )
-            if not turn_id and self.backend == "desktop":
-                resume_queued(call, self.thread_id, wake_id)
-            return turn_id
+            if turn_id or self.backend != "desktop":
+                return turn_id
+            submission = find_submission(call, self.thread_id, wake_id)
+            if not queued:
+                return submission
+            if submission:
+                resume_queued(call, self.thread_id)
+            return None
 
 
 @contextmanager
@@ -264,16 +265,39 @@ def enqueue(call, thread_id, wake_id, message):
     )
 
 
-def resume_queued(call, thread_id, wake_id):
+def queue_receipt(entry, wake_id):
+    submission_id = entry["id"]
+    if (
+        entry["clientUserMessageId"] != wake_id
+        or not isinstance(submission_id, str)
+        or not submission_id
+    ):
+        raise ValueError("Invalid Codex queue receipt")
+    return lifecycle.Queued(submission_id)
+
+
+def queue_page(call, thread_id, *, limit, cursor=None):
+    page = call("thread/queue/list", threadId=thread_id, limit=limit, cursor=cursor)
+    if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+        raise TypeError("Codex returned an invalid Desktop queue")
+    return page
+
+
+def find_submission(call, thread_id, wake_id):
     cursor = None
     while True:
-        page = call("thread/queue/list", threadId=thread_id, cursor=cursor)
-        if any(entry["clientUserMessageId"] == wake_id for entry in page["data"]):
-            break
+        page = queue_page(call, thread_id, limit=10, cursor=cursor)
+        for entry in page["data"]:
+            if entry["clientUserMessageId"] == wake_id:
+                return queue_receipt(entry, wake_id)
         cursor = page.get("nextCursor")
         if cursor is None:
-            return
+            return None
+        if not isinstance(cursor, str):
+            raise TypeError("Codex returned an invalid Desktop queue cursor")
 
+
+def resume_queued(call, thread_id):
     fallback = (
         f"Reopen conversation {thread_id} in Codex Desktop to receive its Wake-up."
     )
@@ -307,11 +331,9 @@ def verify_desktop_queue(call, thread_id, history):
     except (KeyError, TypeError, ValueError) as error:
         raise ValueError("Codex returned unreadable Desktop turn history") from error
     try:
-        page = call("thread/queue/list", threadId=thread_id, limit=1)
+        queue_page(call, thread_id, limit=1)
     except RPCError as error:
         raise ValueError(f"Codex could not read the Desktop queue: {error}") from error
-    if not isinstance(page, dict) or not isinstance(page.get("data"), list):
-        raise TypeError("Codex returned an invalid Desktop queue")
 
 
 def verify_thread(path, thread_id):

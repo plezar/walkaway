@@ -59,8 +59,10 @@ class Conversation(Protocol):
         """
         ...
 
-    def reconcile(self, wake_id: str) -> str | None:
-        """Return the receipt of an earlier delivery of this Wake-up, if any."""
+    def reconcile(
+        self, wake_id: str, *, queued: bool = False
+    ) -> str | lifecycle.Queued | None:
+        """Recover delivery or queue acceptance for an earlier send."""
         ...
 
 

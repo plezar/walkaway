@@ -119,9 +119,15 @@ or watch is refused before acceptance. Use an open Desktop conversation with
 compatible Codex versions or a CLI conversation on the shared daemon.
 
 Desktop checks its queue when idle. A busy conversation finishes the current
-turn first. A job can show `succeeded` while `wake_up.state` is `queued`.
-The monitor waits for the matching user message in the originating history
-before recording `delivered` and its turn ID.
+turn first. Check `wake_up.state` in `walkaway status` separately from the job
+outcome. A job can show `succeeded` while its Wake-up is still waiting.
+
+- `uncertain` means the monitor started a send and lacks confirmation. It checks
+  the original conversation’s history and queue after a lost reply or restart.
+- `queued` means Codex accepted the message. This state persists while Desktop
+  takes it off the queue and before it appears in history.
+- `delivered` means the monitor found the matching user message in that
+  conversation and saved its turn ID. Verify the agent’s follow-up separately.
 
 If Desktop closes before pickup, the shared daemon can resume the same
 conversation with its saved permissions subject to current policy. Walkaway
@@ -133,7 +139,8 @@ needs your help, Walkaway posts a macOS notification naming
 the job and conversation. Reopen that conversation in Codex Desktop and let
 it finish the current turn. The queued Wake-up and job evidence are saved.
 Use `walkaway status` to check delivery and inspect the agent’s follow-up
-separately. The existing job needs no new submission.
+separately. Leave the existing job in place. Only an explicit rejection lets the
+monitor retry the same Wake-up. Resubmitting the job could repeat the work.
 
 ### Claude Code permissions and compatibility
 

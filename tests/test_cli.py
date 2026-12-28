@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -2274,15 +2275,125 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
     assert policy_log.read_text().splitlines() == ["check", "check"]
 
 
+@contextmanager
+def desktop_server(cli, *, reply="accepted", owner="open"):
+    from types import SimpleNamespace
+
+    desktop = SimpleNamespace(
+        queue=[],
+        history=[],
+        attempts=[],
+        resumes=[],
+        released=[],
+        queue_available=True,
+        history_available=True,
+    )
+
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            params = request.get("params", {})
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    assert params["capabilities"]["experimentalApi"]
+                    result = {"userAgent": "codex"}
+                case "thread/queue/add":
+                    assert params["threadId"] == "original"
+                    [saved] = cli("status")
+                    assert saved["wake_up"]["state"] == "uncertain"
+                    entry = {
+                        "id": "entry",
+                        "input": params["input"],
+                        "clientUserMessageId": params["clientUserMessageId"],
+                    }
+                    desktop.attempts.append(entry)
+                    if reply == "rejected" and len(desktop.attempts) == 1:
+                        error = {"code": -32602, "message": "invalid input"}
+                        connection.send(
+                            json.dumps({"id": request["id"], "error": error})
+                        )
+                        return
+                    desktop.queue.append(entry)
+                    if reply == "internal-error":
+                        error = {"code": -32603, "message": "internal error"}
+                        connection.send(
+                            json.dumps({"id": request["id"], "error": error})
+                        )
+                        return
+                    if reply == "lost-reply":
+                        return
+                    result = {"queuedSubmission": entry}
+                case "thread/queue/list":
+                    assert params["threadId"] == "original"
+                    if not desktop.queue_available:
+                        return
+                    if params.get("cursor") is None:
+                        result = {
+                            "data": [{"id": "other", "clientUserMessageId": "other"}],
+                            "nextCursor": "more",
+                        }
+                    else:
+                        assert params["cursor"] == "more"
+                        result = {"data": desktop.queue, "nextCursor": None}
+                case "thread/resume":
+                    desktop.resumes.append(params)
+                    if owner == "exits" and len(desktop.resumes) == 2:
+                        result = {
+                            "thread": {"id": "original", "status": {"type": "idle"}}
+                        }
+                        connection.send(
+                            json.dumps({"id": request["id"], "result": result})
+                        )
+                        continue
+                    error = {
+                        "code": -32600,
+                        "message": "thread original already has an active writer",
+                    }
+                    if owner == "blocked":
+                        error["message"] = "saved permission profile unavailable"
+                        if len(desktop.resumes) == 1:
+                            error = {
+                                "code": -32603,
+                                "message": "temporarily unavailable",
+                            }
+                    connection.send(json.dumps({"id": request["id"], "error": error}))
+                    continue
+                case "thread/unsubscribe":
+                    desktop.released.append(params["threadId"])
+                    result = {"status": "unsubscribed"}
+                case "thread/turns/list":
+                    assert params["threadId"] == "original"
+                    if not desktop.history_available:
+                        return
+                    result = {"data": desktop.history, "nextCursor": None}
+                case _:
+                    pytest.fail(f"Unexpected Desktop RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        yield desktop
+
+
 @pytest.mark.parametrize(
-    "kind,owner",
-    [("watch", "open"), ("local", "open"), ("local", "blocked"), ("watch", "exits")],
+    "scenario,owner",
+    [
+        ("watch", "open"),
+        ("local", "open"),
+        ("lost-reply", "open"),
+        ("rejected", "open"),
+        ("internal-error", "open"),
+        ("local", "blocked"),
+        ("watch", "exits"),
+    ],
 )
 def test_desktop_waits_for_user_message_in_original_conversation(
-    cli, monkeypatch, kind, owner
+    cli, monkeypatch, scenario, owner
 ):
     monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
-    if kind == "watch":
+    if scenario == "watch":
         policy = Path("ready")
         policy.write_text("#!/bin/sh\ntest -f complete\n")
         policy.chmod(0o700)
@@ -2305,9 +2416,6 @@ def test_desktop_waits_for_user_message_in_original_conversation(
     assert job["codex_backend"] == "desktop"
     monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
     monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
-    queue = []
-    resumes = []
-    released = []
     notifier = Path("osascript")
     notifier.write_text("""#!/bin/sh
 if [ -f fail-once ]; then rm fail-once; exit 1; fi
@@ -2317,80 +2425,36 @@ echo "$text" >> notices
     notifier.chmod(0o700)
     if owner == "blocked":
         Path("fail-once").touch()
-    history = []
-    if kind == "local":
-        history.append({"id": "submitting", "status": "inProgress", "items": []})
+    with desktop_server(cli, reply=scenario, owner=owner) as desktop:
+        history = desktop.history
+        if scenario == "local":
+            history.append({"id": "submitting", "status": "inProgress", "items": []})
 
-    def respond(connection):
-        for raw in connection:
-            request = json.loads(raw)
-            params = request.get("params", {})
-            match request["method"]:
-                case "initialized":
-                    continue
-                case "initialize":
-                    assert params["capabilities"]["experimentalApi"]
-                    result = {"userAgent": "codex"}
-                case "thread/queue/add":
-                    assert params["threadId"] == "original"
-                    [saved] = cli("status")
-                    assert saved["wake_up"]["state"] == "uncertain"
-                    entry = {
-                        "id": "entry",
-                        "input": params["input"],
-                        "clientUserMessageId": params["clientUserMessageId"],
-                    }
-                    queue.append(entry)
-                    result = {"queuedSubmission": entry}
-                case "thread/queue/list":
-                    assert params["threadId"] == "original"
-                    result = {"data": queue, "nextCursor": None}
-                case "thread/resume":
-                    resumes.append(params)
-                    if owner == "exits" and len(resumes) == 2:
-                        result = {
-                            "thread": {"id": "original", "status": {"type": "idle"}}
-                        }
-                        connection.send(
-                            json.dumps({"id": request["id"], "result": result})
-                        )
-                        continue
-                    error = {
-                        "code": -32600,
-                        "message": "thread original already has an active writer",
-                    }
-                    if owner == "blocked":
-                        error["message"] = "saved permission profile unavailable"
-                        if len(resumes) == 1:
-                            error = {
-                                "code": -32603,
-                                "message": "temporarily unavailable",
-                            }
-                    connection.send(json.dumps({"id": request["id"], "error": error}))
-                    continue
-                case "thread/unsubscribe":
-                    released.append(params["threadId"])
-                    result = {"status": "unsubscribed"}
-                case "thread/turns/list":
-                    assert params["threadId"] == "original"
-                    result = {"data": history, "nextCursor": None}
-                case _:
-                    pytest.fail(f"Unexpected Desktop RPC: {request}")
-            connection.send(json.dumps({"id": request["id"], "result": result}))
-
-    with unix_serve(respond, "daemon.sock") as server:
-        Thread(target=server.serve_forever, daemon=True).start()
         [queued] = cli("monitor", "--once")
+        if scenario == "rejected":
+            assert queued["wake_up"]["state"] == "pending"
+            [queued] = cli("monitor", "--once")
+            assert desktop.attempts[0] == desktop.attempts[1]
+        if scenario in {"lost-reply", "internal-error"}:
+            assert queued["wake_up"]["state"] == "uncertain"
+            assert "uncertain" in subprocess.check_output(
+                ["walkaway", "top"], text=True
+            )
+            [queued] = cli("monitor", "--once")
         assert queued["state"] == outcome
         wake = queued["wake_up"]
         assert wake["state"] == "queued"
+        assert wake["submission_id"] == "entry"
+        assert "· queued" in subprocess.check_output(["walkaway", "top"], text=True)
+        if owner != "blocked":
+            assert "error" not in wake
         assert "turn_id" not in wake
         resume = {
             "threadId": "original",
             "excludeTurns": True,
             "config": {"thread_unload_delay_secs": 1},
         }
-        assert resumes == [resume]
+        assert desktop.resumes == [resume]
         assert not Path("notices").exists()
         if owner == "blocked":
             assert Path("fail-once").exists()
@@ -2403,14 +2467,22 @@ echo "$text" >> notices
             assert queued["exit_code"] == 0
         assert cli("monitor", "--once") == [queued]
         attempts = 4 if owner == "blocked" else 2
-        assert resumes == [resume] * attempts
-        assert released == (["original"] if owner == "exits" else [])
-        [entry] = queue
+        assert desktop.resumes == [resume] * attempts
+        assert desktop.released == (["original"] if owner == "exits" else [])
+        [entry] = desktop.queue
         assert entry["clientUserMessageId"] == wake["id"]
         assert entry["input"][0]["text"] == f"Walkaway Wake-up {wake['id']}. {subject}"
         if history:
             history[0]["status"] = "completed"
-        queue.clear()
+        desktop.queue.clear()
+        # After pickup the resume error clears while history catches up.
+        queued["wake_up"].pop("error", None)
+        if scenario == "lost-reply":
+            desktop.history_available = False
+            [offline] = cli("monitor", "--once")
+            assert offline["wake_up"]["state"] == "queued"
+            assert offline["wake_up"]["error"]
+            desktop.history_available = True
         history.append(
             {
                 "id": "busy",
@@ -2431,7 +2503,7 @@ echo "$text" >> notices
             }
         )
         [done] = cli("monitor", "--once")
-        assert resumes == [resume] * attempts
+        assert desktop.resumes == [resume] * attempts
         expected = {
             "submission_id": "entry",
             "id": wake["id"],
@@ -2447,7 +2519,91 @@ echo "$text" >> notices
             assert not Path("notices").exists()
         assert done["wake_up"] == expected
         assert cli("monitor", "--once") == [done]
-        assert queue == []
+        assert desktop.queue == []
+        assert len(desktop.attempts) == (2 if scenario == "rejected" else 1)
+
+
+def test_desktop_restart_after_dequeue_and_before_delivery_receipt(cli, monkeypatch):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+    job = cli(
+        "run",
+        "--label",
+        "Once",
+        "--",
+        "sh",
+        "-c",
+        "echo run >> launches",
+        thread="notLoaded",
+    )
+    monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
+    monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
+    deadline = time.monotonic() + 5
+    while cli("status")[0]["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    with desktop_server(cli, reply="lost-reply") as desktop:
+        [sent] = cli("monitor", "--once")
+        assert sent["wake_up"]["state"] == "uncertain"
+        entry = desktop.queue.pop()
+        desktop.queue_available = False
+        [offline] = cli("monitor", "--once")
+        assert offline["wake_up"]["state"] == "uncertain"
+        assert offline["wake_up"]["error"]
+        desktop.queue_available = True
+        desktop.history.append(
+            {
+                "id": "other",
+                "items": [
+                    {
+                        "type": "userMessage",
+                        "content": [
+                            {"type": "text", "text": "Walkaway Wake-up other."}
+                        ],
+                    }
+                ],
+            }
+        )
+        for _ in range(2):
+            [gap] = cli("monitor", "--once")
+            assert gap["wake_up"]["state"] == "uncertain"
+        desktop.history.append(
+            {
+                "id": "pickup",
+                "items": [{"type": "userMessage", "content": entry["input"]}],
+            }
+        )
+        # Stop at the filesystem boundary after the receipt is written but
+        # before it replaces the last durable job record.
+        interrupt = """
+import json, os, sys
+from pathlib import Path
+from walkaway.cli import main
+
+def interrupt_save(event, args):
+    if event == 'os.rename' and str(args[1]).endswith('.json'):
+        record = json.loads(Path(args[0]).read_text())
+        if (record.get('wake_up') or {}).get('state') == 'delivered':
+            os._exit(77)
+
+sys.addaudithook(interrupt_save)
+sys.argv = ['walkaway', 'monitor', '--once']
+main()
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", interrupt], check=False, timeout=5
+        )
+        assert result.returncode == 77
+        assert cli("status") == [gap]
+        [done] = cli("monitor", "--once")
+        assert done["id"] == job["id"]
+        assert done["wake_up"] == {
+            "id": sent["wake_up"]["id"],
+            "state": "delivered",
+            "turn_id": "pickup",
+        }
+        assert cli("monitor", "--once") == [done]
+        assert len(desktop.attempts) == 1
+        assert Path("launches").read_text() == "run\n"
 
 
 @pytest.mark.parametrize("origin", ["Codex VS Code", "codex_cli_rs", "unknown"])

@@ -388,7 +388,7 @@ class Session:
                 return None
             time.sleep(0.05)
 
-    def reconcile(self, wake_id):
+    def reconcile(self, wake_id, *, queued=False):
         marker = lifecycle.wake_up_marker(wake_id)
         for session_id, endpoint in self.endpoints.items():
             if transcript_has(Path(endpoint["transcript"]), marker):

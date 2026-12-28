@@ -7,7 +7,7 @@ class Conversation:
     receipt = None
     sends = 0
 
-    def reconcile(self, wake_id):
+    def reconcile(self, wake_id, *, queued=False):
         return self.receipt
 
     def process(self):
