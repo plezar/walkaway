@@ -8,7 +8,7 @@ host-neutral and lives in `delivery` and `lifecycle`.
 
 from typing import Protocol, Self
 
-from . import claude, codex
+from . import claude, codex, lifecycle
 
 # Records saved before Agent hosts existed belong to Codex.
 DEFAULT = codex.NAME
@@ -46,8 +46,10 @@ class Conversation(Protocol):
         """Raise unless this conversation can receive a Wake-up."""
         ...
 
-    def deliver(self, wake_id: str, message: str, before_send) -> str | None:
-        """Send the Wake-up and return its receipt, or None to retry later.
+    def deliver(
+        self, wake_id: str, message: str, before_send
+    ) -> str | lifecycle.Queued | None:
+        """Send the Wake-up and return a receipt, queue acceptance, or None.
 
         `message` starts with `lifecycle.wake_up_marker(wake_id)`, which
         `reconcile` looks for. Calls `before_send` immediately before the
@@ -99,11 +101,10 @@ def detect(requested: str | None = None) -> str:
     return found[0]
 
 
-def originating(home, requested: str | None = None) -> tuple[Conversation, dict]:
-    """The launching conversation and the origin fields a new job records."""
+def originating(home, requested: str | None = None) -> tuple[str, Conversation]:
+    """Resolve the host before preflight selects the delivery address."""
     host = detect(requested)
-    conversation = HOSTS[host].originating(home)
-    return conversation, {"host": host, **conversation.address()}
+    return host, HOSTS[host].originating(home)
 
 
 def conversation_of(home, job: dict) -> Conversation:

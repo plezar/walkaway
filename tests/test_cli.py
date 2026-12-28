@@ -20,6 +20,7 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CODEX_THREAD_ID", "original")
+    monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", raising=False)
     # The suite may itself run inside a Claude Code session.
     for name in list(os.environ):
         if name == "CLAUDECODE" or name.startswith(("CLAUDE_CODE_", "CLAUDE_CONFIG")):
@@ -132,7 +133,9 @@ main()
         def respond(connection):
             for raw in connection:
                 request = json.loads(raw)
-                if request["method"] == "turn/start":
+                if request["method"] in {"turn/start", "thread/queue/add"}:
+                    if request["method"] == "thread/queue/add":
+                        assert request["params"]["clientUserMessageId"]
                     assert request["params"]["threadId"] == ""
                     assert request["params"]["input"][0]["type"] == "text"
                     code, message = delivery_error or (
@@ -158,7 +161,7 @@ main()
                         result = {
                             "thread": {"id": "original", "status": {"type": thread}}
                         }
-                    case "thread/turns/list":
+                    case "thread/queue/list" | "thread/turns/list":
                         result = {"data": [], "nextCursor": None}
                     case _:
                         pytest.fail(f"Unexpected preflight RPC: {request}")
@@ -186,7 +189,7 @@ main()
     [
         ("missing", "active", "Run walkaway setup"),
         ("offline", "active", "The Walkaway monitor is offline"),
-        ("running", "notLoaded", "The current thread is not loaded"),
+        ("running", "notLoaded", "The current conversation is not loaded"),
     ],
 )
 def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diagnostic):
@@ -2269,3 +2272,178 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
     assert deliveries == [(5, "local")]
     assert queue_checks == [0, 30]
     assert policy_log.read_text().splitlines() == ["check", "check"]
+
+
+@pytest.mark.parametrize("kind", ["watch", "local"])
+def test_desktop_waits_for_user_message_in_original_conversation(
+    cli, monkeypatch, kind
+):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+    if kind == "watch":
+        policy = Path("ready")
+        policy.write_text("#!/bin/sh\ntest -f complete\n")
+        policy.chmod(0o700)
+        job = cli(
+            "run", "--policy", "./ready", "--label", "Results", thread="notLoaded"
+        )
+        [waiting] = cli("monitor", "--once")
+        assert waiting["wake_up"] is None
+        Path("complete").touch()
+        outcome = "condition-met"
+        subject = f'Watch {job["id"]} "Results" met its Rendezvous condition.'
+    else:
+        job = cli("run", "--label", "Results", "--", "true", thread="notLoaded")
+        deadline = time.monotonic() + 5
+        while cli("status")[0]["state"] == "running":
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        outcome = "succeeded"
+        subject = f'Local job {job["id"]} "Results" succeeded.'
+    assert job["codex_backend"] == "desktop"
+    monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
+    monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
+    queue = []
+    history = []
+    if kind == "local":
+        history.append({"id": "submitting", "status": "inProgress", "items": []})
+
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            params = request.get("params", {})
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    assert params["capabilities"]["experimentalApi"]
+                    result = {"userAgent": "codex"}
+                case "thread/queue/add":
+                    assert params["threadId"] == "original"
+                    [saved] = cli("status")
+                    assert saved["wake_up"]["state"] == "uncertain"
+                    entry = {
+                        "id": "entry",
+                        "input": params["input"],
+                        "clientUserMessageId": params["clientUserMessageId"],
+                    }
+                    queue.append(entry)
+                    result = {"queuedSubmission": entry}
+                case "thread/turns/list":
+                    assert params["threadId"] == "original"
+                    result = {"data": history, "nextCursor": None}
+                case _:
+                    pytest.fail(f"Unexpected Desktop RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [queued] = cli("monitor", "--once")
+        assert queued["state"] == outcome
+        wake = queued["wake_up"]
+        assert wake["state"] == "queued"
+        assert "turn_id" not in wake
+        assert cli("monitor", "--once") == [queued]
+        [entry] = queue
+        assert entry["clientUserMessageId"] == wake["id"]
+        assert entry["input"][0]["text"] == f"Walkaway Wake-up {wake['id']}. {subject}"
+        if history:
+            history[0]["status"] = "completed"
+        queue.clear()
+        history.append(
+            {
+                "id": "busy",
+                "items": [
+                    {"type": "agentMessage", "text": entry["input"][0]["text"]},
+                    {
+                        "type": "userMessage",
+                        "content": [{"type": "text", "text": "other"}],
+                    },
+                ],
+            }
+        )
+        assert cli("monitor", "--once") == [queued]
+        history.append(
+            {
+                "id": "pickup",
+                "items": [{"type": "userMessage", "content": entry["input"]}],
+            }
+        )
+        [done] = cli("monitor", "--once")
+        assert done["wake_up"] == {
+            "submission_id": "entry",
+            "id": wake["id"],
+            "state": "delivered",
+            "turn_id": "pickup",
+        }
+        assert cli("monitor", "--once") == [done]
+        assert queue == []
+
+
+@pytest.mark.parametrize("origin", ["Codex VS Code", "codex_cli_rs", "unknown"])
+def test_unloaded_saved_editor_thread_is_insufficient(cli, monkeypatch, origin, capfd):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", origin)
+
+    def editor_source(request, result):
+        if request["method"] == "thread/read":
+            result["thread"]["source"] = "vscode"
+        return result
+
+    with pytest.raises(subprocess.CalledProcessError):
+        cli(
+            "run",
+            "--",
+            "touch",
+            "started",
+            thread="notLoaded",
+            rpc_override=editor_source,
+        )
+    assert "Codex Desktop" in capfd.readouterr().err
+    assert not Path("started").exists()
+    assert cli("status") == []
+
+
+@pytest.mark.parametrize(
+    "failure, command, diagnostic",
+    [
+        ("thread/queue/list", ["--", "ssh", "bastion", "qsub job.sh"], "queue"),
+        ("thread/queue/add", ["--", "touch", "started"], "queue"),
+        ("thread/turns/list", ["--policy", "/usr/bin/true"], "history"),
+        ("thread/read", ["--", "touch", "started"], "different thread"),
+    ],
+)
+def test_desktop_refuses_before_acceptance(
+    cli, monkeypatch, capfd, failure, command, diagnostic
+):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+
+    def unsupported(request, result):
+        if request["method"] == failure:
+            if failure == "thread/read":
+                result["thread"]["id"] = "same-project-neighbor"
+            elif failure == "thread/turns/list":
+                return {"data": [{"id": "hidden", "itemsView": "notLoaded"}]}
+            else:
+                return {"data": None}
+        return result
+
+    error = (-32601, "Method not found") if failure == "thread/queue/add" else None
+    with pytest.raises(subprocess.CalledProcessError):
+        cli(
+            "run",
+            *command,
+            thread="notLoaded",
+            rpc_override=unsupported,
+            delivery_error=error,
+        )
+    reason = capfd.readouterr().err
+    assert "before launch" in reason
+    assert diagnostic in reason
+    assert not Path("started").exists()
+    assert not Path("submissions").exists()
+    assert cli("status") == []
+
+
+def test_loaded_desktop_stays_on_daemon(cli, monkeypatch):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+    job = cli("run", "--policy", "/usr/bin/true", thread="active")
+    assert job["codex_backend"] == "daemon"

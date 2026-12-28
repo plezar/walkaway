@@ -49,8 +49,9 @@ def verify_wake_up(home, conversation):
 
 
 def run_local(home, args):
-    conversation, origin = hosts.originating(home, args.host)
+    host, conversation = hosts.originating(home, args.host)
     verify_wake_up(home, conversation)
+    origin = {"host": host, **conversation.address()}
     if args.label is not None:
         origin["label"] = args.label
     if args.argv:

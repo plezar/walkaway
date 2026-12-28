@@ -77,6 +77,14 @@ by a background tool or a previous turn), register a policy-only watch using
 its existing run reference and outcome evidence. Never pass its start command
 to Walkaway again.
 
+In Codex Desktop, keep the original conversation open. A queued Wake-up
+waits for the current turn to finish. If status shows `queued`, the handoff
+is accepted. Reopen that same conversation if needed. Delivery is confirmed
+by the matching user message. Check the saved outcome before acting.
+If preflight refuses the handoff, report the failed check and follow the
+project’s resource rules for ordinary execution. Use an open Desktop
+conversation or the shared-daemon Codex CLI for future handoffs.
+
 ### Launch new local work
 
 Run `walkaway run --label "Describe the job" -- COMMAND [ARG ...]`

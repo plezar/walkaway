@@ -121,6 +121,8 @@ def wake_text(job: dict, accent: str) -> Text:
             return Text(
                 "! held" if "held" in error.lower() else "! unreachable", style="red"
             )
+        if wake["state"] == "queued":
+            return Text("· queued", style="dim")
         if wake["state"] == "uncertain":
             if delivery.awaits_approval(wake):
                 return Text("! held", style="red")

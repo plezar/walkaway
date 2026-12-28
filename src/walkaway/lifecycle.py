@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NotRequired, TypedDict
 from uuid import uuid4
@@ -14,6 +15,11 @@ WAKE_POLICIES = {
 }
 EVIDENCE_GRACE = 120
 UNRESOLVED_INTERVAL = 300
+
+
+@dataclass(frozen=True)
+class Queued:
+    submission_id: str
 
 
 class DeliveryRejected(Exception):
@@ -37,7 +43,8 @@ def wake_up_message(wake_id: str, subject: str, outcome: str) -> str:
 
 class WakeUp(TypedDict):
     id: str
-    state: Literal["pending", "uncertain", "delivered"]
+    state: Literal["pending", "uncertain", "queued", "delivered"]
+    submission_id: NotRequired[str]
     turn_id: NotRequired[str]
     error: NotRequired[str]
     # The host process an unconfirmed send went to, and when.
