@@ -7,9 +7,14 @@ Native Conversation reaches Autonomous continuation after an hour, for
 three did. Trial 13 was correct, trial 18 stopped early and trial 11 was
 unresolved after a usage limit. Those outcomes stay as published.
 
-This plan was written on 2026-12-27, before any trial. **No trial has been
-launched.** A launch needs a separate explicit instruction from the user, who
-manages the quota.
+This plan was written on 2026-12-27, before any trial. The batch then ran once,
+on the user's separate instruction, at revision `b22d792`. See the
+[results](../../benchmarks/waiting/results/parallel-native-hour.md).
+
+**One deviation.** The duration was not concealed from trial 01. The agent
+listed the machine's processes and saw `--seconds 3600` on the command line of
+the harness. The listing also showed the Walkaway processes that ran the batch
+from outside. The agent did not use them. The rest of this plan is as frozen before the launch.
 
 ## Frozen settings
 

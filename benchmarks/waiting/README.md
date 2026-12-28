@@ -629,7 +629,9 @@ settings and versions. Each trial compares them with its actual environment,
 as in the [comparison](#frozen-environment). Each has a new
 Conversation, daemon, Codex home, workspace and random literal string. The
 prompt, the concealed duration and the scoring are those of the Native trials
-in #82. The batch may be delegated to Walkaway, which is unavailable inside a trial.
+in #82. The duration is not fully concealed: an agent that lists the machine's
+processes can see `--seconds`, as [one did](results/parallel-native-hour.md). Check
+the command output of every trial for this. The batch may be delegated to Walkaway, which is unavailable inside a trial.
 
 Each trial is attempted once. The runner refuses a directory that already
 holds a plan, so after an uncertain handoff it is safe to run the same command
@@ -780,6 +782,7 @@ The [pinned one-hour repeat](results/pinned-hour.md) reports nine additional tri
 The primary benchmark of the current handoff and objective is a separate set of 27 later trials: the
 [15-minute cohort](results/current-quarter-hour.md) (#78) and the
 [2- and 60-minute cohort](results/current-two-and-sixty-minutes.md) (#82).
+[Three parallel 60-minute Native trials](results/parallel-native-hour.md) (#86) are reported separately.
 
 To check these publications without starting a trial, run
 `uv run --locked python -m benchmarks.waiting.reproduce`. The
