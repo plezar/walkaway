@@ -98,7 +98,9 @@ def _deliver_wake_up(home: Path, job: dict):
         if should_send:
             message = lifecycle.wake_up_message(wake["id"], subject, outcome)
             receipt = conversation.deliver(wake["id"], message, before_send)
-        if receipt:
+        if isinstance(receipt, lifecycle.Queued):
+            wake.update(state="queued", submission_id=receipt.submission_id)
+        elif receipt:
             _acknowledge(wake, receipt)
             wake.pop("error", None)
         elif wake["state"] == "pending":

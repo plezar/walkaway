@@ -268,3 +268,20 @@ at the replacement interpreter and the public command reported v0.2.0.
 Repeated setup reused the runtime. The upgraded installation preserved the
 watch record and evidence, and a new local command completed successfully
 after the temporary copy of the plugin source was removed.
+
+## Open Codex Desktop smoke test (#88)
+
+On macOS, the Desktop app (26.1218.51550, bundled Codex
+0.180.0-alpha.5.1) ran a source build of Walkaway 0.4.3 with a temporary
+launchd monitor and Codex CLI and shared daemon 0.180.0. The disposable
+Conversation `01a2bb26-a3c9-7051-9e82-9278a8d9cae0` asked for a labelled
+`/usr/bin/uuidgen` job and a single append of its saved output on Wake-up.
+
+**Delivery.** After the submitting turn ended, the same Conversation received
+one user message with Wake-up `ce45ab8b0d8c4bbcae92c09d4148f377`, local job
+`cb18e41386dd41049fb58067583f430f`, label “Desktop 88 result” and outcome
+`succeeded`. The monitor recorded turn `01a2bb26-ea15-78c1-a59a-c2b1b7f09fb5`.
+
+**Autonomous continuation.** Without a further prompt the agent checked exit
+code 0 and read saved stdout. The follow-up file contained exactly one line,
+`8C6710F2-FB56-4BB1-A2AD-7C57097D8B6B`, matching that output.

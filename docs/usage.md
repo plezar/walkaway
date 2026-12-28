@@ -27,7 +27,8 @@ are outside the setup workflow.
 
 Supported: macOS with a logged-in graphical session, Python 3.12+, uv, and
 an authenticated Codex CLI supporting the shared local daemon or Claude Code
-CLI supporting cross-session messaging. Linux, native
+CLI supporting cross-session messaging. Codex Desktop also needs the Codex
+CLI on PATH and a daemon with persistent queue support. Linux, native
 Windows, and other agent hosts are outside the supported scope. See the
 [compatibility results](verification/plugin-installation.md#codex-release-coverage)
 for tested Codex combinations and
@@ -93,7 +94,24 @@ Before launching work, Walkaway verifies monitor and originating-conversation
 access. If preflight fails, the agent should report the diagnostic and
 continue ordinary execution and polling under applicable resource rules.
 Reconcile an uncertain handoff before retrying to avoid duplicate work.
-Start Codex with plain `codex` for shared-daemon support.
+
+### Codex Desktop and CLI
+
+Start the CLI with plain `codex` for shared-daemon support. In Desktop, run
+Walkaway directly from the original conversation and leave it open. Walkaway
+uses the shared daemon for a conversation already loaded there. Otherwise it
+checks the Desktop launch environment, the exact conversation ID, queue
+access and readable turn history. A saved editor source can also belong to
+VS Code. If origin or capability checks fail, the command, scheduler launcher
+or watch is refused before acceptance. Use an open Desktop conversation with
+compatible Codex versions or a CLI conversation on the shared daemon.
+
+Desktop checks its queue when idle. A busy conversation finishes the current
+turn first. A job can show `succeeded` while `wake_up.state` is `queued`.
+The monitor waits for the matching user message in the originating history
+before recording `delivered` and its turn ID. If Desktop closes, reopen the
+original conversation for pickup. Leave the existing job in place. Verify the
+agent’s follow-up separately from delivery.
 
 ### Claude Code permissions and compatibility
 
@@ -317,8 +335,8 @@ knows its job reference.
 Keep the state directory private because it contains scripts and thread IDs.
 Use `walkaway monitor --once` to check immediately while the monitor is stopped.
 
-Pending Wake-ups survive monitor and Codex restarts. Walkaway reopens the
-original thread if needed. An idle thread receives the Wake-up as a new turn
+Pending Wake-ups survive monitor and Codex restarts. For direct daemon
+delivery, Walkaway reopens the original thread if needed. An idle thread receives the Wake-up as a new turn
 (`turn/start`). A busy thread receives it inside the running turn
 (`turn/steer`), so the agent sees it at its next step instead of after the
 turn ends. Codex refuses to steer a review or compaction turn; that Wake-up

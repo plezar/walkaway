@@ -79,17 +79,17 @@ and your original instructions.
 
 ## Get started
 
-Walkaway currently supports Codex CLI and Claude Code CLI on macOS. You'll
+Walkaway supports Codex Desktop, Codex CLI and Claude Code CLI on macOS. You'll
 need a logged-in graphical session, Python 3.12 or later, uv, and an
 authenticated agent host with compatible messaging support.
 
-These installation commands require the v0.4.3 release. Install Python if needed.
+Desktop queue support requires a build containing #88. The commands below install the v0.4.3 release. Install Python if needed.
 
 ```sh
 uv python install 3.12
 ```
 
-**Codex CLI**
+**Codex CLI and Desktop**
 
 ```sh
 codex plugin marketplace add plezar/walkaway --ref v0.4.3
@@ -111,8 +111,10 @@ The agent installs the runtime, configures the local monitor, and verifies the
 host's Wake-up capabilities. For full prerequisites and setup details, see the
 [usage reference](docs/usage.md#setup).
 
-With Codex, Walkaway can reopen the original conversation through the shared
-daemon. In Claude Code, use `/bg` to allow the conversation to act on Wake-ups
+Keep the originating Codex Desktop conversation open. Walkaway queues the
+Wake-up there, and Desktop picks it up after the current turn finishes.
+The shared Codex CLI daemon can reopen CLI conversations. In Claude Code,
+use `/bg` to allow the conversation to act on Wake-ups
 while you're away. If you close Claude Code, Walkaway keeps pending Wake-ups
 for delivery when you resume the conversation and posts a macOS notification.
 See the [Claude Code setup and Wake-up details](docs/usage.md#claude-code-permissions-and-compatibility).

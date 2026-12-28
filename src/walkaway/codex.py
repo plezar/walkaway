@@ -32,7 +32,7 @@ class TurnRejected(RPCError, lifecycle.DeliveryRejected):
     pass
 
 
-@dataclass(frozen=True)
+@dataclass
 class Thread:
     # Jobs saved before the shared daemon wake through the dedicated server.
 
@@ -48,7 +48,7 @@ class Thread:
     def originating(cls, home):
         thread_id = os.getenv("CODEX_THREAD_ID")
         if not thread_id:
-            raise SystemExit("Run inside the originating Codex CLI thread")
+            raise SystemExit("Run inside the originating Codex CLI or Desktop thread")
         return cls(home, thread_id)
 
     @classmethod
@@ -62,7 +62,7 @@ class Thread:
         return address
 
     def socket(self):
-        if self.backend == "daemon":
+        if self.backend in {"daemon", "desktop"}:
             return daemon_socket(start=True)
         return self.home / "server.sock"
 
@@ -73,9 +73,26 @@ class Thread:
         return None
 
     def preflight(self):
-        verify_thread(self.socket(), self.thread_id)
+        self.backend = verify_thread(self.socket(), self.thread_id)
 
     def deliver(self, wake_id, message, before_send):
+        if self.backend == "desktop":
+            with connect(self.socket(), experimental=True) as call:
+                before_send()
+                try:
+                    result = enqueue(call, self.thread_id, wake_id, message)
+                except RPCError as error:
+                    raise TurnRejected(*error.args) from error
+                entry = result["queuedSubmission"]
+                submission_id = entry["id"]
+                if (
+                    entry["clientUserMessageId"] != wake_id
+                    or not isinstance(submission_id, str)
+                    or not submission_id
+                ):
+                    raise ValueError("Invalid Codex queue receipt")
+                return lifecycle.Queued(submission_id)
+
         with connect(self.socket()) as call:
             # A busy conversation takes the Wake-up into its running turn.
             running_turn_id = None
@@ -94,14 +111,14 @@ class Thread:
                 raise TurnRejected(*error.args) from error
 
     def reconcile(self, wake_id):
-        with connect(self.socket()) as call:
+        with connect(self.socket(), experimental=self.backend == "desktop") as call:
             return find_delivery(
                 call, self.thread_id, lifecycle.wake_up_marker(wake_id)
             )
 
 
 @contextmanager
-def connect(path):
+def connect(path, *, experimental=False):
     with unix_connect(str(path), open_timeout=5, close_timeout=2) as socket:
         ids = count(1)
 
@@ -127,7 +144,11 @@ def connect(path):
                         raise ValueError(f"Invalid error reply for {method}")
                     return reply["result"]
 
-        call("initialize", clientInfo={"name": "walkaway", "version": "0.1"})
+        call(
+            "initialize",
+            capabilities={"experimentalApi": experimental},
+            clientInfo={"name": "walkaway", "version": "0.1"},
+        )
         socket.send(json.dumps({"method": "initialized"}))
         yield call
 
@@ -229,31 +250,60 @@ def turn_page(
     return result
 
 
+def enqueue(call, thread_id, wake_id, message):
+    return call(
+        "thread/queue/add",
+        threadId=thread_id,
+        clientUserMessageId=wake_id,
+        input=text_input(message),
+    )
+
+
 def verify_thread(path, thread_id):
-    with connect(path) as call:
-        if thread_status(call, thread_id) not in {"active", "idle"}:
-            raise ValueError("The current thread is not loaded on Codex's local daemon")
+    desktop = os.getenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE") == "Codex Desktop"
+    with connect(path, experimental=desktop) as call:
+        queued = thread_status(call, thread_id) == "notLoaded"
+        if queued and not desktop:
+            raise ValueError(
+                "The current thread is not loaded on Codex's local daemon and "
+                "the launching environment does not identify Codex Desktop. "
+                "Use Codex Desktop or the shared-daemon CLI"
+            )
         try:
             turn_page(call, thread_id, limit=1)
         except RPCError as error:
             raise ValueError(
                 f"Codex could not read Wake-up recovery history: {error}"
             ) from error
+        if queued:
+            try:
+                page = call("thread/queue/list", threadId=thread_id, limit=1)
+            except RPCError as error:
+                raise ValueError(
+                    f"Codex could not read the Desktop queue: {error}"
+                ) from error
+            if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+                raise ValueError("Codex returned an invalid Desktop queue")
+        method = "thread/queue/add" if queued else "turn/start"
         try:
             # The delivery payload must parse, but an empty ID cannot target a thread.
-            start_turn(call, "", "Walkaway capability probe.")
+            if queued:
+                enqueue(call, "", "walkaway-probe", "Walkaway capability probe.")
+            else:
+                start_turn(call, "", "Walkaway capability probe.")
         except RPCError as error:
             reply = error.args[0]
             if reply["code"] not in {-32600, -32602} or not reply["message"].startswith(
                 "invalid thread id:"
             ):
                 raise ValueError(
-                    f"Codex does not support Wake-up delivery: {error}"
+                    f"Codex does not support Wake-up delivery via {method}: {error}"
                 ) from error
         else:
             raise ValueError(
-                "Codex unexpectedly accepted a turn with an empty thread ID"
+                f"Codex unexpectedly accepted {method} with an empty thread ID"
             )
+        return "desktop" if queued else "daemon"
 
 
 def delivery_turn_id(turn_id):
