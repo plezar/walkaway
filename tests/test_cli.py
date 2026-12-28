@@ -18,7 +18,9 @@ from websockets.sync.server import unix_serve
 
 @pytest.fixture
 def cli(tmp_path, monkeypatch):
-    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1] / "src"))
+    # Test the package installed for this interpreter, not a source tree or a
+    # Walkaway found elsewhere on the caller's path.
+    monkeypatch.delenv("PYTHONPATH", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CODEX_THREAD_ID", "original")
     monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", raising=False)
@@ -27,7 +29,8 @@ def cli(tmp_path, monkeypatch):
         if name == "CLAUDECODE" or name.startswith(("CLAUDE_CODE_", "CLAUDE_CONFIG")):
             monkeypatch.delenv(name)
     monkeypatch.setenv("WALKAWAY_HOME", ".")
-    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    installed = Path(sys.executable).parent
+    monkeypatch.setenv("PATH", f"{tmp_path}:{installed}:{os.environ['PATH']}")
     Path("ssh").write_text("""#!/bin/bash
 set -eu
 case "${!#}" in
@@ -92,7 +95,8 @@ esac
         if now is None:
             return json.loads(subprocess.check_output(["walkaway", *args]))
         # Enter through the CLI with a fixed clock. For continuous mode, stop
-        # at the first sleep so a test can drive individual scheduled passes.
+        # at the monitor's first sleep so a test can drive individual scheduled
+        # passes. subprocess also sleeps, while a finished command exits.
         driver = """
 import sys
 import time
@@ -101,7 +105,12 @@ _, now, continuous, *args = sys.argv
 sys.argv = ["walkaway", *args]
 time.time = lambda: float(now)
 if continuous == "True":
-    time.sleep = lambda _: sys.exit(0)
+    wait = time.sleep
+    def sleep(seconds):
+        if sys._getframe(1).f_globals["__name__"] == "walkaway.cli":
+            sys.exit(0)
+        wait(seconds)
+    time.sleep = sleep
 main()
 """
         output = subprocess.check_output(
@@ -749,21 +758,22 @@ def test_executable_policy_errors_clear_on_unsatisfied_retry(cli, monkeypatch):
 
     policy.write_text("""#!/bin/sh
 touch evaluated-in-recorded-directory
-(sleep 2; touch escaped-policy-child) &
+sleep 60 &
+echo $! > policy-child
 wait
 """)
     policy.chmod(0o700)
     monkeypatch.setenv("WALKAWAY_HOME", str(Path.cwd()))
     Path("monitor-directory").mkdir()
     # Exercise the real timeout and process-group cleanup, shortening only
-    # the wait so this test can run quickly.
+    # the wait. A busy host needs seconds to start a new script.
     result = subprocess.check_output(
         [
             sys.executable,
             "-c",
             (
                 "from walkaway import cli, rendezvous; "
-                "rendezvous.POLICY_TIMEOUT = 0.5; cli.main()"
+                "rendezvous.POLICY_TIMEOUT = 4; cli.main()"
             ),
             "monitor",
             "--once",
@@ -782,8 +792,12 @@ wait
     assert waiting["state"] == "watching"
     assert waiting["wake_up"] is None
     assert cli("status") == [waiting]
-    time.sleep(2)
-    assert not Path("escaped-policy-child").exists()
+    child = int(Path("policy-child").read_text())
+    deadline = time.monotonic() + 5
+    with pytest.raises(ProcessLookupError):
+        while time.monotonic() < deadline:
+            os.kill(child, 0)
+            time.sleep(0.02)
 
 
 def test_watch_existing_operation_wakes_while_it_is_active(cli, monkeypatch):
@@ -2151,9 +2165,14 @@ def test_top_live(cli, monkeypatch, quit_key):
         Path(identifier + ".json").write_text(json.dumps(other))
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
-    process = subprocess.Popen(
-        ["walkaway", "top"], stdin=slave, stdout=slave, stderr=slave
-    )
+    # A suite started as a background job would pass on its ignored SIGINT.
+    inherited = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        process = subprocess.Popen(
+            ["walkaway", "top"], stdin=slave, stdout=slave, stderr=slave
+        )
+    finally:
+        signal.signal(signal.SIGINT, inherited)
 
     def wait_for(value):
         output = b""

@@ -16,59 +16,42 @@ jobs:
   releases:
     permissions:
       actions: read
+      contents: read
     runs-on: ubuntu-latest
     outputs:
-      tags: ${{ steps.discover.outputs.tags }}
+      matrix: ${{ steps.discover.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
       - name: Discover stable Codex releases
         id: discover
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.codex_tag }}
-        run: |
-          set -euo pipefail
-          stable_filter='select(.draft == false and .prerelease == false and
-                                (.tag_name | test("^rust-v[0-9]+\\.[0-9]+\\.[0-9]+$")))'
-          if [[ -n "$REQUESTED_TAG" ]]; then
-            if [[ ! "$REQUESTED_TAG" =~ ^rust-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Expected a stable Codex tag such as rust-v0.179.0"
-              exit 1
-            fi
-            tags=$(gh api "repos/openai/codex/releases/tags/$REQUESTED_TAG" |
-              jq -ce "[$stable_filter | .tag_name] | select(length == 1)")
-          else
-            last_success=$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/codex-compatibility.yml/runs?event=schedule&status=success&per_page=1" \
-              --jq '.workflow_runs[0].created_at // empty')
-            tags=$(gh release list --repo openai/codex --exclude-drafts --exclude-pre-releases \
-              --limit 100 --json tagName,publishedAt |
-              jq -ce --arg last_success "$last_success" 'length as $fetched | [.[] | select(.tagName | test("^rust-v[0-9]+\\.[0-9]+\\.[0-9]+$"))] |
-                      sort_by(.publishedAt) | reverse |
-                      if length < 2 then error("Expected at least two stable Codex releases") else . end |
-                      ($last_success | if . == "" then (now - 259200 | todateiso8601) else . end) as $since |
-                      if $fetched == 100 and .[-1].publishedAt > $since
-                      then error("Release history exceeds the discovery window. Retest omitted tags individually.")
-                      else (.[:2] + map(select(.publishedAt >= $since))) | unique_by(.tagName) | map(.tagName)
-                      end')
-          fi
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
-          echo "Selected stable Codex tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/compatibility.py select codex
 
   compatibility:
+    name: compatibility (${{ matrix.tag }}, ${{ matrix.python }})
     needs: releases
+    # The report job decides whether the run fails.
+    continue-on-error: true
     runs-on: macos-15
+    # A complete job took up to 5 minutes on December 28, 2026.
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        codex: ${{ fromJSON(needs.releases.outputs.tags) }}
-        python: ['3.12', '3.13']
+        include: ${{ fromJSON(needs.releases.outputs.matrix) }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The reproduction tests unpack earlier revisions.
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -77,7 +60,7 @@ jobs:
       - name: Download published Codex CLI package
         env:
           GH_TOKEN: ${{ github.token }}
-          CODEX_TAG: ${{ matrix.codex }}
+          CODEX_TAG: ${{ matrix.tag }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
@@ -105,7 +88,7 @@ jobs:
       - name: Record compatibility coverage
         if: ${{ always() }}
         env:
-          CODEX_TAG: ${{ matrix.codex }}
+          CODEX_TAG: ${{ matrix.tag }}
           RELEASE_RESULT: ${{ steps.release_check.outcome }}
           SIMULATED_RESULT: ${{ steps.simulated.outcome }}
           PYTHON_SERIES: ${{ matrix.python }}
@@ -120,3 +103,20 @@ jobs:
             echo "- Simulated RPC and lifecycle suite: $SIMULATED_RESULT"
             echo '- Real launchd and originating-conversation Wake-up: interactive smoke procedure'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [releases, compatibility]
+    if: ${{ always() && needs.releases.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Separate failed releases from untested ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/compatibility.py report codex
