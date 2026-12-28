@@ -189,7 +189,7 @@ main()
     [
         ("missing", "active", "Run walkaway setup"),
         ("offline", "active", "The Walkaway monitor is offline"),
-        ("running", "notLoaded", "The current thread is not loaded"),
+        ("running", "notLoaded", "The current conversation is not loaded"),
     ],
 )
 def test_failed_preflight_leaves_sge_untouched(cli, capfd, monitor, thread, diagnostic):
@@ -2275,7 +2275,9 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
 
 
 @pytest.mark.parametrize("kind", ["watch", "local"])
-def test_desktop_waits_for_user_message_in_original_thread(cli, monkeypatch, kind):
+def test_desktop_waits_for_user_message_in_original_conversation(
+    cli, monkeypatch, kind
+):
     monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
     if kind == "watch":
         policy = Path("ready")
@@ -2418,6 +2420,8 @@ def test_desktop_refuses_before_acceptance(
         if request["method"] == failure:
             if failure == "thread/read":
                 result["thread"]["id"] = "same-project-neighbor"
+            elif failure == "thread/turns/list":
+                return {"data": [{"id": "hidden", "itemsView": "notLoaded"}]}
             else:
                 return {"data": None}
         return result

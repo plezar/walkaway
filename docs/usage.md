@@ -2,7 +2,8 @@
 
 ## Setup
 
-These installation commands require the v0.4.3 release.
+For [Codex Desktop](#codex-desktop-and-cli), use the source build below.
+These CLI installation commands install v0.4.3.
 
 Install the plugin from this GitHub repository in Codex CLI:
 
@@ -96,6 +97,17 @@ continue ordinary execution and polling under applicable resource rules.
 Reconcile an uncertain handoff before retrying to avoid duplicate work.
 
 ### Codex Desktop and CLI
+
+For Desktop support before the first release containing #88, run these
+commands from a checkout containing the change. Keep the installed tool and
+monitor on the same build. If setup reports outstanding jobs, follow its
+recovery instructions before switching versions.
+
+```sh
+uv tool install --reinstall .
+walkaway setup
+walkaway status
+```
 
 Start the CLI with plain `codex` for shared-daemon support. In Desktop, run
 Walkaway directly from the original conversation and leave it open. Walkaway

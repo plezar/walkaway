@@ -83,13 +83,14 @@ Walkaway supports Codex Desktop, Codex CLI and Claude Code CLI on macOS. You'll
 need a logged-in graphical session, Python 3.12 or later, uv, and an
 authenticated agent host with compatible messaging support.
 
-Desktop queue support requires a build containing #88. The commands below install the v0.4.3 release. Install Python if needed.
+For Desktop, use the [source setup instructions](docs/usage.md#codex-desktop-and-cli)
+until a release includes #88. The CLI commands below install v0.4.3.
 
 ```sh
 uv python install 3.12
 ```
 
-**Codex CLI and Desktop**
+**Codex CLI**
 
 ```sh
 codex plugin marketplace add plezar/walkaway --ref v0.4.3

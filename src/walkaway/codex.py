@@ -48,7 +48,9 @@ class Thread:
     def originating(cls, home):
         thread_id = os.getenv("CODEX_THREAD_ID")
         if not thread_id:
-            raise SystemExit("Run inside the originating Codex CLI or Desktop thread")
+            raise SystemExit(
+                "Run inside the originating Codex CLI or Desktop conversation"
+            )
         return cls(home, thread_id)
 
     @classmethod
@@ -259,37 +261,47 @@ def enqueue(call, thread_id, wake_id, message):
     )
 
 
+def verify_desktop_queue(call, thread_id, history):
+    # A history page with unloaded items cannot confirm queue pickup.
+    try:
+        for turn in history["data"]:
+            delivery_turn_id(turn["id"])
+            list(user_texts(turn))
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Codex returned unreadable Desktop turn history") from error
+    try:
+        page = call("thread/queue/list", threadId=thread_id, limit=1)
+    except RPCError as error:
+        raise ValueError(f"Codex could not read the Desktop queue: {error}") from error
+    if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+        raise TypeError("Codex returned an invalid Desktop queue")
+
+
 def verify_thread(path, thread_id):
     desktop = os.getenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE") == "Codex Desktop"
     with connect(path, experimental=desktop) as call:
-        queued = thread_status(call, thread_id) == "notLoaded"
-        if queued and not desktop:
+        requires_queue = thread_status(call, thread_id) == "notLoaded"
+        if requires_queue and not desktop:
             raise ValueError(
-                "The current thread is not loaded on Codex's local daemon and "
+                "The current conversation is not loaded on Codex's local daemon and "
                 "the launching environment does not identify Codex Desktop. "
                 "Use Codex Desktop or the shared-daemon CLI"
             )
         try:
-            turn_page(call, thread_id, limit=1)
+            history = turn_page(call, thread_id, limit=1)
         except RPCError as error:
             raise ValueError(
                 f"Codex could not read Wake-up recovery history: {error}"
             ) from error
-        if queued:
-            try:
-                page = call("thread/queue/list", threadId=thread_id, limit=1)
-            except RPCError as error:
-                raise ValueError(
-                    f"Codex could not read the Desktop queue: {error}"
-                ) from error
-            if not isinstance(page, dict) or not isinstance(page.get("data"), list):
-                raise ValueError("Codex returned an invalid Desktop queue")
-        method = "thread/queue/add" if queued else "turn/start"
+        if requires_queue:
+            verify_desktop_queue(call, thread_id, history)
         try:
             # The delivery payload must parse, but an empty ID cannot target a thread.
-            if queued:
+            if requires_queue:
+                method = "thread/queue/add"
                 enqueue(call, "", "walkaway-probe", "Walkaway capability probe.")
             else:
+                method = "turn/start"
                 start_turn(call, "", "Walkaway capability probe.")
         except RPCError as error:
             reply = error.args[0]
@@ -303,7 +315,7 @@ def verify_thread(path, thread_id):
             raise ValueError(
                 f"Codex unexpectedly accepted {method} with an empty thread ID"
             )
-        return "desktop" if queued else "daemon"
+        return "desktop" if requires_queue else "daemon"
 
 
 def delivery_turn_id(turn_id):
@@ -312,17 +324,25 @@ def delivery_turn_id(turn_id):
     return turn_id
 
 
+def user_texts(turn):
+    if not isinstance(turn["items"], list):
+        raise TypeError("Invalid Codex turn items")
+    for item in turn["items"]:
+        if item["type"] == "userMessage":
+            for part in item["content"]:
+                if part["type"] == "text":
+                    if not isinstance(part["text"], str):
+                        raise TypeError("Invalid Codex user message")
+                    yield part["text"]
+
+
 def find_delivery(call, thread_id, marker):
     cursor = None
     while True:
         page = turn_page(call, thread_id, limit=10, cursor=cursor)
         for turn in page["data"]:
-            for item in turn["items"]:
-                if item["type"] == "userMessage" and any(
-                    part["type"] == "text" and part["text"].startswith(marker)
-                    for part in item["content"]
-                ):
-                    return delivery_turn_id(turn["id"])
+            if any(text.startswith(marker) for text in user_texts(turn)):
+                return delivery_turn_id(turn["id"])
         cursor = page.get("nextCursor")
         if cursor is None:
             return None
