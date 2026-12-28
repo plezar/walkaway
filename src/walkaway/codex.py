@@ -114,9 +114,12 @@ class Thread:
 
     def reconcile(self, wake_id):
         with connect(self.socket(), experimental=self.backend == "desktop") as call:
-            return find_delivery(
+            turn_id = find_delivery(
                 call, self.thread_id, lifecycle.wake_up_marker(wake_id)
             )
+            if not turn_id and self.backend == "desktop":
+                resume_queued(call, self.thread_id, wake_id)
+            return turn_id
 
 
 @contextmanager
@@ -259,6 +262,40 @@ def enqueue(call, thread_id, wake_id, message):
         clientUserMessageId=wake_id,
         input=text_input(message),
     )
+
+
+def resume_queued(call, thread_id, wake_id):
+    cursor = None
+    while True:
+        page = call("thread/queue/list", threadId=thread_id, cursor=cursor)
+        if any(entry["clientUserMessageId"] == wake_id for entry in page["data"]):
+            break
+        cursor = page.get("nextCursor")
+        if cursor is None:
+            return
+
+    fallback = (
+        f"Reopen conversation {thread_id} in Codex Desktop to receive its Wake-up."
+    )
+    try:
+        status = read_thread_status(
+            call,
+            "thread/resume",
+            thread_id,
+            excludeTurns=True,
+            config={"thread_unload_delay_secs": 1},
+        )
+    except RPCError as error:
+        reply = error.args[0]
+        if reply["code"] not in {-32600, -32602}:
+            # A transient daemon failure can clear on the next monitor pass.
+            raise
+        if reply["message"] == f"thread {thread_id} already has an active writer":
+            return
+        raise lifecycle.Unreachable(fallback) from error
+    call("thread/unsubscribe", threadId=thread_id)
+    if status in {"notLoaded", "systemError"}:
+        raise lifecycle.Unreachable(fallback)
 
 
 def verify_desktop_queue(call, thread_id, history):

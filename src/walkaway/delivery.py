@@ -100,7 +100,10 @@ def _deliver_wake_up(home: Path, job: dict):
             receipt = conversation.deliver(wake["id"], message, before_send)
         if isinstance(receipt, lifecycle.Queued):
             wake.update(state="queued", submission_id=receipt.submission_id)
-        elif receipt:
+            # A resume can fail or lose its reply after the queue accepted us.
+            lifecycle.save(home, job)
+            receipt = conversation.reconcile(wake["id"])
+        if receipt:
             _acknowledge(wake, receipt)
             wake.pop("error", None)
         elif wake["state"] == "pending":

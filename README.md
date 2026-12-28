@@ -112,8 +112,11 @@ The agent installs the runtime, configures the local monitor, and verifies the
 host's Wake-up capabilities. For full prerequisites and setup details, see the
 [usage reference](docs/usage.md#setup).
 
-Keep the originating Codex Desktop conversation open. Walkaway queues the
-Wake-up there, and Desktop picks it up after the current turn finishes.
+Codex Desktop picks up a queued Wake-up after the current turn finishes.
+If Desktop closes first, the shared daemon can resume the same conversation
+with its saved permissions. If Walkaway posts a macOS notification, reopen
+the conversation it names. The original job and its result are saved.
+
 The shared Codex CLI daemon can reopen CLI conversations. In Claude Code,
 use `/bg` to allow the conversation to act on Wake-ups
 while you're away. If you close Claude Code, Walkaway keeps pending Wake-ups
