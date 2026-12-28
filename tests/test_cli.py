@@ -190,6 +190,7 @@ main()
     [
         ("missing", "active", "Run walkaway setup"),
         ("offline", "active", "The Walkaway monitor is offline"),
+        ("running", "systemError", "Codex reported a system error"),
         ("running", "notLoaded", "The current conversation is not loaded"),
     ],
 )
@@ -1281,19 +1282,85 @@ def test_legacy_wake_up_recovers_after_dedicated_server_restart(cli):
     }
 
 
+@pytest.mark.parametrize("unloaded", [False, True])
+def test_wake_up_starts_a_fresh_turn_after_a_conversation_error(cli, unloaded):
+    policy = Path("ready")
+    policy.write_text("#!/bin/sh\ntest -f complete\n")
+    policy.chmod(0o700)
+    job = cli("run", "--policy", "./ready", "--label", "Results")
+    turns = []
+    history = [{"id": "submitting-turn", "status": "failed", "items": []}]
+
+    def respond(socket):
+        for raw in socket:
+            request = json.loads(raw)
+            params = request.get("params", {})
+            if "threadId" in params:
+                assert params["threadId"] == "original"
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    result = {"userAgent": "codex"}
+                case "thread/read" | "thread/resume":
+                    status = "systemError"
+                    if unloaded and request["method"] == "thread/read":
+                        status = "notLoaded"
+                    result = {"thread": {"id": "original", "status": {"type": status}}}
+                case "thread/turns/list":
+                    result = {"data": history, "nextCursor": None}
+                case "turn/start":
+                    turns.append(params)
+                    result = {"turn": {"id": "wake-turn", "status": "inProgress"}}
+                case _:
+                    pytest.fail(f"Unexpected Codex RPC: {request}")
+            socket.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        [waiting] = cli("monitor", "--once")
+        assert waiting["wake_up"] is None
+        assert not turns
+        Path("complete").touch()
+        [done] = cli("monitor", "--once")
+        wake_id = done["wake_up"]["id"]
+        assert done["wake_up"] == {
+            "id": wake_id,
+            "state": "delivered",
+            "turn_id": "wake-turn",
+        }
+        [turn] = turns
+        assert turn["threadId"] == "original"
+        assert turn["input"][0]["text"] == (
+            f'Walkaway Wake-up {wake_id}. Watch {job["id"]} "Results" '
+            "met its Rendezvous condition."
+        )
+        history.append(
+            {
+                "id": "wake-turn",
+                "status": "failed",
+                "items": [{"type": "userMessage", "content": turn["input"]}],
+            }
+        )
+        assert cli("monitor", "--once") == cli("status") == [done]
+        assert len(turns) == 1
+
+
 @pytest.mark.parametrize(
-    ("reply", "kind"),
+    ("reply", "kind", "status"),
     [
-        ("rejected", "sge"),
-        ("in-history", "sge"),
-        ("ambiguous", "sge"),
-        ("malformed-error", "sge"),
-        ("invalid-history-id", "sge"),
-        ("in-history", "local"),
-        ("in-history", "labelled-local"),
+        ("rejected", "sge", "idle"),
+        ("rejected", "sge", "systemError"),
+        ("in-history", "sge", "idle"),
+        ("in-history", "sge", "systemError"),
+        ("ambiguous", "sge", "idle"),
+        ("malformed-error", "sge", "idle"),
+        ("invalid-history-id", "sge", "idle"),
+        ("in-history", "local", "idle"),
+        ("in-history", "labelled-local", "idle"),
     ],
 )
-def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
+def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind, status):
     if kind in {"local", "labelled-local"}:
         label = ["--label", "Recover training"] if kind == "labelled-local" else []
         job = cli(
@@ -1337,7 +1404,7 @@ def test_wake_up_reconciles_after_monitor_restart(cli, reply, kind):
                 result = {
                     "thread": {
                         "id": "original",
-                        "status": {"type": "idle"},
+                        "status": {"type": status},
                     }
                 }
             elif method == "thread/turns/list":

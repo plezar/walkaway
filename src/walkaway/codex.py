@@ -94,7 +94,7 @@ class Thread:
         with connect(self.socket()) as call:
             # A busy conversation takes the Wake-up into its running turn.
             running_turn_id = None
-            if thread_status(call, self.thread_id, resume=True) != "idle":
+            if thread_status(call, self.thread_id, resume=True) == "active":
                 running_turn_id = active_turn_id(call, self.thread_id)
                 if running_turn_id is None:
                     return None
@@ -201,8 +201,6 @@ def thread_status(call, thread_id, *, resume=False):
         status = read_thread_status(call, "thread/resume", thread_id, excludeTurns=True)
         if status == "notLoaded":
             raise ValueError("Codex did not load the resumed thread")
-    if status == "systemError":
-        raise ValueError("Codex reported a system error in the thread")
     return status
 
 
@@ -339,7 +337,10 @@ def verify_desktop_queue(call, thread_id, history):
 def verify_thread(path, thread_id):
     desktop = os.getenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE") == "Codex Desktop"
     with connect(path, experimental=desktop) as call:
-        requires_queue = thread_status(call, thread_id) == "notLoaded"
+        status = thread_status(call, thread_id)
+        if status == "systemError":
+            raise ValueError("Codex reported a system error in the thread")
+        requires_queue = status == "notLoaded"
         if requires_queue and not desktop:
             raise ValueError(
                 "The current conversation is not loaded on Codex's local daemon and "
