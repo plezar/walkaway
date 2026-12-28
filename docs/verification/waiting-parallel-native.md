@@ -29,22 +29,41 @@ One batch of three Native trials, 3600 seconds each, all launched together.
 | Order | One at a time, in shuffled blocks | Side by side, no blocks |
 
 `plan.json` freezes the exact values before the first launch, and every trial
-compares them with its own running daemon. It also records Walkaway 0.4.2 and
+compares them with its own running daemon. `--match-sequential` first compares
+them with the published settings of #82, except the harness revision. If
+Codex has been updated in the meantime, nothing starts. The plan also records Walkaway 0.4.2 and
 its five-second monitor. Neither is used in a Native trial.
 
-## Harness changes since #82
+## Harness changes since `051be47`
+
+The first two were already in the harness that published #82.
 
 | Change | Effect on a Native trial |
 | --- | --- |
+| A turn is not extended by a command that outlives it (#78) | None. It concerns delegation timing |
 | The scorer accepts `walkaway status; cat result.json` (#82) | None |
 | A Conversation that ends in an error ends its trial (#83) | Trial 11 would have ended by itself. It would still be unresolved |
 | `usage_limit` and `conversation_error` reasons (#83) | Names the cause. A usage limit before any submission is unresolved, any other error without an answer is a failure |
-| Parallel runner and export (#85) | Trials share one time window, one account and one host. A usage limit can end several at once |
+| Usage after a usage limit always counts as incomplete (#83) | Its tokens are lower bounds and its request count is unavailable, so the batch has no tokens per correct completion |
+| Parallel runner and export (#85) | Trials share one time window, one account and one machine. A usage limit can end several at once |
 | The workload controller ends if its observer is killed (#85) | None while the observer runs. The workload keeps its duration |
 | `analysis` is recomputed from published records (#86) | None on a trial. Only the export changed |
 
-The prompt, the task, the isolated environment and the rules for a correct
-continuation are unchanged.
+The prompt, the task, the isolated environment and the rules for
+Autonomous continuation are unchanged.
+
+## Checks before launch
+
+Verified on 2026-12-27 without a model call.
+
+- The offline tests of [scoring, isolation and error handling](waiting-harness.md#offline-coverage)
+  pass, and so does the [reproduction](waiting-reproduction.md) of all four
+  published cohorts.
+- Three Native environments were started at the same time from the real
+  installation. Each had its own daemon and Conversation, the subscription
+  account, the settings above, CLI and app server 0.180.0, and no Walkaway on
+  its path. No prompt was sent. No copied credentials or processes were left.
+- The harness revision was the only setting that differed from #82.
 
 ## Rules
 
@@ -66,7 +85,7 @@ continuation are unchanged.
 
 ## Planned report
 
-The primary result is correct continuations out of three, reported alone.
+The primary result is verified Autonomous continuations out of three, reported alone.
 With it come observed waits, requests, cached and uncached input, output,
 all-attempt tokens per correct completion, and detection, execution and
 end-to-end delays. Each median has its eligible count, and a missing value is
@@ -75,7 +94,9 @@ attempt has incomplete usage or none is correct.
 
 A secondary summary covers six Native trials, these three and trials 11, 13
 and 18 of #82. It must say that the first three ran one at a time and the
-others side by side, and that both shared the account's quota with other work.
+others side by side. All three new trials share one quota, and #82 shared it
+with other work. Whether other work also used it during the batch is reported
+as far as the evidence shows.
 Trial 11 has incomplete usage, so the six have no tokens per correct
 completion. No new trial is paired with a Walkaway or Native sleep trial of
 #82, and the 27-trial comparison of #78 and #82 is not changed.
@@ -89,15 +110,20 @@ cause drift.
 ```sh
 codex login status
 directory=$(mktemp -d /tmp/w86.XXXXXX)
-walkaway run --label "Three parallel Native trials: 1 hour" -- uv run --locked python -m benchmarks.waiting.native_trials run "$directory" --trials 3 --seconds 3600
+walkaway run --label "Three parallel Native trials: 1 hour" -- uv run --locked python -m benchmarks.waiting.native_trials run "$directory" --trials 3 --seconds 3600 --match-sequential
 ```
 
 After the Wake-up, export the batch with the secondary summary:
 
 ```sh
 output=$(mktemp -d)
-uv run --locked python -m benchmarks.waiting.native_trials export "$directory" "$output/measurements.json" --sequential benchmarks/waiting/results/current-two-and-sixty-minutes/measurements.json
+uv run --locked python -m benchmarks.waiting.native_trials export "$directory" "$output/measurements.json" --with-sequential
 ```
+
+To publish, put the records in `benchmarks/waiting/results/parallel-native-hour/`
+and the report next to it as `parallel-native-hour.md`. Then add the publishing
+revision to `PUBLICATIONS` in `reproduce.py`, and link the report from the
+benchmark overview and #79.
 
 The [benchmark guide](../../benchmarks/waiting/README.md#parallel-native-trials-85)
 explains the export and what to do if the runner was killed.

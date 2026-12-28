@@ -25,6 +25,9 @@ from .workload import publication_record
 
 DESIGN = "parallel-native"
 STRATEGY = "native"
+RESULTS = Path(__file__).with_name("results")
+# The only cohort whose Native trials a batch is summarized with (#82).
+SEQUENTIAL = "current-two-and-sixty-minutes"
 SECOND = 1_000_000_000
 WINDOWS = ("attempt", "conversation", "workload")
 
@@ -51,11 +54,31 @@ def trial_directories(directory, plan):
     ]
 
 
-def run(directory, trials, seconds, launch=launch, observe=configuration):
-    """Freeze the batch, then attempt every trial once, side by side."""
+def sequential_settings():
+    """The settings published for #82, except the revision of the harness."""
+    path = RESULTS / SEQUENTIAL / "measurements.json"
+    settings = native_only(json.loads(path.read_text())["configuration"])
+    del settings["revision"]
+    return settings
+
+
+def run(
+    directory,
+    trials,
+    seconds,
+    launch=launch,
+    observe=configuration,
+    match_sequential=False,
+):
+    """Freeze the batch, then attempt every trial once, side by side.
+
+    Nothing is frozen or launched if the settings must match #82 and do not.
+    """
     schedule = assignments(trials, seconds)
     directory = directory.resolve()
     settings = native_only(observe())
+    if match_sequential:
+        verify(sequential_settings(), settings)
     plan = {"design": DESIGN, "assignments": schedule, "configuration": settings}
     freeze_attempts(directory, plan)
 
@@ -174,8 +197,9 @@ def public_windows(measured, origin):
     }
 
 
-def sequential_native(path, seconds):
-    """Return the Native trials of one duration in a published sequential cohort."""
+def sequential_native(results, seconds):
+    """Return the published sequential Native trials of one duration."""
+    path = results / SEQUENTIAL / "measurements.json"
     rows = [
         row
         for row in json.loads(path.read_text())["trials"]
@@ -186,19 +210,19 @@ def sequential_native(path, seconds):
     return rows
 
 
-def batch_analysis(rows, schedule, sequential=None):
+def batch_analysis(rows, scheduled, sequential=()):
     """Summarize a batch from its published records.
 
     Sequential Native trials only add a secondary summary of both groups. They
     ran under other conditions and are not controls for the batch.
     """
     analysis = {
-        "overlap": {kind: overlap(rows, kind, len(schedule)) for kind in WINDOWS},
-        "summary": group_summary(rows, len(schedule)),
+        "overlap": {kind: overlap(rows, kind, scheduled) for kind in WINDOWS},
+        "summary": group_summary(rows, scheduled),
     }
     if sequential:
         analysis["with_sequential"] = group_summary(
-            [*sequential, *rows], len(sequential) + len(schedule)
+            [*sequential, *rows], len(sequential) + scheduled
         )
     return analysis
 
@@ -216,18 +240,20 @@ def public_drift(trial):
     }
 
 
-def export(directory, output, sequential=None):
+def export(directory, output, with_sequential=False):
     """Publish the allowlisted record of every attempt and how they overlapped.
 
-    `sequential` names the published records of a cohort whose Native trials of
-    the same duration are added in a secondary summary.
+    A secondary summary can add the sequential Native trials of #82 that had the
+    same duration.
     """
     if output.exists():
         raise ValueError("Choose a new output file. Exports are never overwritten")
     directory = directory.resolve()
     plan = batch_plan(directory)
     schedule = plan["assignments"]
-    earlier = sequential and sequential_native(sequential, schedule[0]["seconds"])
+    sequential = (
+        sequential_native(RESULTS, schedule[0]["seconds"]) if with_sequential else ()
+    )
     rows = []
     measured = []
     for trial, assigned in zip(trial_directories(directory, plan), schedule):
@@ -245,7 +271,7 @@ def export(directory, output, sequential=None):
         "assignments": schedule,
         "configuration": native_only(public_configuration(plan["configuration"])),
         "trials": rows,
-        "analysis": batch_analysis(rows, schedule, earlier),
+        "analysis": batch_analysis(rows, len(schedule), sequential),
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x") as file:
@@ -260,6 +286,11 @@ def main(argv=None):
     real.add_argument("directory", type=Path)
     real.add_argument("--trials", type=int, required=True)
     real.add_argument("--seconds", type=int, required=True)
+    real.add_argument(
+        "--match-sequential",
+        action="store_true",
+        help="Refuse to start unless all settings but the revision are those of #82",
+    )
     closing = commands.add_parser(
         "close", help="Clean up and close trials that a killed runner left open"
     )
@@ -269,22 +300,26 @@ def main(argv=None):
     publish.add_argument("directory", type=Path)
     publish.add_argument("output", type=Path)
     publish.add_argument(
-        "--sequential",
-        type=Path,
-        metavar="MEASUREMENTS",
+        "--with-sequential",
+        action="store_true",
         help="Also summarize the batch together with the Native trials of the same "
-        "duration in these published records.",
+        "duration in #82",
     )
     args = parser.parse_args(argv)
     if args.command == "run":
-        run(args.directory, args.trials, args.seconds)
+        run(
+            args.directory,
+            args.trials,
+            args.seconds,
+            match_sequential=args.match_sequential,
+        )
         for failure in sorted(args.directory.glob("*/failure.txt")):
             print(f"{failure.parent.name} failed: {failure.read_text().strip()}")
     elif args.command == "close":
         for name in close(args.directory, args.note):
             print(f"Closed {name}")
     else:
-        public = export(args.directory, args.output, args.sequential)
+        public = export(args.directory, args.output, args.with_sequential)
         counts = public["analysis"]["summary"]
         print(
             f"{counts['correct']} correct, {counts['failed']} failed, "

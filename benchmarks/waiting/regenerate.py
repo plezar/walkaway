@@ -12,33 +12,21 @@ from pathlib import Path
 from benchmarks.waiting.comparison import paired_analysis
 from benchmarks.waiting.report import repeated_comparison_figures
 
-# The cohort whose Native trials a parallel batch is summarized with.
-SEQUENTIAL = "current-two-and-sixty-minutes"
+
+def recompute_batch(published, results):
+    # Imported here, because the harness of an older cohort has no such module.
+    from benchmarks.waiting.native_trials import batch_analysis, sequential_native
+
+    schedule = published["assignments"]
+    sequential = (
+        sequential_native(results, schedule[0]["seconds"])
+        if "with_sequential" in published["analysis"]
+        else ()
+    )
+    return batch_analysis(published["trials"], len(schedule), sequential)
 
 
-def main(results, cohort, output):
-    def published(name):
-        return results / name / "measurements.json"
-
-    def trials(name):
-        return json.loads(published(name).read_text())["trials"]
-
-    batch = json.loads(published(cohort).read_text())
-    if batch.get("design") == "parallel-native":
-        # Older revisions lack this module and never publish such a batch.
-        from benchmarks.waiting.native_trials import batch_analysis, sequential_native
-
-        schedule = batch["assignments"]
-        sequential = None
-        if "with_sequential" in batch["analysis"]:
-            sequential = sequential_native(
-                published(SEQUENTIAL), schedule[0]["seconds"]
-            )
-        analysis = batch_analysis(batch["trials"], schedule, sequential)
-        (output / "analysis.json").write_text(json.dumps(analysis, indent=2) + "\n")
-        return
-
-    rows = trials(cohort)
+def recompute_comparison(rows, results, cohort, output):
     if cohort == "comparison-27":
         # The harness that published this cohort takes no durations.
         analysis = paired_analysis(rows)
@@ -50,7 +38,22 @@ def main(results, cohort, output):
     if cohort == "pinned-hour":
         from benchmarks.waiting.hour_figures import hour_figures
 
-        hour_figures(rows, trials("comparison-27"), output)
+        original = read(results, "comparison-27")["trials"]
+        hour_figures(rows, original, output)
+    return analysis
+
+
+def read(results, cohort):
+    return json.loads((results / cohort / "measurements.json").read_text())
+
+
+def main(results, cohort, output):
+    published = read(results, cohort)
+    # The value of `native_trials.DESIGN`.
+    if published.get("design") == "parallel-native":
+        analysis = recompute_batch(published, results)
+    else:
+        analysis = recompute_comparison(published["trials"], results, cohort, output)
     (output / "analysis.json").write_text(json.dumps(analysis, indent=2) + "\n")
 
 

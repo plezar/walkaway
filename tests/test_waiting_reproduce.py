@@ -159,8 +159,7 @@ def test_a_parallel_batch_is_recomputed_from_its_records(
     batch = Batch(tmp_path / "run")
     batch.run()
     records = results / "parallel/measurements.json"
-    sequential = results / "current-two-and-sixty-minutes/measurements.json"
-    export(batch.directory, records, sequential)
+    export(batch.directory, records, with_sequential=True)
     monkeypatch.setitem(PUBLICATIONS, "parallel", "0" * 40)
     arguments = ["--results", str(results), "--cohort", "parallel"]
     arguments += ["--harness", "current"]

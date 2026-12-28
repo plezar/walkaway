@@ -621,7 +621,9 @@ directory=$(mktemp -d /tmp/w85.XXXXXX)
 walkaway run --label "Three parallel Native trials: 1 hour" -- uv run python -m benchmarks.waiting.native_trials run "$directory" --trials 3 --seconds 3600
 ```
 
-`--trials` takes two or more, and `--seconds` any positive whole number. Before
+`--trials` takes two or more, and `--seconds` any positive whole number. With
+`--match-sequential` nothing starts unless every setting except the harness
+revision equals the one published for #82. Before
 the first launch, `plan.json` freezes the count, duration, assignments, prompt,
 settings and versions. Each trial compares them with its actual environment,
 as in the [comparison](#frozen-environment). Each has a new
@@ -662,11 +664,10 @@ randomized cohort. `analysis` holds `summary`, which covers the whole batch, and
 [`reproduce`](../../docs/verification/waiting-reproduction.md) can repeat them
 once the batch is published.
 
-`--sequential benchmarks/waiting/results/current-two-and-sixty-minutes/measurements.json`
-adds `with_sequential`, a secondary summary of the batch together with the
-Native trials of the same duration in #82. Those ran one at a time and with
-other use of the quota, so they are no controls and are never paired with the
-batch.
+`--with-sequential` adds `with_sequential`, a secondary summary of the batch
+together with the Native trials of the same duration in #82. Those ran one at a
+time and with other use of the quota, so they are no controls and are never
+paired with the batch.
 
 `overlap` shows whether the trials really ran side by side, from three windows
 of each trial. `windows` gives them in seconds after the first launch.

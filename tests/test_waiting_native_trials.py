@@ -145,9 +145,9 @@ class Batch:
     def run(self, trials=3, seconds=3600, observe=lambda frozen=None: CONFIGURATION):
         run(self.directory, trials, seconds, self.launch, observe)
 
-    def export(self, sequential=None):
+    def export(self, with_sequential=False):
         self.output.unlink(missing_ok=True)
-        return export(self.directory, self.output, sequential)
+        return export(self.directory, self.output, with_sequential)
 
 
 @pytest.fixture
@@ -481,8 +481,7 @@ def test_the_reason_for_a_failure_is_saved_before_the_trial_is_closed(
 
 def test_a_secondary_summary_adds_the_sequential_native_trials(batch):
     batch.run()
-    path = PUBLISHED.parents[1] / COHORT_82
-    public = batch.export(path)
+    public = batch.export(with_sequential=True)
     combined = public["analysis"]["with_sequential"]
     # Trials 11, 13 and 18 of #82 were unresolved, correct and stopped early.
     assert combined["scheduled"] == 6
@@ -503,5 +502,30 @@ def test_a_secondary_summary_adds_the_sequential_native_trials(batch):
 def test_sequential_trials_of_another_duration_are_refused(batch):
     batch.run(seconds=900)
     with pytest.raises(ValueError, match="No sequential Native trials"):
-        batch.export(PUBLISHED.parents[1] / COHORT_82)
+        batch.export(with_sequential=True)
     assert not batch.output.exists()
+
+
+def test_a_batch_can_require_the_settings_published_for_82(batch):
+    published = saved(PUBLISHED.parents[1] / COHORT_82)["configuration"]
+    # A newer harness is expected. Any other difference is not.
+    current = {**published, "revision": "f" * 40}
+    updated = {**current, "codex_version": "codex-cli 0.181.0"}
+
+    def attempt(settings):
+        run(
+            batch.directory,
+            3,
+            3600,
+            batch.launch,
+            lambda frozen=None: settings,
+            match_sequential=True,
+        )
+
+    with pytest.raises(EnvironmentDrift, match="codex_version expected"):
+        attempt(updated)
+    assert not list(batch.directory.iterdir())
+
+    attempt(current)
+    assert len(batch.launched) == 3
+    assert saved(batch.directory / "plan.json")["configuration"]["revision"] == "f" * 40
