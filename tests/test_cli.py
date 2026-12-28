@@ -2147,14 +2147,14 @@ def test_top_live(cli, monkeypatch, quit_key):
         Path(identifier + ".json").write_text(json.dumps(other))
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
-    process = subprocess.Popen(
-        ["walkaway", "top"],
-        stdin=slave,
-        stdout=slave,
-        stderr=slave,
-        # A suite started as a background job passes on an ignored SIGINT.
-        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
-    )
+    # A suite started as a background job would pass on its ignored SIGINT.
+    inherited = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        process = subprocess.Popen(
+            ["walkaway", "top"], stdin=slave, stdout=slave, stderr=slave
+        )
+    finally:
+        signal.signal(signal.SIGINT, inherited)
 
     def wait_for(value):
         output = b""

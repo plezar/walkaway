@@ -16,59 +16,41 @@ jobs:
   releases:
     permissions:
       actions: read
+      contents: read
     runs-on: ubuntu-latest
     outputs:
-      tags: ${{ steps.discover.outputs.tags }}
+      matrix: ${{ steps.discover.outputs.matrix }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
       - name: Discover stable Claude Code releases
         id: discover
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_TAG: ${{ inputs.claude_tag }}
-        run: |
-          set -euo pipefail
-          stable_filter='select(.draft == false and .prerelease == false and
-                                (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")))'
-          if [[ -n "$REQUESTED_TAG" ]]; then
-            if [[ ! "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Expected a stable Claude Code tag such as v2.1.352"
-              exit 1
-            fi
-            tags=$(gh api "repos/anthropics/claude-code/releases/tags/$REQUESTED_TAG" |
-              jq -ce "[$stable_filter | .tag_name] | select(length == 1)")
-          else
-            last_success=$(gh api \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/claude-code-compatibility.yml/runs?event=schedule&status=success&per_page=1" \
-              --jq '.workflow_runs[0].created_at // empty')
-            tags=$(gh release list --repo anthropics/claude-code --exclude-drafts --exclude-pre-releases \
-              --limit 100 --json tagName,publishedAt |
-              jq -ce --arg last_success "$last_success" 'length as $fetched | [.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))] |
-                      sort_by(.publishedAt) | reverse |
-                      if length < 2 then error("Expected at least two stable Claude Code releases") else . end |
-                      ($last_success | if . == "" then (now - 259200 | todateiso8601) else . end) as $since |
-                      if $fetched == 100 and .[-1].publishedAt > $since
-                      then error("Release history exceeds the discovery window. Retest omitted tags individually.")
-                      else (.[:2] + map(select(.publishedAt >= $since))) | unique_by(.tagName) | map(.tagName)
-                      end')
-          fi
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
-          echo "Selected stable Claude Code tags: $tags" >> "$GITHUB_STEP_SUMMARY"
+        run: python3 .github/compatibility.py select claude-code
 
   compatibility:
+    name: compatibility (${{ matrix.tag }}, ${{ matrix.python }})
     needs: releases
+    # The report job decides whether the run fails.
+    continue-on-error: true
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        claude: ${{ fromJSON(needs.releases.outputs.tags) }}
-        python: ['3.12', '3.13']
+        include: ${{ fromJSON(needs.releases.outputs.matrix) }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The reproduction tests unpack earlier revisions.
+          fetch-depth: 0
 
       - uses: astral-sh/setup-uv@v10.4.2
         with:
@@ -77,7 +59,7 @@ jobs:
       - name: Download published Claude Code binary
         env:
           GH_TOKEN: ${{ github.token }}
-          CLAUDE_TAG: ${{ matrix.claude }}
+          CLAUDE_TAG: ${{ matrix.tag }}
         run: |
           set -euo pipefail
           test "$(uname -m)" = arm64
@@ -124,7 +106,7 @@ jobs:
       - name: Record compatibility coverage
         if: ${{ always() }}
         env:
-          CLAUDE_TAG: ${{ matrix.claude }}
+          CLAUDE_TAG: ${{ matrix.tag }}
           RELEASE_RESULT: ${{ steps.release_check.outcome }}
           HELD_RESULT: ${{ steps.held.outcome }}
           FORK_RESULT: ${{ steps.fork.outcome }}
@@ -150,3 +132,20 @@ jobs:
               cat "$OBSERVATIONS"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  report:
+    needs: [releases, compatibility]
+    if: ${{ always() && needs.releases.result == 'success' }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Separate failed releases from untested ones
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/compatibility.py report claude-code
