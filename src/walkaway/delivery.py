@@ -102,11 +102,9 @@ def _deliver_wake_up(home: Path, job: dict):
             receipt = conversation.deliver(wake["id"], message, before_send)
         if isinstance(receipt, lifecycle.Queued):
             wake.update(state="queued", submission_id=receipt.submission_id)
-            wake.pop("error", None)
         elif receipt:
             _acknowledge(wake, receipt)
-            wake.pop("error", None)
-        elif wake["state"] in {"pending", "queued"}:
+        if wake["state"] != "uncertain":
             wake.pop("error", None)
     except lifecycle.DeliveryRejected as error:
         _reject_delivery(wake, str(error))

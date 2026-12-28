@@ -7,9 +7,10 @@ import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Thread
 
 import pytest
 from websockets.sync.server import unix_serve
@@ -2274,12 +2275,88 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
     assert policy_log.read_text().splitlines() == ["check", "check"]
 
 
-@pytest.mark.parametrize("kind", ["watch", "local", "lost-reply", "rejected", "gap"])
+@contextmanager
+def desktop_server(cli, *, reply="accepted"):
+    from types import SimpleNamespace
+
+    desktop = SimpleNamespace(
+        queue=[],
+        history=[],
+        attempts=[],
+        queue_available=True,
+        history_available=True,
+    )
+
+    def respond(connection):
+        for raw in connection:
+            request = json.loads(raw)
+            params = request.get("params", {})
+            match request["method"]:
+                case "initialized":
+                    continue
+                case "initialize":
+                    assert params["capabilities"]["experimentalApi"]
+                    result = {"userAgent": "codex"}
+                case "thread/queue/add":
+                    assert params["threadId"] == "original"
+                    [saved] = cli("status")
+                    assert saved["wake_up"]["state"] == "uncertain"
+                    entry = {
+                        "id": "entry",
+                        "input": params["input"],
+                        "clientUserMessageId": params["clientUserMessageId"],
+                    }
+                    desktop.attempts.append(entry)
+                    if reply == "rejected" and len(desktop.attempts) == 1:
+                        error = {"code": -32602, "message": "invalid input"}
+                        connection.send(
+                            json.dumps({"id": request["id"], "error": error})
+                        )
+                        return
+                    desktop.queue.append(entry)
+                    if reply == "internal-error":
+                        error = {"code": -32603, "message": "internal error"}
+                        connection.send(
+                            json.dumps({"id": request["id"], "error": error})
+                        )
+                        return
+                    if reply == "lost-reply":
+                        return
+                    result = {"queuedSubmission": entry}
+                case "thread/queue/list":
+                    assert params["threadId"] == "original"
+                    if not desktop.queue_available:
+                        return
+                    if params.get("cursor") is None:
+                        result = {
+                            "data": [{"id": "other", "clientUserMessageId": "other"}],
+                            "nextCursor": "more",
+                        }
+                    else:
+                        assert params["cursor"] == "more"
+                        result = {"data": desktop.queue, "nextCursor": None}
+                case "thread/turns/list":
+                    assert params["threadId"] == "original"
+                    if not desktop.history_available:
+                        return
+                    result = {"data": desktop.history, "nextCursor": None}
+                case _:
+                    pytest.fail(f"Unexpected Desktop RPC: {request}")
+            connection.send(json.dumps({"id": request["id"], "result": result}))
+
+    with unix_serve(respond, "daemon.sock") as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        yield desktop
+
+
+@pytest.mark.parametrize(
+    "scenario", ["watch", "local", "lost-reply", "rejected", "internal-error"]
+)
 def test_desktop_waits_for_user_message_in_original_conversation(
-    cli, monkeypatch, kind
+    cli, monkeypatch, scenario
 ):
     monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
-    if kind == "watch":
+    if scenario == "watch":
         policy = Path("ready")
         policy.write_text("#!/bin/sh\ntest -f complete\n")
         policy.chmod(0o700)
@@ -2302,128 +2379,17 @@ def test_desktop_waits_for_user_message_in_original_conversation(
     assert job["codex_backend"] == "desktop"
     monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
     monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
-    queue = []
-    history = []
-    history_available = True
-    reading_pickup = Event()
-    attempts = []
-    if kind == "local":
-        history.append({"id": "submitting", "status": "inProgress", "items": []})
+    with desktop_server(cli, reply=scenario) as desktop:
+        history = desktop.history
+        if scenario == "local":
+            history.append({"id": "submitting", "status": "inProgress", "items": []})
 
-    def respond(connection):
-        for raw in connection:
-            request = json.loads(raw)
-            params = request.get("params", {})
-            match request["method"]:
-                case "initialized":
-                    continue
-                case "initialize":
-                    assert params["capabilities"]["experimentalApi"]
-                    result = {"userAgent": "codex"}
-                case "thread/queue/add":
-                    assert params["threadId"] == "original"
-                    [saved] = cli("status")
-                    assert saved["wake_up"]["state"] == "uncertain"
-                    entry = {
-                        "id": "entry",
-                        "input": params["input"],
-                        "clientUserMessageId": params["clientUserMessageId"],
-                    }
-                    attempts.append(entry)
-                    if kind == "rejected" and len(attempts) == 1:
-                        connection.send(
-                            json.dumps(
-                                {
-                                    "id": request["id"],
-                                    "error": {
-                                        "code": -32602,
-                                        "message": "invalid input",
-                                    },
-                                }
-                            )
-                        )
-                        continue
-                    queue.append(entry)
-                    if kind in {"lost-reply", "gap"}:
-                        return
-                    result = {"queuedSubmission": entry}
-                case "thread/queue/list":
-                    assert params["threadId"] == "original"
-                    if params.get("cursor") is None:
-                        result = {
-                            "data": [{"id": "other", "clientUserMessageId": "other"}],
-                            "nextCursor": "more",
-                        }
-                    else:
-                        assert params["cursor"] == "more"
-                        result = {"data": queue, "nextCursor": None}
-                case "thread/turns/list":
-                    assert params["threadId"] == "original"
-                    if (
-                        kind == "gap"
-                        and history[-1]["id"] == "pickup"
-                        and not reading_pickup.is_set()
-                    ):
-                        reading_pickup.set()
-                        connection.wait_closed(timeout=5)
-                        return
-                    if not history_available:
-                        return
-                    result = {"data": history, "nextCursor": None}
-                case _:
-                    pytest.fail(f"Unexpected Desktop RPC: {request}")
-            connection.send(json.dumps({"id": request["id"], "result": result}))
-
-    with unix_serve(respond, "daemon.sock") as server:
-        Thread(target=server.serve_forever, daemon=True).start()
         [queued] = cli("monitor", "--once")
-        if kind == "rejected":
+        if scenario == "rejected":
             assert queued["wake_up"]["state"] == "pending"
             [queued] = cli("monitor", "--once")
-            assert attempts[0] == attempts[1]
-        if kind == "gap":
-            assert queued["wake_up"]["state"] == "uncertain"
-            [entry] = queue
-            queue.clear()
-            history.append(
-                {
-                    "id": "unrelated",
-                    "items": [
-                        {
-                            "type": "userMessage",
-                            "content": [
-                                {"type": "text", "text": "Walkaway Wake-up other."}
-                            ],
-                        }
-                    ],
-                }
-            )
-            for _ in range(2):
-                [gap] = cli("monitor", "--once")
-                assert gap["wake_up"]["state"] == "uncertain"
-            history.append(
-                {
-                    "id": "pickup",
-                    "items": [{"type": "userMessage", "content": entry["input"]}],
-                }
-            )
-            # Interrupt the monitor before it can persist the delivery receipt.
-            with subprocess.Popen(["walkaway", "monitor", "--once"]) as monitor:
-                try:
-                    assert reading_pickup.wait(timeout=5)
-                finally:
-                    monitor.kill()
-            assert cli("status") == [gap]
-            [done] = cli("monitor", "--once")
-            assert done["wake_up"] == {
-                "id": queued["wake_up"]["id"],
-                "state": "delivered",
-                "turn_id": "pickup",
-            }
-            assert cli("monitor", "--once") == [done]
-            assert len(attempts) == 1
-            return
-        if kind == "lost-reply":
+            assert desktop.attempts[0] == desktop.attempts[1]
+        if scenario in {"lost-reply", "internal-error"}:
             assert queued["wake_up"]["state"] == "uncertain"
             assert "uncertain" in subprocess.check_output(
                 ["walkaway", "top"], text=True
@@ -2437,18 +2403,18 @@ def test_desktop_waits_for_user_message_in_original_conversation(
         assert "error" not in wake
         assert "turn_id" not in wake
         assert cli("monitor", "--once") == [queued]
-        [entry] = queue
+        [entry] = desktop.queue
         assert entry["clientUserMessageId"] == wake["id"]
         assert entry["input"][0]["text"] == f"Walkaway Wake-up {wake['id']}. {subject}"
         if history:
             history[0]["status"] = "completed"
-        queue.clear()
-        if kind == "lost-reply":
-            history_available = False
+        desktop.queue.clear()
+        if scenario == "lost-reply":
+            desktop.history_available = False
             [offline] = cli("monitor", "--once")
             assert offline["wake_up"]["state"] == "queued"
             assert offline["wake_up"]["error"]
-            history_available = True
+            desktop.history_available = True
         history.append(
             {
                 "id": "busy",
@@ -2476,8 +2442,91 @@ def test_desktop_waits_for_user_message_in_original_conversation(
             "turn_id": "pickup",
         }
         assert cli("monitor", "--once") == [done]
-        assert queue == []
-        assert len(attempts) == (2 if kind == "rejected" else 1)
+        assert desktop.queue == []
+        assert len(desktop.attempts) == (2 if scenario == "rejected" else 1)
+
+
+def test_desktop_restart_after_dequeue_and_before_delivery_receipt(cli, monkeypatch):
+    monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
+    job = cli(
+        "run",
+        "--label",
+        "Once",
+        "--",
+        "sh",
+        "-c",
+        "echo run >> launches",
+        thread="notLoaded",
+    )
+    monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
+    monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
+    deadline = time.monotonic() + 5
+    while cli("status")[0]["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+    with desktop_server(cli, reply="lost-reply") as desktop:
+        [sent] = cli("monitor", "--once")
+        assert sent["wake_up"]["state"] == "uncertain"
+        entry = desktop.queue.pop()
+        desktop.queue_available = False
+        [offline] = cli("monitor", "--once")
+        assert offline["wake_up"]["state"] == "uncertain"
+        assert offline["wake_up"]["error"]
+        desktop.queue_available = True
+        desktop.history.append(
+            {
+                "id": "other",
+                "items": [
+                    {
+                        "type": "userMessage",
+                        "content": [
+                            {"type": "text", "text": "Walkaway Wake-up other."}
+                        ],
+                    }
+                ],
+            }
+        )
+        for _ in range(2):
+            [gap] = cli("monitor", "--once")
+            assert gap["wake_up"]["state"] == "uncertain"
+        desktop.history.append(
+            {
+                "id": "pickup",
+                "items": [{"type": "userMessage", "content": entry["input"]}],
+            }
+        )
+        # Stop at the filesystem boundary after the receipt is written but
+        # before it replaces the last durable job record.
+        interrupt = """
+import json, os, sys
+from pathlib import Path
+from walkaway.cli import main
+
+def interrupt_save(event, args):
+    if event == 'os.rename' and str(args[1]).endswith('.json'):
+        record = json.loads(Path(args[0]).read_text())
+        if (record.get('wake_up') or {}).get('state') == 'delivered':
+            os._exit(77)
+
+sys.addaudithook(interrupt_save)
+sys.argv = ['walkaway', 'monitor', '--once']
+main()
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", interrupt], check=False, timeout=5
+        )
+        assert result.returncode == 77
+        assert cli("status") == [gap]
+        [done] = cli("monitor", "--once")
+        assert done["id"] == job["id"]
+        assert done["wake_up"] == {
+            "id": sent["wake_up"]["id"],
+            "state": "delivered",
+            "turn_id": "pickup",
+        }
+        assert cli("monitor", "--once") == [done]
+        assert len(desktop.attempts) == 1
+        assert Path("launches").read_text() == "run\n"
 
 
 @pytest.mark.parametrize("origin", ["Codex VS Code", "codex_cli_rs", "unknown"])

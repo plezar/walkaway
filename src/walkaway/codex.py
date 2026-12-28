@@ -84,6 +84,10 @@ class Thread:
                 try:
                     result = enqueue(call, self.thread_id, wake_id, message)
                 except RPCError as error:
+                    # A server failure can follow a successful queue write. Only
+                    # request-level rejections establish that a retry is safe.
+                    if error.args[0]["code"] not in {-32700, -32600, -32601, -32602}:
+                        raise
                     raise TurnRejected(*error.args) from error
                 return queue_receipt(result["queuedSubmission"], wake_id)
 

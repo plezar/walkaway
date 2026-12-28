@@ -117,11 +117,10 @@ def wake_text(job: dict, accent: str) -> Text:
     if wake:
         if wake["state"] == "delivered":
             return Text("✓ delivered", style=accent)
-        if job.get("codex_backend") == "desktop":
-            if wake["state"] == "uncertain":
-                return Text("? uncertain", style="yellow")
-            if wake["state"] == "queued":
-                return Text("· queued", style="dim")
+        if wake["state"] == "queued":
+            return Text("· queued", style="dim")
+        if wake["state"] == "uncertain" and job.get("codex_backend") == "desktop":
+            return Text("? uncertain", style="yellow")
         if error := wake.get("error"):
             return Text(
                 "! held" if "held" in error.lower() else "! unreachable", style="red"
