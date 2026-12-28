@@ -2276,13 +2276,15 @@ def test_monitor_delivers_local_wake_ups_between_external_checks(tmp_path, monke
 
 
 @contextmanager
-def desktop_server(cli, *, reply="accepted"):
+def desktop_server(cli, *, reply="accepted", owner="open"):
     from types import SimpleNamespace
 
     desktop = SimpleNamespace(
         queue=[],
         history=[],
         attempts=[],
+        resumes=[],
+        released=[],
         queue_available=True,
         history_available=True,
     )
@@ -2335,6 +2337,32 @@ def desktop_server(cli, *, reply="accepted"):
                     else:
                         assert params["cursor"] == "more"
                         result = {"data": desktop.queue, "nextCursor": None}
+                case "thread/resume":
+                    desktop.resumes.append(params)
+                    if owner == "exits" and len(desktop.resumes) == 2:
+                        result = {
+                            "thread": {"id": "original", "status": {"type": "idle"}}
+                        }
+                        connection.send(
+                            json.dumps({"id": request["id"], "result": result})
+                        )
+                        continue
+                    error = {
+                        "code": -32600,
+                        "message": "thread original already has an active writer",
+                    }
+                    if owner == "blocked":
+                        error["message"] = "saved permission profile unavailable"
+                        if len(desktop.resumes) == 1:
+                            error = {
+                                "code": -32603,
+                                "message": "temporarily unavailable",
+                            }
+                    connection.send(json.dumps({"id": request["id"], "error": error}))
+                    continue
+                case "thread/unsubscribe":
+                    desktop.released.append(params["threadId"])
+                    result = {"status": "unsubscribed"}
                 case "thread/turns/list":
                     assert params["threadId"] == "original"
                     if not desktop.history_available:
@@ -2350,10 +2378,19 @@ def desktop_server(cli, *, reply="accepted"):
 
 
 @pytest.mark.parametrize(
-    "scenario", ["watch", "local", "lost-reply", "rejected", "internal-error"]
+    "scenario,owner",
+    [
+        ("watch", "open"),
+        ("local", "open"),
+        ("lost-reply", "open"),
+        ("rejected", "open"),
+        ("internal-error", "open"),
+        ("local", "blocked"),
+        ("watch", "exits"),
+    ],
 )
 def test_desktop_waits_for_user_message_in_original_conversation(
-    cli, monkeypatch, scenario
+    cli, monkeypatch, scenario, owner
 ):
     monkeypatch.setenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "Codex Desktop")
     if scenario == "watch":
@@ -2379,7 +2416,16 @@ def test_desktop_waits_for_user_message_in_original_conversation(
     assert job["codex_backend"] == "desktop"
     monkeypatch.delenv("CODEX_INTERNAL_ORIGINATOR_OVERRIDE")
     monkeypatch.setenv("CODEX_THREAD_ID", "unrelated")
-    with desktop_server(cli, reply=scenario) as desktop:
+    notifier = Path("osascript")
+    notifier.write_text("""#!/bin/sh
+if [ -f fail-once ]; then rm fail-once; exit 1; fi
+for text; do :; done
+echo "$text" >> notices
+""")
+    notifier.chmod(0o700)
+    if owner == "blocked":
+        Path("fail-once").touch()
+    with desktop_server(cli, reply=scenario, owner=owner) as desktop:
         history = desktop.history
         if scenario == "local":
             history.append({"id": "submitting", "status": "inProgress", "items": []})
@@ -2400,15 +2446,37 @@ def test_desktop_waits_for_user_message_in_original_conversation(
         assert wake["state"] == "queued"
         assert wake["submission_id"] == "entry"
         assert "· queued" in subprocess.check_output(["walkaway", "top"], text=True)
-        assert "error" not in wake
+        if owner != "blocked":
+            assert "error" not in wake
         assert "turn_id" not in wake
+        resume = {
+            "threadId": "original",
+            "excludeTurns": True,
+            "config": {"thread_unload_delay_secs": 1},
+        }
+        assert desktop.resumes == [resume]
+        assert not Path("notices").exists()
+        if owner == "blocked":
+            assert Path("fail-once").exists()
+            assert "temporarily unavailable" in wake["error"]
+            [retry] = cli("monitor", "--once")
+            assert not Path("fail-once").exists()
+            assert "Reopen" in retry["wake_up"]["error"]
+            [queued] = cli("monitor", "--once")
+            assert queued["wake_up"]["submission_id"] == "entry"
+            assert queued["exit_code"] == 0
         assert cli("monitor", "--once") == [queued]
+        attempts = 4 if owner == "blocked" else 2
+        assert desktop.resumes == [resume] * attempts
+        assert desktop.released == (["original"] if owner == "exits" else [])
         [entry] = desktop.queue
         assert entry["clientUserMessageId"] == wake["id"]
         assert entry["input"][0]["text"] == f"Walkaway Wake-up {wake['id']}. {subject}"
         if history:
             history[0]["status"] = "completed"
         desktop.queue.clear()
+        # After pickup the resume error clears while history catches up.
+        queued["wake_up"].pop("error", None)
         if scenario == "lost-reply":
             desktop.history_available = False
             [offline] = cli("monitor", "--once")
@@ -2435,12 +2503,21 @@ def test_desktop_waits_for_user_message_in_original_conversation(
             }
         )
         [done] = cli("monitor", "--once")
-        assert done["wake_up"] == {
+        assert desktop.resumes == [resume] * attempts
+        expected = {
             "submission_id": "entry",
             "id": wake["id"],
             "state": "delivered",
             "turn_id": "pickup",
         }
+        if owner == "blocked":
+            [notice] = Path("notices").read_text().splitlines()
+            assert subject in notice
+            assert "Reopen" in notice and "original" in notice and "Desktop" in notice
+            expected["notified"] = ["unreachable"]
+        else:
+            assert not Path("notices").exists()
+        assert done["wake_up"] == expected
         assert cli("monitor", "--once") == [done]
         assert desktop.queue == []
         assert len(desktop.attempts) == (2 if scenario == "rejected" else 1)

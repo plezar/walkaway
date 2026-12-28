@@ -129,10 +129,18 @@ outcome. A job can show `succeeded` while its Wake-up is still waiting.
 - `delivered` means the monitor found the matching user message in that
   conversation and saved its turn ID. Verify the agent’s follow-up separately.
 
-For either outstanding state, leave the existing job in place and reopen the
-original conversation if needed. The monitor keeps checking through temporary
-outages. Only an explicit rejection allows it to retry the same Wake-up.
-Resubmitting the job could repeat the work.
+If Desktop closes before pickup, the shared daemon can resume the same
+conversation with its saved permissions subject to current policy. Walkaway
+releases its subscription and requests a one-second idle unload delay for
+that resume so you can reopen the conversation promptly after the turn.
+
+Walkaway retries temporary errors on the next monitor pass. If the daemon
+needs your help, Walkaway posts a macOS notification naming
+the job and conversation. Reopen that conversation in Codex Desktop and let
+it finish the current turn. The queued Wake-up and job evidence are saved.
+Use `walkaway status` to check delivery and inspect the agent’s follow-up
+separately. Leave the existing job in place. Only an explicit rejection lets the
+monitor retry the same Wake-up. Resubmitting the job could repeat the work.
 
 ### Claude Code permissions and compatibility
 
