@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import shutil
 import stat
 import subprocess
 import threading
@@ -14,6 +15,7 @@ from waiting_cohort import (
     JOB,
     THREAD,
     USAGE_LIMIT,
+    command,
     delegated,
     read_events,
     rewrite,
@@ -103,8 +105,8 @@ def keep_events(trial, keep):
 
 
 def submits(message):
-    command = message.get("params", {}).get("item", {}).get("command", "")
-    return "task.py submit" in command
+    item = message.get("params", {}).get("item", {})
+    return "task.py submit" in item.get("command", "")
 
 
 def reach_usage_limit(trial, *, submitted):
@@ -280,7 +282,7 @@ def test_whole_schedule_survives_every_kind_of_interruption(run):
         run.slots(late, late)[0][0]: "usage limit",
     }
 
-    report = astra.export(run.directory, run.directory / "public.json")
+    report = astra_schedule.export(run.directory, run.directory / "public.json")
     assert report["assignments"] == order
     rows = {int(row["trial"]): row for row in report["trials"]}
     assert len(rows) == 30
@@ -439,9 +441,30 @@ def lose_job_record(trial):
     keep_events(trial, unfinished)
 
 
+def change_mode_and_cut_the_transcript(trial):
+    change_mode(trial)
+    kill_observer(trial)
+    with (trial / "codex/sessions/rollout-simulated.jsonl").open("a") as rollout:
+        rollout.write('{"type": "turn_con')
+
+
+def abort_observer(trial):
+    """An observer that outlived its runner stops itself, and nobody hears why."""
+    kill_observer(trial)
+    write(trial / "observation.json", {})
+
+
+def lose_accepted_record(trial):
+    kill_observer(trial)
+    (trial / f"walkaway-state/{JOB}.json").unlink()
+
+
 @pytest.mark.parametrize(
     ("damage", "strategy", "reason"),
     [
+        (change_mode_and_cut_the_transcript, "native", "settings"),
+        (abort_observer, "native", "failed"),
+        (lose_accepted_record, "walkaway", "handoff"),
         (change_mode, "native", "settings"),
         (change_mode, "walkaway", "settings"),
         (fail_launch, "native", "failed"),
@@ -471,6 +494,96 @@ def test_ambiguous_evidence_is_held_for_review(run, damage, strategy, reason):
     assert run.launched == run.slots()
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ("walkaway run --help", "usage: walkaway run", 0),
+        ("walkaway run -- python3 task.py start || python3 task.py start", "", 0),
+        ("walkaway run --label Wait -- python3 task.py start", "refused", 1),
+    ],
+)
+def test_settled_handoff_commands_are_not_uncertain(run, extra):
+    text, output, code = extra
+
+    def stop(trial):
+        kill_observer(trial)
+        events = read_events(trial)
+        added = command(1_699_999_990, 1_699_999_991, "extra", text, output)
+        added[1]["message"]["params"]["item"]["exitCode"] = code
+        write_events(trial, [*events, *added])
+        interrupt(trial)
+
+    index = next(
+        i
+        for i, row in enumerate(astra_schedule.schedule(7), 1)
+        if row["strategy"] == "walkaway"
+    )
+    run.outcomes = {index: stop}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7)
+    run.start()
+    assert run.launched == run.slots()
+
+
+def test_slot_stays_open_if_its_runner_died_before_the_prompt(run):
+    """Nothing was asked of an agent, so the slot has had no attempt yet."""
+
+    def die_in_preflight(trial):
+        run.outcomes = {}
+        shutil.rmtree(trial)
+        trial.mkdir(mode=0o700)
+        (trial / "daemon.log").write_text("starting")
+        interrupt(trial)
+
+    run.outcomes = {4: die_in_preflight}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7)
+    fourth = run.slots(4, 4)[0][0]
+    status = run.status()
+    assert status["state"] == "interrupted"
+    assert status["next_slot"] == fourth
+    run.start()
+    assert run.launched == [*run.slots(last=4), *run.slots(first=4)]
+    kept = run.directory / "unstarted-01" / fourth / "daemon.log"
+    assert kept.read_text() == "starting"
+    status = run.status()
+    assert status["finished"]["correct"] == 30
+    [deviation] = status["deviations"]
+    assert (deviation["trial"], deviation["cause"]) == (fourth, "no prompt was sent")
+    report = astra_schedule.export(run.directory, run.directory / "public.json")
+    assert report["deviations"] == [{"trial": fourth, "cause": "no prompt was sent"}]
+
+
+def test_failure_to_save_progress_uses_up_no_slot(run, monkeypatch):
+    save = astra_schedule.write_json
+
+    def full_disk(path, value):
+        if path.name == "progress.json" and len(run.launched) == 2:
+            raise OSError("No space left on device")
+        save(path, value)
+
+    monkeypatch.setattr(astra_schedule, "write_json", full_disk)
+    with pytest.raises(OSError, match="No space"):
+        run.start(seed=7)
+    assert len(list(run.directory.glob("[0-9][0-9]-*"))) == 2
+    monkeypatch.undo()
+    run.start()
+    assert run.launched == run.slots()
+
+
+def test_status_says_why_nothing_could_be_frozen(run):
+    run.environment["revision"] = None
+    with pytest.raises(RuntimeError, match="revision"):
+        run.start(seed=7)
+    status = run.status()
+    assert status["state"] == "not started"
+    assert "revision" in status["last_stop"]
+    assert "last_stop" in status["next_action"]
+    del run.environment["revision"]
+    run.start()
+    assert run.status()["last_stop"] is None
+
+
 def test_runner_job_and_progress_are_saved(run):
     run.jobs = [{"id": "c" * 32, "state": "running", "exit_code": None}]
     seen = []
@@ -482,7 +595,8 @@ def test_runner_job_and_progress_are_saved(run):
     with pytest.raises(KeyboardInterrupt):
         run.start(seed=7)
     [progress] = seen
-    assert progress["open"]["trial"] == run.slots(3, 3)[0][0]
+    assert progress["state"] == "running"
+    assert progress["next_slot"] == run.slots(3, 3)[0][0]
     assert progress["finished"]["correct"] == 2
     runners = json.loads((run.directory / "runners.json").read_text())["runners"]
     assert runners[0]["job"] == "c" * 32
@@ -503,8 +617,8 @@ def test_run_finds_its_own_jobs_in_walkaway(tmp_path, monkeypatch):
     link.symlink_to(directory)
 
     def job(name, *arguments):
-        command = ["python", "-m", "benchmarks.waiting.astra_schedule", *arguments]
-        return {"id": name, "state": "failed", "exit_code": 1, "argv": command}
+        words = ["python", "-m", "benchmarks.waiting.astra_schedule", *arguments]
+        return {"id": name, "state": "failed", "exit_code": 1, "argv": words}
 
     listed = [
         job("mine", "run", str(directory)),
@@ -515,16 +629,16 @@ def test_run_finds_its_own_jobs_in_walkaway(tmp_path, monkeypatch):
     ]
     binaries = tmp_path / "bin"
     binaries.mkdir()
-    command = binaries / "walkaway"
+    walkaway = binaries / "walkaway"
     (tmp_path / "jobs.json").write_text(json.dumps(listed))
-    command.write_text(f"#!/bin/sh\ncat {tmp_path}/jobs.json\n")
-    command.chmod(stat.S_IRWXU)
+    walkaway.write_text(f"#!/bin/sh\ncat {tmp_path}/jobs.json\n")
+    walkaway.chmod(stat.S_IRWXU)
     monkeypatch.setenv("PATH", f"{binaries}:/usr/bin:/bin")
     found = astra_schedule.runner_jobs(directory)
     assert [entry["id"] for entry in found] == ["mine", "linked"]
     assert found[0]["exit_code"] == 1
     assert "argv" not in found[0]
-    command.write_text("#!/bin/sh\nexit 1\n")
+    walkaway.write_text("#!/bin/sh\nexit 1\n")
     assert astra_schedule.runner_jobs(directory) is None
 
 

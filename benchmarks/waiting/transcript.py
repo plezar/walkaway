@@ -97,6 +97,20 @@ def contexts_for(trial, conversation):
     return contexts
 
 
+def observed_modes(trial, conversation):
+    """Every model and effort that a transcript still shows, even a damaged one."""
+    modes = set()
+    for path in transcripts(trial):
+        entries = list(_lines(path))
+        if entries and entries[0]["payload"].get("id") == conversation:
+            modes.update(
+                (entry["payload"].get("model"), entry["payload"].get("effort"))
+                for entry in entries
+                if entry.get("type") == "turn_context"
+            )
+    return modes
+
+
 def tool_calls(trial, conversation):
     """Return this Conversation's single-command tool calls by command item ID."""
     calls = {}

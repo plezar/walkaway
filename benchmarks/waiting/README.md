@@ -70,8 +70,8 @@ uv run --locked python -m benchmarks.waiting.astra_schedule status "$schedule"
 ```
 
 The status gives the state, the counts of finished attempts, the open attempt,
-the next slot, the Walkaway jobs of this run with their exit codes, and the
-`next_action`. It changes nothing. When it says to hand off the runner, run
+the next slot, the Delegated jobs of this run with their exit codes, why the
+last runner stopped, and the `next_action`. It changes nothing. When it says to hand off the runner, run
 the printed `runner_command` from the repository root, in the coordinator's own
 Conversation. The first handoff freezes a random order in `plan.json`. Add
 `--seed` to choose it.
@@ -86,7 +86,7 @@ only after all 30 slots.
 | --- | --- |
 | `ready` | Continues at the next slot |
 | `observing` | Waits for an attempt that outlived its runner, then closes it |
-| `interrupted` | Closes the attempt with the evidence it has |
+| `interrupted` | Closes the attempt with the evidence it has. If no prompt was sent, keeps the leftovers in `unstarted-NN/` and launches the slot |
 | `usage limit` | The same. Hand off only after the limit has reset, because the runner goes straight on to the next slot |
 | `held` | Refuses to launch until someone has reviewed the evidence |
 
@@ -98,13 +98,13 @@ named directory, then record what you found and hand off the runner again:
 uv run --locked python -m benchmarks.waiting.astra_schedule reconcile "$schedule" "Restored the pinned release"
 ```
 
-A closed attempt keeps its slot and is never launched again. `deviations` lists
+A closed attempt keeps its slot, and no slot is ever prompted twice. `deviations` lists
 every attempt or stop that was settled this way. If a Mac restarted or an
 observer was killed, also check for a leftover `task.py start` process.
 
 `progress.json` holds the summary as of the latest launch or stop, and
-`runners.json` the Walkaway job of every runner. The export has one record per
-attempt and the environment stops:
+`runners.json` the Delegated job of every runner. The export has one record per
+attempt, the environment stops and the deviations without their notes:
 
 ```sh
 uv run --locked python -m benchmarks.waiting.astra_schedule export "$schedule" schedule.json

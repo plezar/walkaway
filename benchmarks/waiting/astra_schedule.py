@@ -8,6 +8,7 @@ continues at the next slot of the frozen order.
 import argparse
 import json
 import os
+import re
 import secrets
 import shlex
 import subprocess
@@ -30,12 +31,15 @@ from .stage import (
     trial_directory,
 )
 from .storage import exclusive, is_held, read_json, require_private, write_json
-from .transcript import contexts_for
+from .transcript import observed_modes
 
 DURATIONS = (120, 300, 900, 1800, 3600)
 PAIRS = 3
 MODULE = "benchmarks.waiting.astra_schedule"
+# The causes of a deviation. The last two also name a state of the run.
+DRIFT = "environment drift"
 REVIEWED = "reviewed"
+UNSTARTED = "no prompt was sent"
 INTERRUPTED = "interrupted"
 USAGE_LIMIT = "usage limit"
 
@@ -53,7 +57,7 @@ def saved_plan(directory):
     if not (directory / "plan.json").exists():
         return None
     plan = json.loads((directory / "plan.json").read_text())
-    if schedule(plan["seed"]) != plan["assignments"]:
+    if astra.frozen_schedule(plan) != schedule(plan["seed"]):
         raise ValueError("The directory holds no intact 30-trial schedule")
     return plan
 
@@ -74,6 +78,11 @@ def open_trial(trials):
     return next((t for t in trials if t.exists() and not is_finished(t)), None)
 
 
+def was_prompted(trial):
+    """Whether the agent may have been asked anything. The record comes first."""
+    return (trial / "trial.json").exists()
+
+
 def unreviewed_drift(directory):
     return next(
         (s for s in drift_stops(directory) if not (s / "reconciled.json").exists()),
@@ -88,40 +97,46 @@ def reached_usage_limit(trial):
 
 def _settings_changed(trial, events):
     """Whether the evidence that was saved contradicts the intended settings."""
-    if any(event["message"].get("method") == "model/rerouted" for event in events):
-        return True
-    try:
-        contexts = contexts_for(trial, original_conversation(events))
-    except (json.JSONDecodeError, StopIteration, KeyError, TypeError, AttributeError):
-        return False  # Cut off. The missing part settles nothing.
-    except ValueError:
-        return True
-    return any(mode != (ASTRA, PERSISTENT) for mode in contexts.values())
+    modes = observed_modes(trial, original_conversation(events))
+    return bool(modes - {(ASTRA, PERSISTENT)}) or any(
+        event["message"].get("method") == "model/rerouted" for event in events
+    )
 
 
 def _uncertain_handoff(trial, events, complete):
-    """Whether the agent may have handed off work that nothing accounts for."""
+    """Whether the agent may have handed off work that nothing accounts for.
+
+    Walkaway saves a job before it starts the work and prints the job's ID. A
+    command that returned without an ID therefore left no job behind.
+    """
     jobs = delegated_jobs(trial)
     if any(job.get("state") not in ACCEPTED_STATES for job in jobs):
         return True
-    handoffs = {}
+    outputs = {}
     for event in events:
         item = event["message"].get("params", {}).get("item", {})
         if item.get("type") == "commandExecution" and any(
             Path(words[0]).name == "walkaway" and words[1:2] == ["run"]
             for words in invocations(item)
         ):
-            handoffs[item.get("id")] = item.get("exitCode")
-    unanswered = sum(code is None for code in handoffs.values())
-    accepted = sum(code == 0 for code in handoffs.values())
+            returned = event["message"].get("method") == "item/completed"
+            output = item.get("aggregatedOutput") or ""
+            outputs[item.get("id")] = output if returned else None
+    recorded = {job.get("id") for job in jobs}
+    printed = {
+        job_id
+        for output in outputs.values()
+        for job_id in re.findall(r'"id": *"([0-9a-f]{32})"', output or "")
+    }
+    unanswered = sum(output is None for output in outputs.values())
     # A damaged stream can have lost the handoff itself.
     lost = (
         trial.name.endswith("-walkaway")
-        and (trial / "trial.json").exists()
+        and was_prompted(trial)
         and not complete
         and not jobs
     )
-    return lost or unanswered + accepted > len(jobs)
+    return lost or not printed <= recorded or unanswered > len(recorded - printed)
 
 
 def hold_reason(trial):
@@ -131,38 +146,63 @@ def hold_reason(trial):
         return "its model settings changed"
     if _uncertain_handoff(trial, events, complete):
         return "a Walkaway handoff is uncertain"
-    if exhausted(read_json(trial / "observation.json") or {}):
+    observation = read_json(trial / "observation.json")
+    if exhausted(observation or {}):
         verified, _, _ = astra.turn_evidence(trial)
         if not verified:
             return "its model settings cannot be verified"
+    elif observation is not None:
+        # A killed observer saves nothing. This one gave up by itself.
+        return "its observer failed"
     if (trial / "failure.txt").exists() and not reached_usage_limit(trial):
         return "its launch or observer failed"
     return None
 
 
+def review_needed(directory, trial):
+    """Name what someone has to review before the next launch, and why."""
+    if drift := unreviewed_drift(directory):
+        return f"the environment differed, see {drift.name}"
+    if trial and (reason := hold_reason(trial)):
+        return f"{trial.name}: {reason}"
+    return None
+
+
+def _set_aside(directory, trial, record):
+    """Keep what a launch left before any prompt, and open its slot again."""
+    count = len(list(directory.glob("unstarted-[0-9][0-9]")))
+    kept = directory / f"unstarted-{count + 1:02d}"
+    kept.mkdir(mode=0o700)
+    write_json(kept / "reconciled.json", {**record, "trial": trial.name})
+    trial.rename(kept / trial.name)
+
+
 def recover(directory, trials, retire):
     """Settle what an earlier runner left open, without launching it again."""
-    if drift := unreviewed_drift(directory):
-        raise Held(f"Review {drift.name}, then reconcile it")
     trial = open_trial(trials)
+    if trial:
+        # The observer of a killed runner carries on, and its evidence counts.
+        wait_for_observer(trial)
+        # Stop the rest of the trial, so that its evidence no longer changes.
+        retire(trial)
+    if reason := review_needed(directory, trial):
+        raise Held(f"Review and reconcile first. {reason}")
     if trial is None:
         return
-    # The observer of a killed runner carries on, and its evidence still counts.
-    wait_for_observer(trial)
-    # Nothing in the trial can add evidence from here on.
-    retire(trial)
-    if reason := hold_reason(trial):
-        raise Held(f"Review {trial.name}, then reconcile it: {reason}")
     record = {
-        "note": "Closed by the runner with the evidence it had",
-        "cause": USAGE_LIMIT if reached_usage_limit(trial) else INTERRUPTED,
+        "note": "Settled by the runner from the saved evidence",
         "reconciled_at_ns": time.time_ns(),
     }
+    if not was_prompted(trial):
+        _set_aside(directory, trial, {**record, "cause": UNSTARTED})
+        return
+    record["cause"] = USAGE_LIMIT if reached_usage_limit(trial) else INTERRUPTED
+    # Already retired above.
     close_open_trials([trial], record, lambda trial: None)
 
 
 def runner_jobs(directory):
-    """List Walkaway's jobs for this run, or None if Walkaway cannot say.
+    """List the Delegated jobs of this run's runners, or None if Walkaway cannot say.
 
     They are recognized by their command, so that a handoff whose reply was
     lost is found as well.
@@ -209,9 +249,13 @@ def count_statuses(directory, plan):
 def deviations(directory, trials):
     """List every departure from an uninterrupted run that was settled."""
     settled = [
-        (stop.name, "environment drift", read_json(stop / "reconciled.json"))
+        (stop.name, DRIFT, read_json(stop / "reconciled.json"))
         for stop in drift_stops(directory)
     ]
+    for kept in sorted(directory.glob("unstarted-[0-9][0-9]")):
+        record = read_json(kept / "reconciled.json") or {}
+        if (kept / record.get("trial", "")).exists():
+            settled.append((record.get("trial"), UNSTARTED, record))
     for trial in trials:
         record = (read_json(trial / "finished.json") or {}).get("reconciled")
         settled.append((trial.name, REVIEWED, record))
@@ -223,7 +267,7 @@ def deviations(directory, trials):
 
 
 def _state(directory, trials, running):
-    """Name the state of a run and what stands in the way of its next slot."""
+    """Name the state of a run and what a review has to settle, if anything."""
     trial = open_trial(trials)
     if running:
         return "running", None
@@ -231,13 +275,10 @@ def _state(directory, trials, running):
         return "not started", None
     if trial and being_observed(trial):
         return "observing", None
-    if drift := unreviewed_drift(directory):
-        return "held", f"the environment differed, see {drift.name}"
-    if trial and (reason := hold_reason(trial)):
+    if reason := review_needed(directory, trial):
         return "held", reason
     if trial:
-        limited = reached_usage_limit(trial)
-        return (USAGE_LIMIT if limited else INTERRUPTED), None
+        return (USAGE_LIMIT if reached_usage_limit(trial) else INTERRUPTED), None
     return ("complete" if all(map(is_finished, trials)) else "ready"), None
 
 
@@ -253,22 +294,27 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         )
     state, reason = _state(directory, trials, running)
     trial = open_trial(trials)
-    upcoming = next((t.name for t in trials if not t.exists()), None)
     name = trial.name if trial else None
+    settles = f"closes {name}"
+    upcoming = next((t.name for t in trials if not t.exists()), None)
+    if trial and state == INTERRUPTED and not was_prompted(trial):
+        settles, upcoming = f"sets the launch of {name} aside", name
     then = f"continues at {upcoming}" if upcoming else "finishes the run"
     action = {
         "running": "Wait for the runner's Wake-up. Launch nothing.",
         "not started": "Hand off the runner.",
-        "observing": f"Hand off the runner. It waits for {name}, closes it and {then}.",
+        "observing": f"Hand off the runner. It waits for {name}, {settles} and {then}.",
         "held": f"Review what stopped the run ({reason}). Record the finding with "
         "`reconcile`, then hand off the runner.",
         USAGE_LIMIT: "Wait until the usage limit has reset, then hand off the "
-        f"runner. It closes {name} and {then}.",
-        INTERRUPTED: f"Hand off the runner. It closes {name} with its evidence "
-        f"and {then}.",
+        f"runner. It {settles} and {then}.",
+        INTERRUPTED: f"Hand off the runner. It {settles} and {then}.",
         "ready": f"Hand off the runner. It {then}.",
         "complete": "Export the records. There is nothing left to launch.",
     }[state]
+    last_stop = _runners(directory)[-1].get("stopped") if _runners(directory) else None
+    if last_stop and state in ("not started", "ready"):
+        action = "Make sure that the cause in `last_stop` is resolved. " + action
     if jobs is None:
         action = (
             "`walkaway status` failed. Check that no runner job is active. " + action
@@ -276,6 +322,7 @@ def summary(directory, find_jobs=runner_jobs, running=None):
     return {
         "state": state,
         "next_action": action,
+        "last_stop": last_stop,
         "open": {"trial": name, "reason": reason} if trial else None,
         "next_slot": upcoming,
         "finished": count_statuses(directory, plan)
@@ -288,23 +335,31 @@ def summary(directory, find_jobs=runner_jobs, running=None):
     }
 
 
-def _hold_runner(directory):
+def _runner_lock(directory):
     return exclusive(
         directory / "runner.lock", "A runner is already active in this directory"
     )
 
 
+def _runners(directory):
+    return (read_json(directory / "runners.json") or {}).get("runners", [])
+
+
 def _record_runner(directory, find_jobs):
-    """Append this runner and its Walkaway job to the private history."""
-    path = directory / "runners.json"
-    saved = (read_json(path) or {}).get("runners", [])
+    """Append this runner and its Delegated job to the private history."""
     active = [j["id"] for j in find_jobs(directory) or () if j["state"] == "running"]
     runner = {
         "pid": os.getpid(),
         "job": active[-1] if active else None,
         "started_at_ns": time.time_ns(),
     }
-    write_json(path, {"runners": [*saved, runner]})
+    write_json(directory / "runners.json", {"runners": [*_runners(directory), runner]})
+
+
+def _record_stop(directory, error):
+    runners = _runners(directory)
+    runners[-1]["stopped"] = f"{type(error).__name__}: {error}"
+    write_json(directory / "runners.json", {"runners": runners})
 
 
 def run(
@@ -325,11 +380,12 @@ def run(
     def save_progress(running):
         write_json(directory / "progress.json", summary(directory, find_jobs, running))
 
-    def attempt(trial, seconds, strategy, frozen):
+    def observe_and_save(frozen):
+        # This precedes every launch, so a failure here uses up no slot.
         save_progress(True)
-        launch(trial, seconds, strategy, frozen)
+        return observe(frozen)
 
-    with _hold_runner(directory):
+    with _runner_lock(directory):
         plan = saved_plan(directory)
         if plan and seed not in (None, plan["seed"]):
             raise ValueError("The saved schedule has another seed")
@@ -347,12 +403,13 @@ def run(
                     directory,
                     seed,
                     seconds,
-                    attempt,
-                    observe,
+                    launch,
+                    observe_and_save,
                     DURATIONS,
                     schedule=rows,
                 )
-        except Exception:
+        except Exception as error:
+            _record_stop(directory, error)
             save_progress(False)
             raise
         save_progress(False)
@@ -361,7 +418,7 @@ def run(
 def reconcile(directory, note, retire=retire):
     """Close what was held, after a review. A closed trial keeps its slot."""
     directory = directory.resolve()
-    with _hold_runner(directory):
+    with _runner_lock(directory):
         plan = saved_plan(directory)
         if plan is None:
             raise ValueError("The run has not started")
@@ -371,12 +428,26 @@ def reconcile(directory, note, retire=retire):
         return reconcile_run(directory, note, retire)
 
 
+def export(directory, output):
+    """Publish every attempt, and every deviation without its private note."""
+    plan = saved_plan(directory)
+    if plan is None:
+        raise ValueError("The run has not started")
+    report = astra.export(directory, output)
+    report["deviations"] = [
+        {key: row[key] for key in ("trial", "cause")}
+        for row in deviations(directory, slots(directory, plan))
+    ]
+    write_json(output, report)
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    running = commands.add_parser("run", help="Attempt the remaining slots in order")
-    running.add_argument("directory", type=Path)
-    running.add_argument("--seed", type=int, help="Freeze this order on the first run")
+    runner = commands.add_parser("run", help="Attempt the remaining slots in order")
+    runner.add_argument("directory", type=Path)
+    runner.add_argument("--seed", type=int, help="Freeze this order on the first run")
     status = commands.add_parser("status", help="Show the state and the next action")
     status.add_argument("directory", type=Path)
     closing = commands.add_parser("reconcile", help="Close what a review settled")
@@ -400,7 +471,7 @@ def main(argv=None):
         for name in reconcile(args.directory, args.note):
             print(f"Closed {name}")
     else:
-        astra.export(args.directory, args.output)
+        export(args.directory, args.output)
     return 0
 
 
