@@ -77,6 +77,26 @@ def transcripts(trial):
     return sorted((trial / "codex/sessions").glob("**/rollout-*.jsonl"))
 
 
+def contexts_for(trial, conversation):
+    """A rollout can repeat context, but must agree each time it does."""
+    contexts = {}
+    for path in transcripts(trial):
+        with path.open() as stream:
+            meta = json.loads(next(stream))
+            if meta["type"] != "session_meta" or meta["payload"]["id"] != conversation:
+                continue
+            for line in stream:
+                entry = json.loads(line)
+                if entry["type"] != "turn_context":
+                    continue
+                context = entry["payload"]
+                turn = context["turn_id"]
+                mode = (context.get("model"), context.get("effort"))
+                if contexts.setdefault(turn, mode) != mode:
+                    raise ValueError("Conflicting turn settings")
+    return contexts
+
+
 def tool_calls(trial, conversation):
     """Return this Conversation's single-command tool calls by command item ID."""
     calls = {}

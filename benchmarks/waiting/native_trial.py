@@ -15,9 +15,11 @@ from walkaway.lifecycle import is_outstanding
 
 if __package__:
     from .storage import exclusive, write_json
+    from .transcript import contexts_for
     from .workload import check
 else:
     from storage import exclusive, write_json
+    from transcript import contexts_for
     from workload import check
 
 MODEL = "gpt-6-luna"
@@ -153,9 +155,12 @@ def run(
     *,
     validation=None,
     literal=False,
-    persistent=False,
+    model=MODEL,
+    effort=EFFORT,
 ):
-    model, effort = (ASTRA, PERSISTENT) if persistent else (MODEL, EFFORT)
+    persistent = (model, effort) == (ASTRA, PERSISTENT)
+    if not persistent and (model, effort) != (MODEL, EFFORT):
+        raise ValueError("Unsupported waiting benchmark model and effort")
     require_python = seconds == 3600 and validation is None and not literal
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
@@ -201,7 +206,19 @@ def run(
             params = message.get("params", {})
             item = params.get("item", {})
             if thread is not None and params.get("threadId") == thread:
-                if message.get("method") == "turn/completed":
+                method = message.get("method")
+                if persistent and method == "model/rerouted":
+                    raise RuntimeError("Model rerouted during trial")
+                if persistent and method in ("turn/started", "turn/completed"):
+                    turn = params["turn"]["id"]
+                    # The daemon can flush the context after sending turn/started.
+                    # Require it by completion before waiting for any Wake-up.
+                    actual = contexts_for(directory, thread).get(turn)
+                    if (
+                        actual is not None or method == "turn/completed"
+                    ) and actual != (model, effort):
+                        raise RuntimeError("Unverified model or effort during trial")
+                if method == "turn/completed":
                     idle = True
                 elif message.get("method") == "turn/started":
                     idle = False
@@ -392,7 +409,8 @@ if __name__ == "__main__":
     parser.add_argument("--strategy", choices=INSTRUCTIONS, default="native")
     parser.add_argument("--validation", choices=["idle", "active"])
     parser.add_argument("--literal", action="store_true")
-    parser.add_argument("--persistent", action="store_true")
+    parser.add_argument("--model", default=MODEL, choices=[MODEL, ASTRA])
+    parser.add_argument("--effort", default=EFFORT, choices=[EFFORT, PERSISTENT])
     args = parser.parse_args()
     run(
         args.directory,
@@ -400,5 +418,6 @@ if __name__ == "__main__":
         args.strategy,
         validation=args.validation,
         literal=args.literal,
-        persistent=args.persistent,
+        model=args.model,
+        effort=args.effort,
     )

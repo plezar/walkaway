@@ -24,7 +24,7 @@ uv run --locked pytest -q tests/test_waiting_astra.py
 For an authorized subscription run on macOS, use a clean checkout, an
 authenticated Codex CLI with its shared daemon installed, and the repository
 virtual environment. Keep the private directory outside the checkout.
-The first command below launches two Conversations. The export reads only
+The run command launches two Conversations. The export reads only
 saved files and can also describe a stopped pair.
 
 ```sh
@@ -36,9 +36,9 @@ uv run --locked python -m benchmarks.waiting.astra "$pair" --export pair.json
 The seed determines the order. Each trial gets the literal task and shared
 objective from #78 and #82. Only the delegated prompt adds the Walkaway
 instruction. The controller keeps the duration out of both workspaces.
-Each isolated daemon checks subscription login and model support before
-opening a Conversation. The runner matches every observed turn to the
-original Conversation’s saved model and effort after the daemon stops.
+The observer checks subscription login and model support before opening
+a Conversation. It checks each turn’s model and effort as the daemon saves
+them and verifies the full sequence again after shutdown.
 A missing context, changed setting or model reroute stops the pair before
 the next launch. Keep the directory for review. It contains private account
 and Conversation evidence.

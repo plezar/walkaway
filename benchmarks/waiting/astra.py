@@ -10,9 +10,10 @@ from .environment import EnvironmentDrift, launch
 from .evidence import read_check, read_events
 from .measure import original_conversation
 from .native_trial import ASTRA, PERSISTENT, comparison_prompt
+from .report import EFFORT_PATTERN, MODEL_PATTERN, safe_setting
 from .stage import assignments, configuration, run_stage, save_failure, trial_directory
 from .storage import read_json, write_json
-from .transcript import transcripts
+from .transcript import contexts_for
 
 STRATEGIES = ("native", "walkaway")
 
@@ -32,26 +33,6 @@ def schedule(seed, seconds):
     return assignments(seed, (seconds,), strategies=STRATEGIES, blocks=1)
 
 
-def contexts_for(trial, conversation):
-    """A rollout can repeat context, but must agree each time it does."""
-    contexts = {}
-    for path in transcripts(trial):
-        with path.open() as stream:
-            meta = json.loads(next(stream))
-            if meta["type"] != "session_meta" or meta["payload"]["id"] != conversation:
-                continue
-            for line in stream:
-                entry = json.loads(line)
-                if entry["type"] != "turn_context":
-                    continue
-                context = entry["payload"]
-                turn = context["turn_id"]
-                mode = (context.get("model"), context.get("effort"))
-                if contexts.setdefault(turn, mode) != mode:
-                    raise ValueError("Conflicting turn settings")
-    return contexts
-
-
 def turn_evidence(trial):
     """Check every turn, including Wake-ups, against its own persisted context."""
     events, complete = read_events(trial / "events.jsonl")
@@ -65,7 +46,10 @@ def turn_evidence(trial):
         ]
         started = []
         ended = []
+        referenced = set()
         for message in history:
+            if "turnId" in message["params"]:
+                referenced.add(message["params"]["turnId"])
             if message.get("method") == "turn/started":
                 started.append(message["params"]["turn"]["id"])
             elif message.get("method") == "turn/completed":
@@ -79,13 +63,14 @@ def turn_evidence(trial):
             "reasoning_effort": PERSISTENT,
             "subscription": True,
         }
-        if any(launched.get(k) != v for k, v in required.items()):
-            complete = False
+
         verified = (
             complete
+            and all(launched.get(k) == v for k, v in required.items())
             and observed.get("events") == len(events)
             and bool(started)
             and all(started)
+            and referenced.issubset(started)
             and started == ended == list(contexts)
             and all(mode == (ASTRA, PERSISTENT) for mode in turns)
             and not any(m.get("method") == "model/rerouted" for m in history)
@@ -104,7 +89,7 @@ def attempt(trial, seconds, strategy, frozen):
         save_failure(trial, error)
         phase = "observer" if (trial / "trial.json").exists() else "preflight"
         raise ValueError(
-            f"{trial.name}: {phase} failed, inspect private evidence"
+            f"{trial.name}: {phase} failed, unverifiable settings or incomplete private evidence"
         ) from error
     verified, _, _ = turn_evidence(trial)
     if not verified:
@@ -123,7 +108,7 @@ def run(directory, seed, seconds):
     )
 
 
-def covered(history):
+def usage_covers_every_turn(history):
     """A repeated cumulative snapshot on Wake-up cannot account for that turn."""
     current = None
     observed = set()
@@ -159,8 +144,8 @@ def measurement(trial, index, assignment):
         row["timing"]["end_to_end_seconds"] = None
     row["turns"] = [
         {
-            "model": ASTRA if model == ASTRA else None,
-            "effort": PERSISTENT if effort == PERSISTENT else None,
+            "model": safe_setting(model, MODEL_PATTERN),
+            "effort": safe_setting(effort, EFFORT_PATTERN),
         }
         for model, effort in turns
     ]
@@ -168,9 +153,10 @@ def measurement(trial, index, assignment):
     observed = row["observed_choices"]["wake_up"]
     row["wake_up_observed"] = bool(observed) if observed is not None else None
     usage = row["usage"]
+    # Luna’s reference rates do not apply to the new cohort.
     usage.pop("estimated_api_equivalent_usd")
     usage.pop("pricing_usd_per_million_tokens")
-    if not verified or not covered(history):
+    if not verified or not usage_covers_every_turn(history):
         usage.update(usage_missing=True, model_requests=None)
     cached, uncached = usage["cached_input_tokens"], usage["uncached_input_tokens"]
     usage["input_tokens"] = (

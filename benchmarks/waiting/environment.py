@@ -167,8 +167,8 @@ def prepared(directory, strategy, frozen=None):
         skill = Path(__file__).resolve().parents[2] / "skills/walkaway"
         shutil.copytree(skill, home / "skills/walkaway")
     environment = trial_environment(directory)
-    model = frozen["model"] if frozen and "model" in frozen else MODEL
-    effort = frozen["effort"] if frozen and "effort" in frozen else EFFORT
+    model = (frozen or {}).get("model", MODEL)
+    effort = (frozen or {}).get("effort", EFFORT)
     config = f"""model = "{model}"
 model_provider = "openai"
 model_reasoning_effort = "{effort}"
@@ -224,8 +224,8 @@ def launch(
             "--strategy",
             strategy,
         ]
-        if frozen and frozen.get("effort") == "persistent":
-            args.append("--persistent")
+        if frozen and "model" in frozen and "effort" in frozen:
+            args.extend(["--model", frozen["model"], "--effort", frozen["effort"]])
         if literal:
             args.append("--literal")
         if validation:

@@ -391,3 +391,6 @@ def test_unverified_wake_up_stops_before_native(machine, monkeypatch, effort):
     report = astra.export(directory, machine / "public.json")
     assert report["trials"][0]["verified"] is False
     assert report["trials"][0]["status"] == "unresolved"
+    assert report["trials"][0]["turns"][1]["effort"] == effort
+    events = read_events(directory / "01-walkaway")
+    assert all("task.py submit " not in str(e) for e in events)
