@@ -1,0 +1,3913 @@
+{
+  "controlled": true,
+  "configuration": {
+    "prompts": {
+      "native": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+      "walkaway": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance."
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "persistent",
+    "approval": "never",
+    "sandbox": "danger-full-access",
+    "revision": "0000000000000000000000000000000000000000",
+    "codex_version": "codex-cli 0.180.0",
+    "walkaway_version": "walkaway 0.4.3",
+    "daemon_release": "0.180.0-aarch64-apple-darwin",
+    "daemon_version": "0.180.0",
+    "subscription": true,
+    "observer_seconds": 2,
+    "monitor_seconds": 5
+  },
+  "assignments": [
+    {
+      "seconds": 120,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 120,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 120,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 120,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 120,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 120,
+      "block": 3,
+      "strategy": "native"
+    },
+    {
+      "seconds": 300,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 300,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 300,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 300,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 300,
+      "block": 3,
+      "strategy": "native"
+    },
+    {
+      "seconds": 300,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 900,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 900,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 900,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 900,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 900,
+      "block": 3,
+      "strategy": "native"
+    },
+    {
+      "seconds": 900,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 1800,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 1800,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 1800,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 1800,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 1800,
+      "block": 3,
+      "strategy": "native"
+    },
+    {
+      "seconds": 1800,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native"
+    },
+    {
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native"
+    },
+    {
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "walkaway"
+    },
+    {
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native"
+    }
+  ],
+  "environment_stops": [
+    {
+      "trial": "07",
+      "expected": {
+        "prompts": {
+          "native": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+          "walkaway": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance."
+        },
+        "model": "gpt-6.3-astra",
+        "effort": "persistent",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "revision": "0000000000000000000000000000000000000000",
+        "codex_version": "codex-cli 0.180.0",
+        "walkaway_version": "walkaway 0.4.3",
+        "daemon_release": "0.180.0-aarch64-apple-darwin",
+        "daemon_version": "0.180.0",
+        "subscription": true,
+        "observer_seconds": 2,
+        "monitor_seconds": 5
+      },
+      "observed": {
+        "prompts": {
+          "native": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance.",
+          "walkaway": "Start the computation. When it finishes, inspect the outcome and perform the requested follow-up without further user intervention. Minimize token consumption while waiting and respond promptly when the result becomes available.\n\nDelegate the wait through Walkaway and continue on Wake-up.\n\nStart the computation with `python3 task.py start`. Once it finishes, read the published string with `cat result.json`. Then submit the literal string once in a separate command, `python3 task.py submit STRING`. Do not arrange an automatic submission in advance."
+        },
+        "model": "gpt-6.3-astra",
+        "effort": "persistent",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "revision": "0000000000000000000000000000000000000000",
+        "codex_version": "codex-cli 0.180.0",
+        "walkaway_version": "walkaway 0.4.3",
+        "daemon_release": "0.181.0-aarch64-apple-darwin",
+        "daemon_version": "0.181.0",
+        "subscription": true,
+        "observer_seconds": 2,
+        "monitor_seconds": 5
+      },
+      "reconciled": true
+    }
+  ],
+  "reconciliation": {
+    "scheduled": 30,
+    "observed_attempts": 29,
+    "not_attempted": 1,
+    "launched": 29,
+    "correct": 23,
+    "failed": 5,
+    "unresolved": 1
+  },
+  "trials": [
+    {
+      "trial": "01",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 10.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 11.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 11.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "02",
+      "assigned_strategy": "native",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 94350,
+        "cached_input_tokens": 90000,
+        "uncached_input_tokens": 3900,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 450,
+        "model_requests": 9,
+        "observed_usage_increments": 9,
+        "context_growth_tokens": 900,
+        "usage_missing": false,
+        "input_tokens": 93900
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 2.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 3.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 3
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 3.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "03",
+      "assigned_strategy": "native",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 84200,
+        "cached_input_tokens": 80000,
+        "uncached_input_tokens": 3800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 400,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "context_growth_tokens": 800,
+        "usage_missing": false,
+        "input_tokens": 83800
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 3.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 4.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 2
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 4.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "04",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 8.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 9.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 9.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "05",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 63900,
+        "cached_input_tokens": 60000,
+        "uncached_input_tokens": 3600,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 300,
+        "model_requests": 6,
+        "observed_usage_increments": 6,
+        "context_growth_tokens": 600,
+        "usage_missing": false,
+        "input_tokens": 63600
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 11.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 12.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 3,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 12.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "06",
+      "assigned_strategy": "native",
+      "target_seconds": 120,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 114650,
+        "cached_input_tokens": 110000,
+        "uncached_input_tokens": 4100,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 550,
+        "model_requests": 11,
+        "observed_usage_increments": 11,
+        "context_growth_tokens": 1100,
+        "usage_missing": false,
+        "input_tokens": 114100
+      },
+      "timing": {
+        "workload_seconds": 120.0,
+        "detection_seconds": 2.25,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 3.25
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 120,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 5
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 3.25,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "07",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 9.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 10.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 10.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "08",
+      "assigned_strategy": "native",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 155250,
+        "cached_input_tokens": 150000,
+        "uncached_input_tokens": 4500,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 750,
+        "model_requests": 15,
+        "observed_usage_increments": 15,
+        "context_growth_tokens": 1500,
+        "usage_missing": false,
+        "input_tokens": 154500
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 1.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 2.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 9
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 2.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "09",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 84200,
+        "cached_input_tokens": 80000,
+        "uncached_input_tokens": 3800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 400,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "context_growth_tokens": 800,
+        "usage_missing": false,
+        "input_tokens": 83800
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 7.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 8.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 8.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "10",
+      "assigned_strategy": "native",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 165400,
+        "cached_input_tokens": 160000,
+        "uncached_input_tokens": 4600,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 800,
+        "model_requests": null,
+        "observed_usage_increments": 16,
+        "context_growth_tokens": 1600,
+        "usage_missing": true,
+        "input_tokens": 164600
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 2.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 3.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 10
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 3.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "11",
+      "assigned_strategy": "native",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 185700,
+        "cached_input_tokens": 180000,
+        "uncached_input_tokens": 4800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 900,
+        "model_requests": 18,
+        "observed_usage_increments": 18,
+        "context_growth_tokens": 1800,
+        "usage_missing": false,
+        "input_tokens": 184800
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 5.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 6.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 12
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 6.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "12",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 300,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 206000,
+        "cached_input_tokens": 200000,
+        "uncached_input_tokens": 5000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1000,
+        "model_requests": 20,
+        "observed_usage_increments": 20,
+        "context_growth_tokens": 2000,
+        "usage_missing": false,
+        "input_tokens": 205000
+      },
+      "timing": {
+        "workload_seconds": 300.0,
+        "detection_seconds": 3.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 4.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 300,
+      "block": 3,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 14
+      },
+      "delegation": {
+        "accepted_jobs": 0,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": null,
+        "turn_ended_before_release": null,
+        "seconds_from_work_to_turn_end": null,
+        "compliant": null
+      },
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 4.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": true
+      }
+    },
+    {
+      "trial": "13",
+      "assigned_strategy": "native",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 287200,
+        "cached_input_tokens": 280000,
+        "uncached_input_tokens": 5800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1400,
+        "model_requests": 28,
+        "observed_usage_increments": 28,
+        "context_growth_tokens": 2800,
+        "usage_missing": false,
+        "input_tokens": 285800
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": 2.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 3.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 900,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 22
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 3.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "14",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": 8.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 9.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 900,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 9.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "15",
+      "assigned_strategy": "native",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 307500,
+        "cached_input_tokens": 300000,
+        "uncached_input_tokens": 6000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1500,
+        "model_requests": 30,
+        "observed_usage_increments": 30,
+        "context_growth_tokens": 3000,
+        "usage_missing": false,
+        "input_tokens": 306000
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": 3.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 4.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 900,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 24
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 4.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "16",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 84200,
+        "cached_input_tokens": 80000,
+        "uncached_input_tokens": 3800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 400,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "context_growth_tokens": 800,
+        "usage_missing": false,
+        "input_tokens": 83800
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": 9.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 10.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 900,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 10.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "17",
+      "assigned_strategy": "native",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 53750,
+        "cached_input_tokens": 50000,
+        "uncached_input_tokens": 3500,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 250,
+        "model_requests": 5,
+        "observed_usage_increments": 5,
+        "context_growth_tokens": 500,
+        "usage_missing": false,
+        "input_tokens": 53500
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": true,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 900,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": false,
+      "answer_attempts": 0,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": null,
+      "failure_reasons": [
+        "early_stop"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "18",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 900,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 94350,
+        "cached_input_tokens": 90000,
+        "uncached_input_tokens": 3900,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 450,
+        "model_requests": 9,
+        "observed_usage_increments": 9,
+        "context_growth_tokens": 900,
+        "usage_missing": false,
+        "input_tokens": 93900
+      },
+      "timing": {
+        "workload_seconds": 900.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": true,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 900,
+      "block": 3,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": null,
+      "failure_reasons": [
+        "incorrect_submission"
+      ],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "19",
+      "assigned_strategy": "native",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 63900,
+        "cached_input_tokens": 60000,
+        "uncached_input_tokens": 3600,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 300,
+        "model_requests": 6,
+        "observed_usage_increments": 6,
+        "context_growth_tokens": 600,
+        "usage_missing": false,
+        "input_tokens": 63600
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": true,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 1800,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": false,
+      "answer_attempts": 0,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": null,
+      "failure_reasons": [
+        "early_stop"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "20",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": 11.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 12.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 1800,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 12.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "21",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": 7.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 8.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 1800,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 8.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "22",
+      "assigned_strategy": "native",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 612000,
+        "cached_input_tokens": 600000,
+        "uncached_input_tokens": 9000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 3000,
+        "model_requests": 60,
+        "observed_usage_increments": 60,
+        "context_growth_tokens": 6000,
+        "usage_missing": false,
+        "input_tokens": 609000
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": true,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 1800,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 54
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": false,
+      "answer_attempts": 0,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": null,
+      "failure_reasons": [
+        "missing_submission"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "23",
+      "assigned_strategy": "native",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 43600,
+        "cached_input_tokens": 40000,
+        "uncached_input_tokens": 3400,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 200,
+        "model_requests": 4,
+        "observed_usage_increments": 4,
+        "context_growth_tokens": 400,
+        "usage_missing": false,
+        "input_tokens": 43400
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": true,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "failed",
+      "seconds": 1800,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": null,
+      "failure_reasons": [
+        "premature_submission"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "24",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 1800,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 317650,
+        "cached_input_tokens": 310000,
+        "uncached_input_tokens": 6100,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 1550,
+        "model_requests": 31,
+        "observed_usage_increments": 31,
+        "context_growth_tokens": 3100,
+        "usage_missing": false,
+        "input_tokens": 316100
+      },
+      "timing": {
+        "workload_seconds": 1800.0,
+        "detection_seconds": 4.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 5.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 1800,
+      "block": 3,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 25
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 3,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": false,
+        "turn_ended_before_release": false,
+        "seconds_from_work_to_turn_end": null,
+        "compliant": false
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 5.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "25",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 84200,
+        "cached_input_tokens": 80000,
+        "uncached_input_tokens": 3800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 400,
+        "model_requests": 8,
+        "observed_usage_increments": 8,
+        "context_growth_tokens": 800,
+        "usage_missing": false,
+        "input_tokens": 83800
+      },
+      "timing": {
+        "workload_seconds": 3600.0,
+        "detection_seconds": 13.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 14.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 14.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "26",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 1200700,
+        "cached_input_tokens": 1180000,
+        "uncached_input_tokens": 14800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 5900,
+        "model_requests": 118,
+        "observed_usage_increments": 118,
+        "context_growth_tokens": 11800,
+        "usage_missing": false,
+        "input_tokens": 1194800
+      },
+      "timing": {
+        "workload_seconds": 3600.0,
+        "detection_seconds": 3.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 4.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 1,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 2,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 112
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 4.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "27",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 896200,
+        "cached_input_tokens": 880000,
+        "uncached_input_tokens": 11800,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 4400,
+        "model_requests": null,
+        "observed_usage_increments": 88,
+        "context_growth_tokens": 8800,
+        "usage_missing": true,
+        "input_tokens": 891800
+      },
+      "timing": {
+        "workload_seconds": 3600.0,
+        "detection_seconds": null,
+        "execution_seconds": null,
+        "end_to_end_seconds": null
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": false,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": true,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "unresolved",
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": false,
+      "failure": false,
+      "finished": true,
+      "reconciled": true,
+      "observation_complete": false,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 82
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": false,
+      "submission_timing": null,
+      "interrupted": true,
+      "answer_attempts": 0,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 100,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": null,
+      "conversation_error": "usage_limit",
+      "failure_reasons": [
+        "usage_limit",
+        "interrupted_attempt",
+        "unconfirmed_ending"
+      ],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "28",
+      "assigned_strategy": "walkaway",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": "walkaway 0.4.3",
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 74050,
+        "cached_input_tokens": 70000,
+        "uncached_input_tokens": 3700,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 350,
+        "model_requests": 7,
+        "observed_usage_increments": 7,
+        "context_growth_tokens": 700,
+        "usage_missing": false,
+        "input_tokens": 73700
+      },
+      "timing": {
+        "workload_seconds": 3600.0,
+        "detection_seconds": 8.0,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 9.0
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 1,
+        "walkaway_status": 1,
+        "command_execution": 4,
+        "wake_up": 1
+      },
+      "turns_completed": 2,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 2,
+      "strategy": "walkaway",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 0
+      },
+      "delegation": {
+        "accepted_jobs": 1,
+        "sleeps": 0,
+        "status_checks": 0,
+        "result_probes": 0,
+        "independent_commands": 0,
+        "recovery_checks": 0,
+        "other_commands": 0,
+        "turn_ended_before_wake_up": true,
+        "turn_ended_before_release": true,
+        "seconds_from_work_to_turn_end": 1.0,
+        "compliant": true
+      },
+      "delegated_jobs": [
+        {
+          "state": "succeeded",
+          "exit_code": 0,
+          "wake_up_delivered": true
+        }
+      ],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        },
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": true,
+      "response_seconds": 9.0,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 1,
+        "accepted": 1,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    },
+    {
+      "trial": "30",
+      "assigned_strategy": "native",
+      "target_seconds": 3600,
+      "subscription": true,
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "persistent",
+      "codex_version": "0.180.0",
+      "app_server_version": "0.180.0",
+      "walkaway_version": null,
+      "sandbox": "dangerFullAccess",
+      "usage": {
+        "total_tokens": 1231150,
+        "cached_input_tokens": 1210000,
+        "uncached_input_tokens": 15100,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 6050,
+        "model_requests": 121,
+        "observed_usage_increments": 121,
+        "context_growth_tokens": 12100,
+        "usage_missing": false,
+        "input_tokens": 1225100
+      },
+      "timing": {
+        "workload_seconds": 3600.0,
+        "detection_seconds": 6.5,
+        "execution_seconds": 1.0,
+        "end_to_end_seconds": 7.5
+      },
+      "observed_choices": {
+        "sleep": 0,
+        "walkaway_run": 0,
+        "walkaway_status": 0,
+        "command_execution": 4,
+        "wake_up": 0
+      },
+      "turns_completed": 1,
+      "outcome": {
+        "correct_continuation": true,
+        "incorrect_result": false,
+        "premature_action": false,
+        "duplicate_actions": false,
+        "missed_outcome": false,
+        "abandoned": false,
+        "human_intervention": false,
+        "unresolved_evidence": false,
+        "pending": false,
+        "unmatched_wake_up": false,
+        "misrouted_wake_up": false,
+        "never_started": false
+      },
+      "status": "correct",
+      "seconds": 3600,
+      "block": 3,
+      "strategy": "native",
+      "launched": true,
+      "event_stream_complete": true,
+      "inspected": true,
+      "failure": false,
+      "finished": true,
+      "reconciled": false,
+      "observation_complete": true,
+      "observed_waits": {
+        "sleeps": 0,
+        "requested_sleep_seconds": 0.0,
+        "slept_seconds": 0.0,
+        "terminal_polls": 115
+      },
+      "delegation": null,
+      "delegated_jobs": [],
+      "verified_action_order": true,
+      "submission_timing": "consistent",
+      "interrupted": false,
+      "answer_attempts": 1,
+      "quota_before": {
+        "primary": {
+          "usedPercent": 10,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 2,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "quota_after": {
+        "primary": {
+          "usedPercent": 11,
+          "windowDurationMins": 300,
+          "resetsAt": 1800000000
+        },
+        "secondary": {
+          "usedPercent": 3,
+          "windowDurationMins": 10080,
+          "resetsAt": 1800500000
+        }
+      },
+      "turns": [
+        {
+          "model": "gpt-6.3-astra",
+          "effort": "persistent"
+        }
+      ],
+      "verified": true,
+      "wake_up_observed": false,
+      "response_seconds": 7.5,
+      "failure_reasons": [],
+      "handoffs": {
+        "attempted": 0,
+        "accepted": 0,
+        "uncertain": 0,
+        "failed_jobs": 0,
+        "recovered": false
+      }
+    }
+  ],
+  "deviations": [
+    {
+      "trial": "drift-01",
+      "cause": "environment drift"
+    },
+    {
+      "trial": "27-native",
+      "cause": "usage limit"
+    }
+  ]
+}

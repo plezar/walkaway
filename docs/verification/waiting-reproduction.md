@@ -70,6 +70,13 @@ It exits with 1 and prints the calculated passage if the page differs.
 uv run --locked python -m benchmarks.waiting.findings
 ```
 
+### The Astra Persistent comparison
+
+The README table and report of the Astra Persistent run (#100) have
+[their own check](../../benchmarks/waiting/README.md#the-readme-table-and-the-report).
+It recalculates both from sanitized records and leaves the cohorts above alone.
+Until the live run is published, it covers a controlled example only.
+
 ### What counts as a change
 
 A published field with another value, a missing field and a different number of

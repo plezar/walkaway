@@ -10,7 +10,7 @@ from .environment import EnvironmentDrift, launch
 from .evidence import read_check, read_events
 from .measure import original_conversation
 from .native_trial import ASTRA, PERSISTENT, comparison_prompt
-from .outcomes import count_outcomes
+from .outcomes import UNVERIFIED_CONFIGURATION, count_outcomes, handoffs
 from .report import EFFORT_PATTERN, MODEL_PATTERN, safe_setting
 from .stage import assignments, configuration, run_stage, save_failure, trial_directory
 from .storage import read_json, write_json
@@ -150,9 +150,11 @@ def measurement(trial, index, assignment):
     if not verified:
         if row["status"] == "correct":
             row["status"] = "unresolved"
-            row["failure_reasons"] = ["unverified_configuration"]
+            row["failure_reasons"] = [UNVERIFIED_CONFIGURATION]
+            # Only a correct attempt can have recovered from a failed handoff.
+            row["handoffs"] = handoffs(row)
         else:
-            row["failure_reasons"].append("unverified_configuration")
+            row["failure_reasons"].append(UNVERIFIED_CONFIGURATION)
         row["timing"]["end_to_end_seconds"] = None
     row["turns"] = [
         {

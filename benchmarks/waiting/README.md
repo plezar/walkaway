@@ -157,6 +157,37 @@ an attempt, or an attempt above its estimate, can still cross the ceiling.
 Attempt measurements come from each trial's own Conversation, so the
 coordinator's use never enters them.
 
+### The README table and the report
+
+`astra_report` turns the schedule export into the five-row table for the project README
+and a report with every attempt
+([#103](https://github.com/plezar/walkaway/issues/103)). It reads only the
+sanitized records. Both pages keep their calculated passage between
+`<!-- astra-comparison -->` and `<!-- /astra-comparison -->`, and the text
+around it is yours. No live results are published yet. The
+[controlled example](examples/astra-controlled/report.md) has made-up numbers
+with failures, partial usage, a usage limit and an attempt that was never made.
+Check it from a clone:
+
+```sh
+example=benchmarks/waiting/examples/astra-controlled
+uv run --locked python -m benchmarks.waiting.astra_report --records $example/measurements.json --report $example/report.md --readme $example/readme.md
+```
+
+Without options the command checks `results/astra-persistent/measurements.json`,
+`results/astra-persistent.md` and the project README, which the live run will
+fill. Add `--write` to replace both passages. It creates a missing report, but
+the README needs the two markers first.
+
+| Exit code | Meaning |
+| ---: | --- |
+| 0 | Both pages follow from the records |
+| 1 | A page differs, and the difference is printed. Or the records contradict themselves or hold text that a sanitized export never has, and nothing is written |
+| 2 | A file or a marker is missing, or the records cannot be read |
+
+The check cannot find a scoring mistake, because it starts from the exported
+outcomes. It also does not read the text outside the markers.
+
 ## Native Codex waiting probes
 
 These probes address [#61](https://github.com/plezar/walkaway/issues/61) and

@@ -11,6 +11,8 @@ STATUSES = ("correct", "failed", "unresolved")
 # state, or an unreadable record, leaves the handoff uncertain.
 ACCEPTED_STATES = ("running", "watching", "condition-met", *sorted(TERMINAL_OUTCOMES))
 JOB_STATES = (*ACCEPTED_STATES, "unresolved", "uncertain")
+# Found by the Astra export, which also checks the settings of every turn.
+UNVERIFIED_CONFIGURATION = "unverified_configuration"
 
 
 def count_outcomes(rows, scheduled):
