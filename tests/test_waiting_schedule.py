@@ -25,7 +25,7 @@ from waiting_cohort import (
 )
 
 from benchmarks.waiting import astra, astra_schedule, environment
-from benchmarks.waiting.stage import UsageLimitReached
+from benchmarks.waiting.quota import Quota
 
 FROZEN = {
     "codex_version": "codex-cli 0.179.0",
@@ -138,6 +138,16 @@ def kill_observer(trial, *, job="running"):
     keep_events(trial, wait)
 
 
+def ample_quota(now):
+    """An account that nothing else uses and that never runs short."""
+    window = {"usedPercent": 0, "resetsAt": now + 5 * 3600}
+    limits = {
+        "primary": {**window, "windowDurationMins": 300},
+        "secondary": {**window, "windowDurationMins": 10080},
+    }
+    return {"ordinaryUsageAllowed": True, "rateLimits": limits}
+
+
 class Run:
     """One private run directory. Every restart knows nothing but its path."""
 
@@ -149,12 +159,23 @@ class Run:
         self.retired = []
         self.jobs = []
         self.outcomes = {}
+        self.slept = 0
 
     def launch(self, trial, seconds, strategy, frozen):
         self.launched.append((trial.name, seconds))
         index = int(trial.name[:2])
         write_astra_trial(trial, index, {"seconds": seconds, "strategy": strategy})
         self.outcomes.get(index, lambda trial: None)(trial)
+
+    @property
+    def quota(self):
+        def sleep(seconds):
+            self.slept += seconds
+
+        def clock():
+            return time.time() + self.slept
+
+        return Quota(lambda: ample_quota(clock()), clock, sleep)
 
     def start(self, **options):
         astra_schedule.run(
@@ -163,6 +184,7 @@ class Run:
             observe=lambda frozen: dict(self.environment),
             retire=self.retired.append,
             find_jobs=lambda directory: self.jobs,
+            quota=self.quota,
             **options,
         )
 
@@ -243,8 +265,6 @@ def test_whole_schedule_survives_every_kind_of_interruption(run):
         in_pair: KeyboardInterrupt,
         accepted: KeyboardInterrupt,
         held: KeyboardInterrupt,
-        early: UsageLimitReached,
-        late: UsageLimitReached,
     }
     frozen = None
     for index in sorted(stops):
@@ -266,10 +286,11 @@ def test_whole_schedule_survives_every_kind_of_interruption(run):
             assert run.status()["state"] == "held"
             assert run.reconcile("The job never started") == [name]
         else:
-            assert status["state"] == (
-                "usage limit" if index in (early, late) else "interrupted"
-            )
+            assert status["state"] == "interrupted"
+    # The runner itself settles the two usage limits and waits for each reset.
+    assert run.slept < 5
     run.start()
+    assert 9.9 * 3600 < run.slept < 10.1 * 3600
     assert run.launched == run.slots()  # In order, one launch per slot.
     status = run.status()
     assert status["state"] == "complete"
@@ -311,6 +332,7 @@ def test_restart_between_trials_continues_at_the_next_slot(run):
             observe,
             run.retired.append,
             lambda directory: [],
+            run.quota,
         )
     assert run.status()["state"] == "ready"
     run.start()

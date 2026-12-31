@@ -55,10 +55,10 @@ and `model_requests` is unknown.
 
 `astra_schedule` runs three such pairs at each of 2, 5, 15, 30 and 60 minutes,
 shortest first ([#102](https://github.com/plezar/walkaway/issues/102)). Rehearse
-its recovery offline with simulated trials:
+its recovery and its quota pauses offline with simulated trials:
 
 ```sh
-uv run --locked pytest -q tests/test_waiting_schedule.py
+uv run --locked pytest -q tests/test_waiting_schedule.py tests/test_waiting_quota.py
 ```
 
 Create a private directory outside the checkout, then ask for its status from
@@ -87,7 +87,7 @@ only after all 30 slots.
 | `ready` | Continues at the next slot |
 | `observing` | Waits for an attempt that outlived its runner, then closes it |
 | `interrupted` | Closes the attempt with the evidence it has. If no prompt was sent, keeps the leftovers in `unstarted-NN/` and launches the slot |
-| `usage limit` | The same. Hand off only after the limit has reset, because the runner goes straight on to the next slot |
+| `usage limit` | Closes the attempt and waits for the reset. An active runner does this by itself |
 | `held` | Refuses to launch until someone has reviewed the evidence |
 
 A run is held after environment drift, changed or unverifiable model settings,
@@ -102,13 +102,60 @@ A closed attempt keeps its slot, and no slot is ever prompted twice. `deviations
 every attempt or stop that was settled this way. If a Mac restarted or an
 observer was killed, also check for a leftover `task.py start` process.
 
-`progress.json` holds the summary as of the latest launch or stop, and
+`progress.json` holds the summary as of the latest launch, pause or stop, and
 `runners.json` the Delegated job of every runner. The export has one record per
 attempt, the environment stops and the deviations without their notes:
 
 ```sh
 uv run --locked python -m benchmarks.waiting.astra_schedule export "$schedule" schedule.json
 ```
+
+#### Quota pauses
+
+The runner checks the five-hour and the weekly limit before every launch
+([#104](https://github.com/plezar/walkaway/issues/104)). It asks the host's
+Codex daemon and starts it if necessary. That takes no model turn, and no trial
+uses this daemon.
+If the next attempt does not fit, it saves the reason, the time and the next slot, and
+sleeps until the reported reset. Then it checks both limits again. The status
+is `paused` meanwhile, and no coordinator is needed. An attempt that the usage
+limit ends is closed, and the next slot waits at least for the five-hour reset.
+
+The printed `runner_command` hands off with the Rendezvous policy
+`check-runner-ended`. It defers the Wake-up through every pause until the
+runner has ended, whether it finished, was held or was killed. If the Mac
+restarts, no Wake-up may come. Check the status and hand off the runner again.
+
+The rule for what fits, in percentage points of each window:
+
+- **Reserve.** The first reading in a window fixes a ceiling halfway between
+  the use so far and 100%. At 20% used, the benchmark may go up to 60%. The
+  ceiling is saved in `quota.json` and cannot rise before the reset, also not
+  after a restart. If an attempt was running at the reset, the ceiling is 50%,
+  so that its own use does not count as other work.
+- **Quota.** An attempt is estimated from the longest full attempts so far, of
+  the same strategy if there are any. The highest increase between their two
+  readings, plus one point for rounding, is scaled by the duration. Before
+  the first measurement, two minutes count as 5 points. Estimates stop at 45,
+  or an expensive pair would never start. Such a pair can cross the ceiling.
+- **Time.** A pair starts only if both durations fit before the reset,
+  each with the median overhead so far (300 seconds at first). The sum is
+  limited to four hours.
+
+Before a pair, both attempts have to fit. Between its attempts only the quota
+of the second is checked, because a split pair gains nothing from waiting.
+
+A reading is unusable if it fails, lacks a window, shows a reset that has
+passed, or does not confirm that the account may be used. The runner then
+retries after 30 seconds, 1, 2, 5 and 10 minutes, and every 30 minutes from
+then on.
+
+The reserve is a planning target. Readings are whole percentages, can lag, and
+include everything else the account does. Other use therefore counts toward
+the ceiling and raises the estimates, which pauses the run sooner. Use during
+an attempt, or an attempt above its estimate, can still cross the ceiling.
+Attempt measurements come from each trial's own Conversation, so the
+coordinator's use never enters them.
 
 ## Native Codex waiting probes
 

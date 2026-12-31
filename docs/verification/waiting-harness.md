@@ -63,7 +63,8 @@ and the submission outcome. Codex's acknowledgement alone earns no credit.
 
 Only the final error governs the stage. A usage limit stops it even after a
 verified submission. Reconcile the stopped trial before resuming at the next
-scheduled slot. Other final errors let the stage continue.
+scheduled slot. The 30-trial Astra runner does both by itself
+([quota pauses](../../benchmarks/waiting/README.md#quota-pauses)). Other final errors let the stage continue.
 
 If Codex persistently rejects delivery, the Wake-up can stay pending and
 the observer keeps waiting without a deadline. An operator who interrupts
@@ -87,6 +88,7 @@ continuation after a refused handoff, an uncertain handoff or a failed job.
 | Conversations that end in an error, with and without the usage limit | `test_waiting_observer.py`, `test_waiting_outcomes.py` |
 | Frozen versions, drift, missing releases, usage-limit stops, progression and recovery | `test_waiting_stage.py` |
 | The 30-trial Astra schedule: order, one launch per slot, reconnection, quota interruptions, held evidence and recovery from the directory alone | `test_waiting_schedule.py` |
+| Quota pauses on a simulated clock: low reserve, both resets, concurrent use, unusable readings, restarts, and the coordinator's Rendezvous policy | `test_waiting_quota.py` |
 | Parallel Native trials: overlap, isolation, failing peers, killed runners, repeats and export | `test_waiting_native_trials.py` |
 | Answer writes before, during and after their submission | `test_waiting_score.py`, `test_waiting_submission_timing.py` |
 | A parallel batch recomputed from its published records | `test_waiting_reproduce.py` |

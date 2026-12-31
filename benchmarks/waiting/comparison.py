@@ -323,7 +323,12 @@ def public_job(job):
 
 
 def quota_reading(path):
-    limits = (read_json(path) or {}).get("rateLimits")
+    return reported_limits(read_json(path))
+
+
+def reported_limits(reading):
+    """Keep the numbers of a rate-limit reply, without any account details."""
+    limits = reading.get("rateLimits") if isinstance(reading, dict) else None
     if not isinstance(limits, dict):
         return None
     return {

@@ -2,7 +2,8 @@
 
 Everything a coordinator needs is in the run directory. `status` reads it and
 changes nothing. `run` recovers an open trial if its evidence allows, and then
-continues at the next slot of the frozen order.
+continues at the next slot of the frozen order. It pauses by itself while the
+account's quota is short.
 """
 
 import argparse
@@ -22,8 +23,10 @@ from .evidence import delegated_jobs, read_events
 from .measure import original_conversation
 from .native_trial import ASTRA, PERSISTENT
 from .outcomes import ACCEPTED_STATES, STATUSES
+from .quota import Quota, current_pause, local_time
 from .score import conversation_error, exhausted, invocations
 from .stage import (
+    UsageLimitReached,
     close_open_trials,
     drift_stops,
     reconcile_run,
@@ -36,6 +39,8 @@ from .transcript import observed_modes
 DURATIONS = (120, 300, 900, 1800, 3600)
 PAIRS = 3
 MODULE = "benchmarks.waiting.astra_schedule"
+# Wakes the coordinator when the runner has ended, and not for a quota pause.
+POLICY = Path(__file__).resolve().with_name("check-runner-ended")
 # The causes of a deviation. The last two also name a state of the run.
 DRIFT = "environment drift"
 REVIEWED = "reviewed"
@@ -67,6 +72,11 @@ def slots(directory, plan):
         trial_directory(directory, index, row["strategy"])
         for index, row in enumerate(plan["assignments"], 1)
     ]
+
+
+def rest_of_pair(rows, at):
+    """Return the attempt at this position, and its partner if that is next."""
+    return rows[at : at + 2 - at % 2]
 
 
 def is_finished(trial):
@@ -233,7 +243,10 @@ def runner_jobs(directory):
 def runner_command(directory):
     command = [sys.executable, "-m", MODULE, "run", str(directory.resolve())]
     return shlex.join(
-        ["walkaway", "run", "--label", "Astra waiting comparison", "--", *command]
+        [
+            *("walkaway", "run", "--label", "Astra waiting comparison"),
+            *("--policy", str(POLICY), "--", *command),
+        ]
     )
 
 
@@ -270,7 +283,7 @@ def _state(directory, trials, running):
     """Name the state of a run and what a review has to settle, if anything."""
     trial = open_trial(trials)
     if running:
-        return "running", None
+        return ("paused" if current_pause(directory) else "running"), None
     if not trials:
         return "not started", None
     if trial and being_observed(trial):
@@ -300,14 +313,18 @@ def summary(directory, find_jobs=runner_jobs, running=None):
     if trial and state == INTERRUPTED and not was_prompted(trial):
         settles, upcoming = f"sets the launch of {name} aside", name
     then = f"continues at {upcoming}" if upcoming else "finishes the run"
+    pause = current_pause(directory)
+    resumes = local_time(pause["until"]) if pause else None
     action = {
         "running": "Wait for the runner's Wake-up. Launch nothing.",
+        "paused": "Wait for the runner's Wake-up. Launch nothing. The runner checks "
+        f"the account's limits again at {resumes} and {then} by itself.",
         "not started": "Hand off the runner.",
         "observing": f"Hand off the runner. It waits for {name}, {settles} and {then}.",
         "held": f"Review what stopped the run ({reason}). Record the finding with "
         "`reconcile`, then hand off the runner.",
-        USAGE_LIMIT: "Wait until the usage limit has reset, then hand off the "
-        f"runner. It {settles} and {then}.",
+        USAGE_LIMIT: f"Hand off the runner. It {settles}, waits until the usage "
+        f"limit has reset and {then}.",
         INTERRUPTED: f"Hand off the runner. It {settles} and {then}.",
         "ready": f"Hand off the runner. It {then}.",
         "complete": "Export the records. There is nothing left to launch.",
@@ -325,6 +342,7 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         "last_stop": last_stop,
         "open": {"trial": name, "reason": reason} if trial else None,
         "next_slot": upcoming,
+        "pause": pause,
         "finished": count_statuses(directory, plan)
         if plan
         else dict.fromkeys(STATUSES, 0),
@@ -369,11 +387,14 @@ def run(
     observe=astra.settings,
     retire=retire,
     find_jobs=runner_jobs,
+    quota=None,
 ):
     """Attempt every remaining slot once, in the frozen order.
 
     The first call freezes the order. A later one needs only the directory.
+    Each launch waits until the account's quota allows it.
     """
+    quota = quota or Quota()
     directory = directory.resolve()
     require_private(directory)
 
@@ -382,8 +403,44 @@ def run(
 
     def observe_and_save(frozen):
         # This precedes every launch, so a failure here uses up no slot.
+        if frozen is not None:
+            admit_next()
         save_progress(True)
         return observe(frozen)
+
+    def admit_next():
+        plan = saved_plan(directory)
+        trials = slots(directory, plan)
+        at = next(i for i, trial in enumerate(trials) if not trial.exists())
+        previous = trials[at - 1] if at else None
+        limited = previous is not None and reached_usage_limit(previous)
+        quota.admit(
+            directory,
+            trials[at].name,
+            rest_of_pair(plan["assignments"], at),
+            previous.name if limited else None,
+            lambda: save_progress(True),
+        )
+
+    def launch_and_time(trial, *arguments):
+        launch(trial, *arguments)
+        quota.finish(directory, trial.name)
+
+    def attempt_stage(seconds):
+        while True:
+            try:
+                return run_stage(
+                    directory,
+                    seed,
+                    seconds,
+                    launch_and_time,
+                    observe_and_save,
+                    DURATIONS,
+                    schedule=rows,
+                )
+            except UsageLimitReached:
+                # The attempt keeps its slot. The next one waits for the reset.
+                recover(directory, slots(directory, saved_plan(directory)), retire)
 
     with _runner_lock(directory):
         plan = saved_plan(directory)
@@ -399,15 +456,7 @@ def run(
             if plan:
                 recover(directory, slots(directory, plan), retire)
             for seconds in DURATIONS:
-                run_stage(
-                    directory,
-                    seed,
-                    seconds,
-                    launch,
-                    observe_and_save,
-                    DURATIONS,
-                    schedule=rows,
-                )
+                attempt_stage(seconds)
         except Exception as error:
             _record_stop(directory, error)
             save_progress(False)

@@ -254,7 +254,8 @@ def run(
                     return message["result"]
 
         def read_quota(filename):
-            # Quota is context for the report. No trial depends on it.
+            # No trial depends on it. It is context for the report, and the Astra
+            # schedule estimates its later attempts from it.
             try:
                 write_json(directory / filename, call("account/rateLimits/read"))
             except (KeyError, OSError, RuntimeError):

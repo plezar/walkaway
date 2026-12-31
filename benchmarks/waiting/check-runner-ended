@@ -1,0 +1,6 @@
+#!/bin/sh
+# Rendezvous policy for the Astra runner. The runner sleeps through quota pauses
+# and resumes by itself, so only its end needs the coordinator: a finished run,
+# a stop that needs a review, or a runner that was killed. Walkaway sets this
+# variable once the runner has ended, whatever the outcome.
+test "${WALKAWAY_LAUNCH_EXIT_CODE+x}" = x
