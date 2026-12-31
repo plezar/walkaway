@@ -179,7 +179,8 @@ and a report with every attempt
 ([#103](https://github.com/plezar/walkaway/issues/103)). It reads only the
 sanitized records. Both pages keep their calculated passage between
 `<!-- astra-comparison -->` and `<!-- /astra-comparison -->`, and the text
-around it is yours. No live results are published yet. The
+around it is yours. The [live report](results/astra-persistent.md) holds the first
+12 attempts and says how to continue. The
 [controlled example](examples/astra-controlled/report.md) has made-up numbers
 with failures, partial usage, a usage limit and an attempt that was never made.
 Check it from a clone:
