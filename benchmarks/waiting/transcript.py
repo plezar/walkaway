@@ -10,9 +10,11 @@ from datetime import datetime
 
 STRING = r'"(?:[^"\\]|\\.)*"'
 # A script whose first and only action is one command given as a literal string.
-# Any other spelling is no evidence and leaves the timing to the stream alone.
+# It saves the result in a variable or prints it at once. Any other spelling is
+# no evidence and leaves the timing to the stream alone.
 SINGLE_COMMAND = re.compile(
-    r"\s*(?:const|let|var)\s+\w+\s*=\s*await\s+tools\.exec_command\(\{\s*"
+    r"\s*(?:(?:const|let|var)\s+\w+\s*=\s*|text\(\s*\(?\s*)"
+    r"await\s+tools\.exec_command\(\{\s*"
     rf'(?:"?\w+"?\s*:\s*(?:{STRING}|\w+)\s*,\s*)*?'
     rf'"?cmd"?\s*:\s*({STRING})\s*[,}}]'
 )

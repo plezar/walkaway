@@ -35,6 +35,10 @@ under these conditions:
 - it was the only call open when the command completed,
 - it was issued after the inspection ended.
 
+A script may save the command's result in a variable or print it at once with
+`text(...)`. The second form was added for #105, because GPT-6.3 Astra Persistent
+writes its calls that way and its first six correct attempts were left unresolved.
+
 The 1 s limit is about ten times the usual lag. A longer gap contradicts the
 submission whatever the transcript says. Stamps are whole milliseconds rounded
 down, so a write within the completion's own millisecond is accepted.

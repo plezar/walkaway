@@ -79,6 +79,23 @@ def test_command_may_follow_other_arguments(trial):
     assert exported(trial)["status"] == "correct"
 
 
+@pytest.mark.parametrize(
+    "script",
+    [
+        'text(await tools.exec_command({{cmd:"{0}"}}))\n',
+        'text((await tools.exec_command({{cmd:"{0}",max_output_tokens:9}})).output)\n',
+    ],
+    ids=["whole-result", "output-only"],
+)
+def test_command_may_be_printed_without_a_variable(trial, script):
+    """GPT-6.3 Astra Persistent writes its calls this way (#105)."""
+    submit(trial, 5.5, 7)
+    transcribe(trial, 4, script=script.format(submission(trial)))
+    row = exported(trial)
+    assert row["submission_timing"] == "consistent"
+    assert row["status"] == "correct"
+
+
 def test_transcript_of_another_conversation_is_ignored(trial):
     submit(trial, 5.5, 7)
     transcribe(trial, 4, thread="other")
@@ -92,8 +109,19 @@ def test_transcript_of_another_conversation_is_ignored(trial):
         'let r = await tools.exec_command({{cmd:"{0}"}}); r = await tools.next();',
         'const r = await tools.write_stdin({{chars:"{0}"}});',
         "const r = await tools.exec_command({{cmd:text}});",
+        'text(await wait(1)); text(await tools.exec_command({{cmd:"{0}"}}));',
+        'text(await tools.exec_command({{cmd:"{0}"}})); text(await tools.next());',
+        "text(await tools.exec_command({{cmd:`{0}`}}));",
     ],
-    ids=["waits-first", "runs-more", "other-tool", "computed-command"],
+    ids=[
+        "waits-first",
+        "runs-more",
+        "other-tool",
+        "computed-command",
+        "prints-after-waiting",
+        "prints-more",
+        "template",
+    ],
 )
 def test_call_that_does_more_than_submit_is_no_evidence(trial, script):
     submit(trial, 5.5, 7)
