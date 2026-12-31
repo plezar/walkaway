@@ -361,6 +361,27 @@ def test_run_ends_after_the_requested_stage_and_continues_later(run):
     assert run.launched == run.slots()
 
 
+def test_last_slot_of_a_requested_stage_can_be_recovered(run):
+    """No recovery path may lead past the check into the longer waits."""
+    run.outcomes = {12: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7, through=300)
+    status = run.status()
+    assert "--through 300" in status["runner_command"]
+    assert run.slots(13, 13)[0][0] not in status["next_action"]
+    assert "ends" in status["next_action"]
+
+    trial = run.directory / run.slots(12, 12)[0][0]
+    change_mode(trial)
+    with pytest.raises(astra_schedule.Held):
+        run.start(through=300)
+    run.reconcile("The mode had changed")
+    status = run.status()
+    assert "last_stop" in status["next_action"]
+    assert "Check the finished attempts" in status["next_action"]
+    assert len(run.launched) == 12
+
+
 def test_run_refuses_a_stage_that_is_not_scheduled(run):
     with pytest.raises(ValueError, match="duration"):
         run.start(seed=7, through=400)

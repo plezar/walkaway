@@ -61,11 +61,22 @@ its recovery and its quota pauses offline with simulated trials:
 uv run --locked pytest -q tests/test_waiting_schedule.py tests/test_waiting_quota.py
 ```
 
-Create a private directory outside the checkout, then ask for its status from
-the repository root. Keep the path. It is all a fresh coordinator needs.
+The plan freezes the checkout's commit, and any later commit counts as drift.
+Launch from a separate worktree that stays at one commit for the whole run, so
+that work can continue elsewhere. Run every command below from its root. `uv`
+gives it an environment of its own.
 
 ```sh
-schedule=$(mktemp -d /tmp/astra-run.XXXXXX)
+git worktree add --detach "$HOME/astra-source" HEAD
+cd "$HOME/astra-source"
+```
+
+Create a private directory outside the checkout, then ask for its status.
+Keep both paths. They are all a fresh coordinator needs. macOS cleans `/tmp`,
+so use the home folder for a run that spans days.
+
+```sh
+schedule=$(mktemp -d "$HOME/astra-run.XXXXXX")
 uv run --locked python -m benchmarks.waiting.astra_schedule status "$schedule"
 ```
 
@@ -85,14 +96,6 @@ only after all 30 slots, or after the last slot of the stage set by `--through`.
 Add `--through 300` to a handoff to end the runner after the 5-minute attempts,
 so that they can be checked before longer waits. The status repeats the limit
 in its command until that stage is finished, and leaves it out afterwards.
-
-The plan freezes the checkout's commit, and any later commit counts as drift.
-Launch from a separate worktree that stays at one commit for the whole run, so
-that work can continue elsewhere:
-
-```sh
-git worktree add --detach "$HOME/astra-source" HEAD
-```
 
 | State | What the next runner does |
 | --- | --- |

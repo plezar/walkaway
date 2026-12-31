@@ -281,6 +281,15 @@ def deviations(directory, trials):
     ]
 
 
+def _requested_stage(directory, trials, plan):
+    """Return where the last runner was told to end, and the attempts until then."""
+    through = (_runners(directory) or [{}])[-1].get("through")
+    if through is None or plan is None:
+        return through, []
+    rows = zip(trials, plan["assignments"])
+    return through, [trial for trial, row in rows if row["seconds"] <= through]
+
+
 def _state(directory, trials, running):
     """Name the state of a run and what a review has to settle, if anything."""
     trial = open_trial(trials)
@@ -315,6 +324,13 @@ def summary(directory, find_jobs=runner_jobs, running=None):
     if trial and state == INTERRUPTED and not was_prompted(trial):
         settles, upcoming = f"sets the launch of {name} aside", name
     then = f"continues at {upcoming}" if upcoming else "finishes the run"
+    reset = ", waits until the usage limit has reset"
+    through, stage = _requested_stage(directory, trials, plan)
+    checkable = bool(stage) and all(map(is_finished, stage))
+    if checkable:
+        through = None  # The next runner goes on to the longer waits.
+    elif stage and upcoming not in {trial.name for trial in stage}:
+        then, reset = "ends, so that the finished attempts can be checked", ""
     pause = current_pause(directory)
     resumes = local_time(pause["until"]) if pause else None
     action = {
@@ -325,22 +341,14 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         "observing": f"Hand off the runner. It waits for {name}, {settles} and {then}.",
         "held": f"Review what stopped the run ({reason}). Record the finding with "
         "`reconcile`, then hand off the runner.",
-        USAGE_LIMIT: f"Hand off the runner. It {settles}, waits until the usage "
-        f"limit has reset and {then}.",
+        USAGE_LIMIT: f"Hand off the runner. It {settles}{reset} and {then}.",
         INTERRUPTED: f"Hand off the runner. It {settles} and {then}.",
         "ready": f"Hand off the runner. It {then}.",
         "complete": "Export the records. There is nothing left to launch.",
     }[state]
-    last_runner = (_runners(directory) or [{}])[-1]
-    last_stop = last_runner.get("stopped")
-    through = last_runner.get("through")
-    # A stage limit holds for later runners until all of its slots are finished.
-    if through is not None and plan:
-        rows = zip(trials, plan["assignments"])
-        if all(is_finished(t) for t, row in rows if row["seconds"] <= through):
-            through = None
-            if state == "ready" and not last_stop:
-                action = "Check the finished attempts before longer waits. " + action
+    last_stop = (_runners(directory) or [{}])[-1].get("stopped")
+    if checkable and state == "ready":
+        action = "Check the finished attempts before longer waits. " + action
     if last_stop and state in ("not started", "ready"):
         action = "Make sure that the cause in `last_stop` is resolved. " + action
     if jobs is None:
