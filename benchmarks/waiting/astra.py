@@ -14,7 +14,7 @@ from .outcomes import UNVERIFIED_CONFIGURATION, count_outcomes, handoffs
 from .report import EFFORT_PATTERN, MODEL_PATTERN, safe_setting
 from .stage import assignments, configuration, run_stage, save_failure, trial_directory
 from .storage import read_json, write_json
-from .transcript import contexts_for
+from .transcript import contexts_for, scripted_polls
 
 STRATEGIES = ("native", "walkaway")
 
@@ -166,6 +166,14 @@ def measurement(trial, index, assignment):
     row["verified"] = verified
     observed = row["observed_choices"]["wake_up"]
     row["wake_up_observed"] = bool(observed) if observed is not None else None
+    waits = row["observed_waits"]
+    if waits["terminal_polls"] is not None:
+        # The stream does not show polls that a script made.
+        events, _ = read_events(trial / "events.jsonl")
+        waits["terminal_polls"] = max(
+            waits["terminal_polls"],
+            scripted_polls(trial, original_conversation(events)),
+        )
     usage = row["usage"]
     # Luna’s reference rates do not apply to the new cohort.
     usage.pop("estimated_api_equivalent_usd")

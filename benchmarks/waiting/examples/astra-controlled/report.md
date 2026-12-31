@@ -105,7 +105,7 @@ Usage covers all turns of the Conversation, including those after Wake-up. Total
 | 28 | 60 min | 2 | Walkaway | 1/1 | ended its turn | Yes | No | 0 | 0 | 0 | 4 |
 | 30 | 60 min | 3 | Native | — | — | — | — | 0 | 0 | 115 | 4 |
 
-Sleep calls and terminal polls count over the whole attempt. A poll looks at a command that is still running. Shell commands include starting the work, reading the result and submitting it. More of them can mean that the agent waited with `sleep` or checked files in the shell.
+Sleep calls and terminal polls count over the whole attempt. A poll looks at a command that is still running. A script that polls in a loop counts once. Shell commands include starting the work, reading the result and submitting it. More of them can mean that the agent waited with `sleep` or checked files in the shell.
 
 ## Pairs
 

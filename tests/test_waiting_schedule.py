@@ -488,6 +488,29 @@ def test_drift_holds_the_run_until_it_is_reviewed(run):
     assert run.status()["deviations"][0]["trial"] == "drift-01"
 
 
+def call_tool(trial, script):
+    """Append a tool call to the transcript, as Codex records it."""
+    call = {"type": "custom_tool_call", "call_id": script, "input": script}
+    with (trial / "codex/sessions/rollout-simulated.jsonl").open("a") as transcript:
+        transcript.write(json.dumps({"type": "response_item", "payload": call}) + "\n")
+
+
+def test_polls_made_inside_a_script_are_counted(tmp_path):
+    """The server reports no terminal interaction for them (#105)."""
+    row = {"seconds": 300, "block": 1, "strategy": "native"}
+    trial = tmp_path / "01-native"
+    write_astra_trial(trial, 1, row)
+    assert astra.measurement(trial, 1, row)["observed_waits"]["terminal_polls"] == 0
+    call_tool(
+        trial,
+        "for (;;) { const r = await tools.write_stdin({session_id:7,"
+        'chars:"",yield_time_ms:300000}); if (r.output) {text(r);break} }',
+    )
+    call_tool(trial, 'text(await tools.write_stdin({session_id:7,chars:"y"}))')
+    call_tool(trial, 'text(await tools.exec_command({cmd:"cat result.json"}))')
+    assert astra.measurement(trial, 1, row)["observed_waits"]["terminal_polls"] == 1
+
+
 def change_mode(trial):
     turns = ["first", "woken"] if trial.name.endswith("walkaway") else ["first"]
     write_contexts(trial, turns, effort="high")

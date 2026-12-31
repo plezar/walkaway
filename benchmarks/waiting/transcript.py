@@ -19,6 +19,9 @@ SINGLE_COMMAND = re.compile(
     rf'"?cmd"?\s*:\s*({STRING})\s*[,}}]'
 )
 
+# Empty input only looks at a command that is still running.
+POLL = re.compile(r"""tools\.write_stdin\(\{[^}]*\bchars"?\s*:\s*(?:""|'')""")
+
 
 def _single_command(script):
     """The command a tool call ran, or None if it may have done anything else."""
@@ -111,6 +114,24 @@ def observed_modes(trial, conversation):
                 if entry.get("type") == "turn_context"
             )
     return modes
+
+
+def scripted_polls(trial, conversation):
+    """Count the tool calls whose script polls a running command.
+
+    Codex reports no terminal interaction for them. One script can poll in a
+    loop, so this is the number of calls and not of single looks.
+    """
+    count = 0
+    for path in transcripts(trial):
+        entries = list(_lines(path))
+        if entries and entries[0]["payload"].get("id") == conversation:
+            count += sum(
+                entry["payload"].get("type") == "custom_tool_call"
+                and bool(POLL.search(str(entry["payload"].get("input"))))
+                for entry in entries
+            )
+    return count
 
 
 def tool_calls(trial, conversation):
