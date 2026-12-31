@@ -1,15 +1,16 @@
-"""Run one isolated GPT-6.3 Astra Persistent pair or export its saved evidence."""
+"""Run one isolated GPT-6.3 Astra Persistent pair, or export a pair or schedule."""
 
 import argparse
 import json
 import subprocess
 from pathlib import Path
 
-from .comparison import public_configuration, record
+from .comparison import environment_stops, public_configuration, record
 from .environment import EnvironmentDrift, launch
 from .evidence import read_check, read_events
 from .measure import original_conversation
 from .native_trial import ASTRA, PERSISTENT, comparison_prompt
+from .outcomes import count_outcomes
 from .report import EFFORT_PATTERN, MODEL_PATTERN, safe_setting
 from .stage import assignments, configuration, run_stage, save_failure, trial_directory
 from .storage import read_json, write_json
@@ -27,10 +28,21 @@ def settings(frozen=None):
     }
 
 
-def schedule(seed, seconds):
-    if type(seconds) is not int or seconds <= 0:
+def schedule(seed, *durations, pairs=1):
+    if any(type(seconds) is not int or seconds <= 0 for seconds in durations):
         raise ValueError("Expected a positive duration in seconds")
-    return assignments(seed, (seconds,), strategies=STRATEGIES, blocks=1)
+    return assignments(seed, durations, strategies=STRATEGIES, blocks=pairs)
+
+
+def frozen_schedule(plan):
+    """Rebuild a plan's order from its seed, and refuse one that was changed."""
+    saved = plan["assignments"]
+    durations = dict.fromkeys(row["seconds"] for row in saved)
+    pairs = max(row["block"] for row in saved)
+    rows = schedule(plan["seed"], *durations, pairs=pairs)
+    if rows != saved:
+        raise ValueError("Schedule differs from frozen plan")
+    return rows
 
 
 def turn_evidence(trial):
@@ -173,9 +185,7 @@ def measurement(trial, index, assignment):
 
 def export(directory, output):
     plan = json.loads((directory / "plan.json").read_text())
-    rows = schedule(plan["seed"], plan["assignments"][0]["seconds"])
-    if rows != plan["assignments"]:
-        raise ValueError("Pair differs from frozen plan")
+    rows = frozen_schedule(plan)
     config = public_configuration(plan["configuration"])
     config["prompts"] = {key: config["prompts"][key] for key in STRATEGIES}
     trials = []
@@ -183,7 +193,13 @@ def export(directory, output):
         trial = trial_directory(directory, index, row["strategy"])
         if trial.exists():
             trials.append(measurement(trial, index, row))
-    report = {"configuration": config, "assignments": rows, "trials": trials}
+    report = {
+        "configuration": config,
+        "assignments": rows,
+        "environment_stops": environment_stops(directory),
+        "reconciliation": count_outcomes(trials, len(rows)),
+        "trials": trials,
+    }
     write_json(output, report)
     return report
 

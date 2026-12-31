@@ -1,0 +1,558 @@
+"""Run and recover the 30-trial Astra Persistent schedule offline."""
+
+import fcntl
+import json
+import stat
+import subprocess
+import threading
+import time
+from contextlib import contextmanager
+
+import pytest
+from test_waiting_stage import host  # noqa: F401
+from waiting_cohort import (
+    JOB,
+    THREAD,
+    USAGE_LIMIT,
+    delegated,
+    read_events,
+    rewrite,
+    write,
+    write_correct_trial,
+    write_events,
+)
+
+from benchmarks.waiting import astra, astra_schedule, environment
+from benchmarks.waiting.stage import UsageLimitReached
+
+FROZEN = {
+    "codex_version": "codex-cli 0.179.0",
+    "daemon_version": "0.179.0",
+    "prompts": {
+        strategy: astra.comparison_prompt(strategy) for strategy in astra.STRATEGIES
+    },
+}
+ASTRA = {"model": "gpt-6.3-astra", "effort": "persistent"}
+
+
+def write_contexts(trial, turns, effort="persistent"):
+    path = trial / "codex/sessions/rollout-simulated.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        {"type": "session_meta", "payload": {"id": THREAD}},
+        *(
+            {
+                "type": "turn_context",
+                "payload": {"turn_id": turn, **ASTRA, "effort": effort},
+            }
+            for turn in turns
+        ),
+    ]
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def write_astra_trial(trial, index, row):
+    """A correct attempt whose every turn ran on Astra Persistent."""
+    if trial.exists():
+        trial.rmdir()
+    write_correct_trial(trial, index, row)
+    (trial / "finished.json").unlink()
+    rewrite(
+        trial / "trial.json",
+        lambda saved: saved.update(
+            model="gpt-6.3-astra", reasoning_effort="persistent"
+        ),
+    )
+    turns = ["first", "woken"] if row["strategy"] == "walkaway" else ["first"]
+    write_contexts(trial, turns)
+    ending = iter(turns)
+    events = []
+    started = set()
+    for event in read_events(trial):
+        params = event["message"].get("params")
+        if params:
+            if event["message"]["method"] == "turn/completed":
+                turn = next(ending)
+                params["turn"]["id"] = turn
+            else:
+                woken = "woken" in started or is_wake_up(params)
+                turn = "woken" if woken else "first"
+            params["turnId"] = turn
+            if turn not in started:
+                started.add(turn)
+                begun = {"threadId": THREAD, "turnId": turn, "turn": {"id": turn}}
+                events.append(
+                    {
+                        "at_ns": event["at_ns"],
+                        "message": {"method": "turn/started", "params": begun},
+                    }
+                )
+        events.append(event)
+    write_events(trial, events)
+
+
+def is_wake_up(params):
+    content = params.get("item", {}).get("content", [{}])
+    return content[0].get("text", "").startswith("Walkaway Wake-up")
+
+
+def keep_events(trial, keep):
+    events = [event for event in read_events(trial) if keep(event["message"])]
+    write_events(trial, events)
+    return events
+
+
+def submits(message):
+    command = message.get("params", {}).get("item", {}).get("command", "")
+    return "task.py submit" in command
+
+
+def reach_usage_limit(trial, *, submitted):
+    if not submitted:
+        for answer in (trial / "workspace/answers").iterdir():
+            answer.unlink()
+        (trial / "check.json").unlink()
+        keep_events(trial, lambda message: not submits(message))
+    count = len(read_events(trial))
+    write(trial / "observation.json", {**USAGE_LIMIT, "events": count})
+
+
+def kill_observer(trial, *, job="running"):
+    """Leave what survives when the runner and observer both die mid-wait."""
+    for name in ("observation.json", "check.json", "evidence.json"):
+        (trial / name).unlink()
+    for answer in (trial / "workspace/answers").iterdir():
+        answer.unlink()
+    path = trial / f"walkaway-state/{JOB}.json"
+    if path.exists():
+        write(path, delegated(state=job, wake_up=None))
+        wait = lambda message: message.get("params", {}).get("turnId") != "woken"
+    else:
+        wait = lambda message: (
+            "result.json" not in json.dumps(message)
+            and not submits(message)
+            and message.get("method") != "turn/completed"
+        )
+    keep_events(trial, wait)
+
+
+class Run:
+    """One private run directory. Every restart knows nothing but its path."""
+
+    def __init__(self, directory):
+        directory.chmod(0o700)
+        self.directory = directory
+        self.environment = dict(FROZEN)
+        self.launched = []
+        self.retired = []
+        self.jobs = []
+        self.outcomes = {}
+
+    def launch(self, trial, seconds, strategy, frozen):
+        self.launched.append((trial.name, seconds))
+        index = int(trial.name[:2])
+        write_astra_trial(trial, index, {"seconds": seconds, "strategy": strategy})
+        self.outcomes.get(index, lambda trial: None)(trial)
+
+    def start(self, **options):
+        astra_schedule.run(
+            self.directory,
+            launch=self.launch,
+            observe=lambda frozen: dict(self.environment),
+            retire=self.retired.append,
+            find_jobs=lambda directory: self.jobs,
+            **options,
+        )
+
+    def status(self):
+        return astra_schedule.summary(self.directory, lambda directory: self.jobs)
+
+    def reconcile(self, note):
+        return astra_schedule.reconcile(self.directory, note, self.retired.append)
+
+    @property
+    def plan(self):
+        return json.loads((self.directory / "plan.json").read_text())["assignments"]
+
+    def slots(self, first=1, last=30):
+        return [
+            (f"{index:02d}-{row['strategy']}", row["seconds"])
+            for index, row in enumerate(self.plan, 1)
+            if first <= index <= last
+        ]
+
+
+@pytest.fixture
+def run(tmp_path):
+    return Run(tmp_path)
+
+
+def test_schedule_has_three_pairs_per_duration_shortest_first(run):
+    run.start(seed=7)
+    rows = run.plan
+    assert [row["seconds"] for row in rows] == [
+        seconds for seconds in (120, 300, 900, 1800, 3600) for _ in range(6)
+    ]
+    pairs = [(rows[at]["strategy"], rows[at + 1]["strategy"]) for at in range(0, 30, 2)]
+    assert set(pairs) == {("native", "walkaway"), ("walkaway", "native")}
+    assert run.launched == run.slots()
+    status = run.status()
+    assert status["state"] == "complete"
+    assert status["finished"] == {"correct": 30, "failed": 0, "unresolved": 0}
+    run.start()  # A repeated handoff of a finished run launches nothing.
+    assert len(run.launched) == 30
+
+
+def interrupt(trial):
+    raise KeyboardInterrupt
+
+
+def test_whole_schedule_survives_every_kind_of_interruption(run):
+    """Each restart gets only the run location, as a fresh coordinator would."""
+    order = astra_schedule.schedule(11)
+    native = [i for i, row in enumerate(order, 1) if row["strategy"] == "native"]
+    delegates = [i for i, row in enumerate(order, 1) if row["strategy"] == "walkaway"]
+
+    def during_wait(trial):
+        kill_observer(trial)
+        interrupt(trial)
+
+    def uncertain(trial):
+        kill_observer(trial, job="uncertain")
+        interrupt(trial)
+
+    in_pair = next(i for i in native if i % 2 == 0)
+    accepted, held = (i for i in delegates[3:5])
+    early, late = (i for i in native[8:10])
+    run.outcomes = {
+        in_pair: during_wait,
+        accepted: during_wait,
+        held: uncertain,
+        early: lambda trial: reach_usage_limit(trial, submitted=False),
+        late: lambda trial: reach_usage_limit(trial, submitted=True),
+        # A failed attempt is finished work and stops nothing.
+        30: lambda trial: rewrite(
+            trial / "check.json",
+            lambda check: check.update(incorrect=True, passed=False),
+        ),
+    }
+    options = {"seed": 11}
+    stops = {
+        in_pair: KeyboardInterrupt,
+        accepted: KeyboardInterrupt,
+        held: KeyboardInterrupt,
+        early: UsageLimitReached,
+        late: UsageLimitReached,
+    }
+    frozen = None
+    for index in sorted(stops):
+        with pytest.raises(stops[index]):
+            run.start(**options)
+        options = {}
+        frozen = frozen or run.plan
+        assert run.plan == frozen == order
+        assert run.launched == run.slots(last=index)
+        status = run.status()
+        name = run.slots(index, index)[0][0]
+        assert status["open"]["trial"] == name
+        assert status["next_slot"] == run.slots(index + 1, index + 1)[0][0]
+        if index == held:
+            for _ in range(2):
+                with pytest.raises(astra_schedule.Held, match="handoff"):
+                    run.start()
+            assert run.launched == run.slots(last=index)
+            assert run.status()["state"] == "held"
+            assert run.reconcile("The job never started") == [name]
+        else:
+            assert status["state"] == (
+                "usage limit" if index in (early, late) else "interrupted"
+            )
+    run.start()
+    assert run.launched == run.slots()  # In order, one launch per slot.
+    status = run.status()
+    assert status["state"] == "complete"
+    assert status["finished"] == {"correct": 25, "failed": 1, "unresolved": 4}
+    assert {row["trial"]: row["cause"] for row in status["deviations"]} == {
+        run.slots(in_pair, in_pair)[0][0]: "interrupted",
+        run.slots(accepted, accepted)[0][0]: "interrupted",
+        run.slots(held, held)[0][0]: "reviewed",
+        run.slots(early, early)[0][0]: "usage limit",
+        run.slots(late, late)[0][0]: "usage limit",
+    }
+
+    report = astra.export(run.directory, run.directory / "public.json")
+    assert report["assignments"] == order
+    rows = {int(row["trial"]): row for row in report["trials"]}
+    assert len(rows) == 30
+    assert rows[early]["status"] == "unresolved"
+    assert "usage_limit" in rows[early]["failure_reasons"]
+    assert rows[early]["usage"]["usage_missing"] is True
+    assert rows[early]["usage"]["total_tokens"] == 1000 + early
+    assert rows[early]["usage"]["model_requests"] is None
+    assert rows[late]["status"] == "correct"
+    assert rows[late]["conversation_error"] == "usage_limit"
+    assert rows[accepted]["status"] == "unresolved"
+    assert "job never started" not in (run.directory / "public.json").read_text()
+
+
+def test_restart_between_trials_continues_at_the_next_slot(run):
+    def observe(frozen):
+        if len(run.launched) == 3:
+            raise KeyboardInterrupt
+        return dict(FROZEN)
+
+    with pytest.raises(KeyboardInterrupt):
+        astra_schedule.run(
+            run.directory,
+            3,
+            run.launch,
+            observe,
+            run.retired.append,
+            lambda directory: [],
+        )
+    assert run.status()["state"] == "ready"
+    run.start()
+    assert run.launched == run.slots()
+    assert not run.retired
+
+
+def test_random_order_is_saved_when_no_seed_is_given(run, tmp_path):
+    run.outcomes = {1: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start()
+    saved = json.loads((run.directory / "plan.json").read_text())
+    assert saved["assignments"] == astra_schedule.schedule(saved["seed"])
+    with pytest.raises(ValueError, match="seed"):
+        run.start(seed=saved["seed"] + 1)
+
+
+@contextmanager
+def surviving_observer(trial):
+    """Hold the lock that an observer inherits, as if its runner were killed."""
+    with (trial / "launch.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def test_restart_reconnects_to_a_trial_that_is_still_observed(run):
+    run.outcomes = {2: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7)
+    second = run.directory / run.slots(2, 2)[0][0]
+    saved = (second / "observation.json").read_bytes()
+    (second / "observation.json").unlink()
+    with surviving_observer(second):
+        assert run.status()["state"] == "observing"
+        with pytest.raises(RuntimeError, match="still being observed"):
+            run.reconcile("Too early")
+        worker = threading.Thread(target=run.start)
+        worker.start()
+        time.sleep(0.3)
+        assert len(run.launched) == 2
+        assert not run.retired
+        assert run.status()["state"] == "running"
+        assert run.status()["open"]["trial"] == second.name
+        (second / "observation.json").write_bytes(saved)
+    worker.join(30)
+    assert run.launched == run.slots()
+    assert run.retired == [second]
+    assert run.status()["finished"]["correct"] == 30
+
+
+def test_launch_lock_outlives_a_killed_runner(host, monkeypatch):  # noqa: F811
+    """The observer inherits the lock, so a restart can tell that it is alive."""
+    python = host / "bin/python"
+    python.write_text("#!/bin/sh\nsleep 1 >/dev/null 2>&1 &\n")
+    python.chmod(0o700)
+    monkeypatch.setattr(environment.sys, "executable", str(python))
+    trial = host / "trial"
+    trial.mkdir(mode=0o700)
+    environment.launch(trial, 1, "native", literal=True)
+    assert environment.being_observed(trial)
+    environment.wait_for_observer(trial)
+    assert not environment.being_observed(trial)
+
+
+def test_only_one_runner_is_active(run):
+    entered, release = threading.Event(), threading.Event()
+
+    def hold(trial):
+        entered.set()
+        assert release.wait(10)
+
+    run.outcomes = {1: hold}
+    worker = threading.Thread(target=run.start, kwargs={"seed": 7})
+    worker.start()
+    assert entered.wait(10)
+    try:
+        assert run.status()["state"] == "running"
+        with pytest.raises(RuntimeError, match="already"):
+            run.start()
+        with pytest.raises(RuntimeError, match="already"):
+            run.reconcile("Impatient")
+    finally:
+        release.set()
+        worker.join(30)
+    assert run.launched == run.slots()
+
+
+def test_drift_holds_the_run_until_it_is_reviewed(run):
+    def update(trial):
+        run.environment["daemon_version"] = "0.180.0"
+
+    run.outcomes = {4: update}
+    with pytest.raises(environment.EnvironmentDrift):
+        run.start(seed=7)
+    status = run.status()
+    assert status["state"] == "held"
+    assert "drift-01" in status["next_action"]
+    run.environment = dict(FROZEN)
+    with pytest.raises(astra_schedule.Held, match="drift-01"):
+        run.start()
+    run.reconcile("Restored the release")
+    run.start()
+    assert run.launched == run.slots()
+    assert run.status()["deviations"][0]["trial"] == "drift-01"
+
+
+def change_mode(trial):
+    turns = ["first", "woken"] if trial.name.endswith("walkaway") else ["first"]
+    write_contexts(trial, turns, effort="high")
+
+
+def fail_launch(trial):
+    (trial / "failure.txt").write_text("CalledProcessError: observer")
+
+
+def lose_job_record(trial):
+    kill_observer(trial)
+    for path in (trial / "walkaway-state").glob("*.json"):
+        path.unlink()
+
+    def unfinished(message):
+        item = message.get("params", {}).get("item", {})
+        return not (
+            message.get("method") == "item/completed"
+            and "walkaway run" in item.get("command", "")
+        )
+
+    keep_events(trial, unfinished)
+
+
+@pytest.mark.parametrize(
+    ("damage", "strategy", "reason"),
+    [
+        (change_mode, "native", "settings"),
+        (change_mode, "walkaway", "settings"),
+        (fail_launch, "native", "failed"),
+        (lose_job_record, "walkaway", "handoff"),
+    ],
+)
+def test_ambiguous_evidence_is_held_for_review(run, damage, strategy, reason):
+    def stop(trial):
+        damage(trial)
+        raise ValueError("The attempt could not be verified")
+
+    index = next(
+        i
+        for i, row in enumerate(astra_schedule.schedule(7), 1)
+        if row["strategy"] == strategy
+    )
+    run.outcomes = {index: stop}
+    with pytest.raises(ValueError, match="verified"):
+        run.start(seed=7)
+    with pytest.raises(astra_schedule.Held, match=reason):
+        run.start()
+    status = run.status()
+    assert status["state"] == "held"
+    assert reason in status["open"]["reason"]
+    assert run.reconcile("Reviewed") == [run.slots(index, index)[0][0]]
+    run.start()
+    assert run.launched == run.slots()
+
+
+def test_runner_job_and_progress_are_saved(run):
+    run.jobs = [{"id": "c" * 32, "state": "running", "exit_code": None}]
+    seen = []
+
+    def look(trial):
+        seen.append(json.loads((run.directory / "progress.json").read_text()))
+
+    run.outcomes = {3: look, 4: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7)
+    [progress] = seen
+    assert progress["open"]["trial"] == run.slots(3, 3)[0][0]
+    assert progress["finished"]["correct"] == 2
+    runners = json.loads((run.directory / "runners.json").read_text())["runners"]
+    assert runners[0]["job"] == "c" * 32
+    # Walkaway has not confirmed the exit yet, so nobody should hand off again.
+    assert run.status()["state"] == "running"
+    run.jobs[0].update(state="unresolved")
+    status = run.status()
+    assert status["state"] == "interrupted"
+    assert status["runner_jobs"] == run.jobs
+    run.jobs = None  # `walkaway status` cannot answer.
+    assert "walkaway status" in run.status()["next_action"]
+
+
+def test_run_finds_its_own_jobs_in_walkaway(tmp_path, monkeypatch):
+    directory = tmp_path / "run"
+    directory.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(directory)
+
+    def job(name, *arguments):
+        command = ["python", "-m", "benchmarks.waiting.astra_schedule", *arguments]
+        return {"id": name, "state": "failed", "exit_code": 1, "argv": command}
+
+    listed = [
+        job("mine", "run", str(directory)),
+        job("linked", "run", str(link), "--seed", "3"),
+        job("other", "run", str(tmp_path / "other")),
+        job("status", "status", str(directory)),
+        {"id": "watch", "state": "watching"},
+    ]
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    command = binaries / "walkaway"
+    (tmp_path / "jobs.json").write_text(json.dumps(listed))
+    command.write_text(f"#!/bin/sh\ncat {tmp_path}/jobs.json\n")
+    command.chmod(stat.S_IRWXU)
+    monkeypatch.setenv("PATH", f"{binaries}:/usr/bin:/bin")
+    found = astra_schedule.runner_jobs(directory)
+    assert [entry["id"] for entry in found] == ["mine", "linked"]
+    assert found[0]["exit_code"] == 1
+    assert "argv" not in found[0]
+    command.write_text("#!/bin/sh\nexit 1\n")
+    assert astra_schedule.runner_jobs(directory) is None
+
+
+def test_fresh_coordinator_reads_the_status_from_the_command_line(run):
+    before = subprocess.run(
+        [
+            astra_schedule.sys.executable,
+            "-m",
+            "benchmarks.waiting.astra_schedule",
+            "status",
+            str(run.directory),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    status = json.loads(before.stdout)
+    assert status["state"] == "not started"
+    assert "walkaway run" in status["runner_command"]
+    assert str(run.directory.resolve()) in status["runner_command"]
+    assert not list(run.directory.iterdir())  # Looking changes nothing.
+
+
+def test_prompts_never_reveal_the_duration(run):
+    run.outcomes = {1: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7)
+    for row in run.plan:
+        prompt = astra.comparison_prompt(row["strategy"])
+        assert str(row["seconds"]) not in prompt
+        assert "minute" not in prompt

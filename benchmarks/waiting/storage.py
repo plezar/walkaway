@@ -45,3 +45,23 @@ def exclusive(path, message):
         except BlockingIOError as error:
             raise RuntimeError(message) from error
         yield
+
+
+@contextmanager
+def waiting(path):
+    """Hold a lock as soon as every other process has released it."""
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield lock
+
+
+def is_held(path):
+    """Look whether some process holds a lock, without creating its file."""
+    try:
+        with path.open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+    return False

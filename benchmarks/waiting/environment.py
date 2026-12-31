@@ -13,8 +13,10 @@ from walkaway.service import launch_agent
 
 if __package__:
     from .native_trial import APPROVAL, EFFORT, MODEL, SANDBOX
+    from .storage import is_held, waiting
 else:
     from native_trial import APPROVAL, EFFORT, MODEL, SANDBOX
+    from storage import is_held, waiting
 
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 
@@ -209,12 +211,31 @@ hooks = false
         retire(directory)
 
 
+def _launch_lock(directory):
+    return directory / "launch.lock"
+
+
+def being_observed(directory):
+    """Whether a trial's launcher or observer is alive, even if its runner is not."""
+    return is_held(_launch_lock(directory))
+
+
+def wait_for_observer(directory):
+    """Return once neither the launcher nor the observer of a trial is alive."""
+    if _launch_lock(directory).exists():
+        with waiting(_launch_lock(directory)):
+            pass
+
+
 def launch(
     directory, seconds, strategy, *, validation=None, literal=False, frozen=None
 ):
     """Run one trial, after checking its running daemon against a frozen plan."""
     directory = directory.resolve()
-    with prepared(directory, strategy, frozen) as environment:
+    with (
+        waiting(_launch_lock(directory)) as lock,
+        prepared(directory, strategy, frozen) as environment,
+    ):
         args = [
             sys.executable,
             str(Path(__file__).with_name("native_trial.py")),
@@ -230,7 +251,8 @@ def launch(
             args.append("--literal")
         if validation:
             args.extend(["--validation", validation])
-        subprocess.run(args, env=environment, check=True)
+        # The observer inherits the lock, which then outlives a killed runner.
+        subprocess.run(args, env=environment, check=True, pass_fds=(lock.fileno(),))
 
 
 if __name__ == "__main__":
