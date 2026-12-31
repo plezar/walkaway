@@ -80,7 +80,19 @@ One runner can be active in a directory. If the reply to a handoff was lost,
 check the status, which finds the job by its command. A second runner exits
 without launching anything. The runner prints the same summary when it ends,
 so the coordinator finds it in the saved output on Wake-up. It exits with 0
-only after all 30 slots.
+only after all 30 slots, or after the last slot of the stage set by `--through`.
+
+Add `--through 300` to a handoff to end the runner after the 5-minute attempts,
+so that they can be checked before longer waits. The status repeats the limit
+in its command until that stage is finished, and leaves it out afterwards.
+
+The plan freezes the checkout's commit, and any later commit counts as drift.
+Launch from a separate worktree that stays at one commit for the whole run, so
+that work can continue elsewhere:
+
+```sh
+git worktree add --detach "$HOME/astra-source" HEAD
+```
 
 | State | What the next runner does |
 | --- | --- |

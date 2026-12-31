@@ -240,8 +240,10 @@ def runner_jobs(directory):
     ]
 
 
-def runner_command(directory):
+def runner_command(directory, through=None):
     command = [sys.executable, "-m", MODULE, "run", str(directory.resolve())]
+    if through is not None:
+        command += ["--through", str(through)]
     return shlex.join(
         [
             *("walkaway", "run", "--label", "Astra waiting comparison"),
@@ -329,7 +331,16 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         "ready": f"Hand off the runner. It {then}.",
         "complete": "Export the records. There is nothing left to launch.",
     }[state]
-    last_stop = _runners(directory)[-1].get("stopped") if _runners(directory) else None
+    last_runner = (_runners(directory) or [{}])[-1]
+    last_stop = last_runner.get("stopped")
+    through = last_runner.get("through")
+    # A stage limit holds for later runners until all of its slots are finished.
+    if through is not None and plan:
+        rows = zip(trials, plan["assignments"])
+        if all(is_finished(t) for t, row in rows if row["seconds"] <= through):
+            through = None
+            if state == "ready" and not last_stop:
+                action = "Check the finished attempts before longer waits. " + action
     if last_stop and state in ("not started", "ready"):
         action = "Make sure that the cause in `last_stop` is resolved. " + action
     if jobs is None:
@@ -349,7 +360,7 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         "scheduled": len(trials) or len(DURATIONS) * PAIRS * 2,
         "deviations": deviations(directory, trials),
         "runner_jobs": jobs,
-        "runner_command": runner_command(directory),
+        "runner_command": runner_command(directory, through),
     }
 
 
@@ -363,13 +374,14 @@ def _runners(directory):
     return (read_json(directory / "runners.json") or {}).get("runners", [])
 
 
-def _record_runner(directory, find_jobs):
+def _record_runner(directory, find_jobs, through):
     """Append this runner and its Delegated job to the private history."""
     active = [j["id"] for j in find_jobs(directory) or () if j["state"] == "running"]
     runner = {
         "pid": os.getpid(),
         "job": active[-1] if active else None,
         "started_at_ns": time.time_ns(),
+        "through": through,
     }
     write_json(directory / "runners.json", {"runners": [*_runners(directory), runner]})
 
@@ -388,12 +400,16 @@ def run(
     retire=retire,
     find_jobs=runner_jobs,
     quota=None,
+    through=None,
 ):
     """Attempt every remaining slot once, in the frozen order.
 
     The first call freezes the order. A later one needs only the directory.
-    Each launch waits until the account's quota allows it.
+    Each launch waits until the account's quota allows it. `through` ends the
+    runner after the attempts of that duration, so that they can be checked.
     """
+    if through is not None and through not in DURATIONS:
+        raise ValueError(f"No attempt has a duration of {through} seconds")
     quota = quota or Quota()
     directory = directory.resolve()
     require_private(directory)
@@ -451,12 +467,13 @@ def run(
         elif seed is None:
             seed = secrets.randbelow(2**32)
         rows = schedule(seed)
-        _record_runner(directory, find_jobs)
+        _record_runner(directory, find_jobs, through)
         try:
             if plan:
                 recover(directory, slots(directory, plan), retire)
             for seconds in DURATIONS:
-                attempt_stage(seconds)
+                if through is None or seconds <= through:
+                    attempt_stage(seconds)
         except Exception as error:
             _record_stop(directory, error)
             save_progress(False)
@@ -497,6 +514,12 @@ def main(argv=None):
     runner = commands.add_parser("run", help="Attempt the remaining slots in order")
     runner.add_argument("directory", type=Path)
     runner.add_argument("--seed", type=int, help="Freeze this order on the first run")
+    runner.add_argument(
+        "--through",
+        type=int,
+        choices=DURATIONS,
+        help="End after the attempts of this many seconds, to check them",
+    )
     status = commands.add_parser("status", help="Show the state and the next action")
     status.add_argument("directory", type=Path)
     closing = commands.add_parser("reconcile", help="Close what a review settled")
@@ -508,7 +531,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "run":
         try:
-            run(args.directory, args.seed)
+            run(args.directory, args.seed, through=args.through)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"Stopped: {error}", file=sys.stderr)
             print(json.dumps(summary(args.directory, running=False), indent=2))

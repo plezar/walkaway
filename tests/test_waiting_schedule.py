@@ -340,6 +340,34 @@ def test_restart_between_trials_continues_at_the_next_slot(run):
     assert not run.retired
 
 
+def test_run_ends_after_the_requested_stage_and_continues_later(run):
+    """The short attempts can be checked before any longer wait starts."""
+    run.outcomes = {4: interrupt}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=7, through=300)
+    # A fresh coordinator that repeats the printed command keeps the limit.
+    assert "--through 300" in run.status()["runner_command"]
+    run.start(through=300)
+    assert run.launched == run.slots(last=12)
+    status = run.status()
+    assert status["state"] == "ready"
+    assert status["next_slot"] == run.slots(13, 13)[0][0]
+    assert sum(status["finished"].values()) == 12
+    assert "Check the finished attempts" in status["next_action"]
+    assert "--through" not in status["runner_command"]
+    run.start(through=300)  # Repeating a finished stage launches nothing.
+    assert len(run.launched) == 12
+    run.start()
+    assert run.launched == run.slots()
+
+
+def test_run_refuses_a_stage_that_is_not_scheduled(run):
+    with pytest.raises(ValueError, match="duration"):
+        run.start(seed=7, through=400)
+    assert not run.launched
+    assert not (run.directory / "plan.json").exists()
+
+
 def test_random_order_is_saved_when_no_seed_is_given(run, tmp_path):
     run.outcomes = {1: interrupt}
     with pytest.raises(KeyboardInterrupt):
