@@ -10,7 +10,7 @@ from datetime import datetime
 
 STRING = r'"(?:[^"\\]|\\.)*"'
 # Without escapes, single quotes hold exactly the text between them.
-PLAIN = r"'([^'\\\n]*)'"
+SINGLE_QUOTED = r"'[^'\\\n]*'"
 # A script whose first and only action is one command given as a literal string.
 # It saves the result in a variable or prints it at once. Any other spelling is
 # no evidence and leaves the timing to the stream alone.
@@ -18,7 +18,7 @@ SINGLE_COMMAND = re.compile(
     r"\s*(?:(?:const|let|var)\s+\w+\s*=\s*|text\(\s*\(?\s*)"
     r"await\s+tools\.exec_command\(\{\s*"
     rf'(?:"?\w+"?\s*:\s*(?:{STRING}|\w+)\s*,\s*)*?'
-    rf'"?cmd"?\s*:\s*(?:({STRING})|{PLAIN})\s*[,}}]'
+    rf'"?cmd"?\s*:\s*({STRING}|{SINGLE_QUOTED})\s*[,}}]'
 )
 
 # Empty input only looks at a command that is still running.
@@ -30,8 +30,8 @@ def _single_command(script):
     match = SINGLE_COMMAND.match(script)
     if not match or script.count("tools.") != 1 or script.count("await") != 1:
         return None
-    if match[2] is not None:
-        return match[2]
+    if match[1].startswith("'"):
+        return match[1][1:-1]
     try:
         return json.loads(match[1])
     except ValueError:
@@ -123,8 +123,9 @@ def observed_modes(trial, conversation):
 def scripted_polls(trial, conversation):
     """Count the tool calls whose script polls a running command.
 
-    Codex reports no terminal interaction for them. One script can poll in a
-    loop, so this is the number of calls and not of single looks.
+    Codex reports a terminal interaction for only some of these polls, and for
+    none in the short waits. One script can poll in a loop, so this is the number
+    of calls and not of single looks.
     """
     count = 0
     for path in transcripts(trial):

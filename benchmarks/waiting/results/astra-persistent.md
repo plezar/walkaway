@@ -29,7 +29,7 @@ No break-even duration appeared up to 60 minutes.
 | Walkaway launched the task | 01, 07, 15, 20, 25, 27 | 7 | 114,000 to 116,000 | 8 to 16 s |
 | The agent started it and registered a watch | 03, 06, 09, 11, 14, 17, 21, 23, 29 | 9 to 13 | 152,000 to 223,000 | 8 to 35 s |
 
-- **The lower Walkaway medians at 60 minutes** come from this split. Two of
+- **The lower Walkaway medians for requests and tokens at 60 minutes** come from this split. Two of
   those three attempts were launches, against one of three at each other duration.
 - **Delay after a watch** includes up to 30 seconds until Walkaway's next check
   of the policy. The Wake-up arrived 1 to 30 seconds after publication, and 0 to 6
@@ -45,8 +45,10 @@ result depends on an agent that polls inside a single script.
 
 - Every turn ran on gpt-6.3-astra with effort persistent, also after a Wake-up.
   The Codex and Walkaway versions stayed the same.
-- Native trials had no Walkaway job. No transcript contains the plan, the harness
-  command line or the path of its source, although some agents listed processes.
+- Native trials had no Walkaway job, and their transcripts never mention
+  Walkaway. No transcript shows the duration before the result was published, or
+  the plan, the harness command line or the path of its source, although some
+  agents listed processes.
 - The request count and the input, cached and output tokens of all 30 attempts
   equal the last totals in Codex's own transcripts, which were read separately
   from the scorer.
@@ -76,6 +78,11 @@ Times are EST.
 | 23 | 12-31 02:53 | 03:03 | The pair did not fit before the five-hour reset |
 | 27 | 12-31 06:05 | 08:04 | The five-hour reading was out of date when last checked. The reset was due at about 08:03 |
 | 30 | 12-31 11:05 | 13:03 | Five-hour limit at 36%, with 17 points estimated for the attempt |
+
+No attempt was interrupted, so "Interruptions and changes" below lists none. It
+covers attempts and the environment, and the sanitized records do not hold the
+pauses. Another 29 minutes passed between 12 and 13, while the first attempts
+were checked and the second runner was handed off.
 
 The last pause split the third 60-minute pair, so its attempts started three
 hours apart. The weekly reading went from 57% to 72%, below the ceiling of 78.5%.
@@ -191,7 +198,7 @@ Usage covers all turns of the Conversation, including those after Wake-up. Total
 | 29 | 60 min | 3 | Walkaway | 1/1 | ended its turn | Yes | No | 0 | 0 | 1 | 9 |
 | 30 | 60 min | 3 | Native | — | — | — | — | 0 | 0 | 11 | 3 |
 
-Sleep calls and terminal polls count over the whole attempt. A poll looks at a command that is still running. One script can poll in a loop and takes one model request. Codex reports only some of its polls, so it counts at least once. Shell commands include starting the work, reading the result and submitting it. More of them can mean that the agent waited with `sleep` or checked files in the shell.
+Sleep calls and terminal polls count over the whole attempt. A poll looks at a command that is still running. One script can poll in a loop with a single model request. Codex reports only some of those polls, so the count is a lower bound. Shell commands include starting the work, reading the result and submitting it. More of them can mean that the agent waited with `sleep` or checked files in the shell.
 
 ## Pairs
 

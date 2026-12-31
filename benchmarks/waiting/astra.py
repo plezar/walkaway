@@ -168,7 +168,7 @@ def measurement(trial, index, assignment):
     row["wake_up_observed"] = bool(observed) if observed is not None else None
     waits = row["observed_waits"]
     if waits["terminal_polls"] is not None:
-        # The stream does not show polls that a script made.
+        # The stream can miss polls that a script made.
         events, _ = read_events(trial / "events.jsonl")
         waits["terminal_polls"] = max(
             waits["terminal_polls"],
