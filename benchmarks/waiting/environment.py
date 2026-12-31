@@ -92,6 +92,10 @@ def trial_environment(directory):
         "OPENAI_API_KEY",
         "CODEX_API_KEY",
         "CODEX_THREAD_ID",
+        "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+        "WALKAWAY_JOB_ID",
+        "WALKAWAY_LAUNCH_STDOUT",
+        "WALKAWAY_LAUNCH_EXIT_CODE",
         "CLAUDE_CODE_SESSION_ID",
     ):
         environment.pop(key, None)
@@ -163,9 +167,11 @@ def prepared(directory, strategy, frozen=None):
         skill = Path(__file__).resolve().parents[2] / "skills/walkaway"
         shutil.copytree(skill, home / "skills/walkaway")
     environment = trial_environment(directory)
-    config = f"""model = "{MODEL}"
+    model = frozen["model"] if frozen and "model" in frozen else MODEL
+    effort = frozen["effort"] if frozen and "effort" in frozen else EFFORT
+    config = f"""model = "{model}"
 model_provider = "openai"
-model_reasoning_effort = "{EFFORT}"
+model_reasoning_effort = "{effort}"
 approval_policy = "{APPROVAL}"
 sandbox_mode = "{SANDBOX}"
 forced_login_method = "chatgpt"
@@ -218,6 +224,8 @@ def launch(
             "--strategy",
             strategy,
         ]
+        if frozen and frozen.get("effort") == "persistent":
+            args.append("--persistent")
         if literal:
             args.append("--literal")
         if validation:

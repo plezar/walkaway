@@ -11,6 +11,46 @@ uv run --locked python -m benchmarks.waiting.findings
 
 The rest of this page is the harness guide, in the order in which it was built.
 
+## Astra Persistent pair
+
+The offline check runs one native and one Walkaway Conversation through
+the stage runner with scripted Codex daemons. It exercises setup, publication,
+Wake-up, submission and sanitized export without using a subscription.
+
+```sh
+uv run --locked pytest -q tests/test_waiting_astra.py
+```
+
+For an authorized subscription run on macOS, use a clean checkout, an
+authenticated Codex CLI with its shared daemon installed, and the repository
+virtual environment. Keep the private directory outside the checkout.
+The first command below launches two Conversations. The export reads only
+saved files and can also describe a stopped pair.
+
+```sh
+pair=$(mktemp -d /tmp/astra-pair.XXXXXX)
+uv run --locked python -m benchmarks.waiting.astra "$pair" --seed 101 --seconds 120
+uv run --locked python -m benchmarks.waiting.astra "$pair" --export pair.json
+```
+
+The seed determines the order. Each trial gets the literal task and shared
+objective from #78 and #82. Only the delegated prompt adds the Walkaway
+instruction. The controller keeps the duration out of both workspaces.
+Each isolated daemon checks subscription login and model support before
+opening a Conversation. The runner matches every observed turn to the
+original Conversation’s saved model and effort after the daemon stops.
+A missing context, changed setting or model reroute stops the pair before
+the next launch. Keep the directory for review. It contains private account
+and Conversation evidence.
+
+In the export, `status` scores the follow-up and `verified` reports whether
+the configuration held. `response_seconds` runs from publication to the
+verified write, with no deadline. `delegated_jobs` reports delivery and
+`delegation` describes activity after acceptance. Usage counts distinct
+increments of cumulative counters across turns. When a turn lacks an
+increment or the evidence has a gap, `usage_missing` marks partial totals
+and `model_requests` is unknown.
+
 ## Native Codex waiting probes
 
 These probes address [#61](https://github.com/plezar/walkaway/issues/61) and

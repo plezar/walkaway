@@ -22,6 +22,8 @@ else:
 
 MODEL = "gpt-6-luna"
 EFFORT = "low"
+ASTRA = "gpt-6.3-astra"
+PERSISTENT = "persistent"
 APPROVAL = "never"
 SANDBOX = "danger-full-access"
 RPC_TIMEOUT = 15
@@ -113,7 +115,23 @@ def require_isolation(config, strategy):
         raise RuntimeError("Trial requires an isolated shell and tool configuration")
 
 
-def require_settings(started, isolated):
+def require_support(call, model, effort):
+    """Check the subscription catalog exposed by this trial's own daemon."""
+    cursor = None
+    while True:
+        page = call("model/list", cursor=cursor)
+        for entry in page["data"]:
+            if entry.get("model") == model and any(
+                option.get("reasoningEffort") == effort
+                for option in entry.get("supportedReasoningEfforts", [])
+            ):
+                return
+        cursor = page.get("nextCursor")
+        if not cursor:
+            raise RuntimeError("Account does not advertise Astra Persistent")
+
+
+def require_settings(started, isolated, model=MODEL, effort=EFFORT):
     """Refuse a Conversation that did not start with the intended settings."""
     if (
         started["approvalPolicy"] != APPROVAL
@@ -122,8 +140,8 @@ def require_settings(started, isolated):
         or started["sandbox"].get("networkAccess", False)
         or started["instructionSources"]
         or started["modelProvider"] != "openai"
-        or started["model"] != MODEL
-        or started["reasoningEffort"] != EFFORT
+        or started["model"] != model
+        or started["reasoningEffort"] != effort
     ):
         raise RuntimeError("Unexpected Conversation configuration")
 
@@ -135,7 +153,9 @@ def run(
     *,
     validation=None,
     literal=False,
+    persistent=False,
 ):
+    model, effort = (ASTRA, PERSISTENT) if persistent else (MODEL, EFFORT)
     require_python = seconds == 3600 and validation is None and not literal
     directory = directory.resolve()
     if directory.stat().st_mode & 0o077:
@@ -227,6 +247,8 @@ def run(
         socket.send(json.dumps({"method": "initialized"}))
         if call("account/read").get("account", {}).get("type") != "chatgpt":
             raise RuntimeError("Subscription authentication required")
+        if persistent:
+            require_support(call, model, effort)
         if literal:
             read_quota("quota-before.json")
         config = call("config/read", cwd=str(workspace), includeLayers=False)["config"]
@@ -235,13 +257,13 @@ def run(
         started = call(
             "thread/start",
             cwd=str(workspace),
-            model=MODEL,
+            model=model,
             modelProvider="openai",
             approvalPolicy=APPROVAL,
             sandbox=SANDBOX if isolated else "workspace-write",
-            config={"model_reasoning_effort": EFFORT},
+            config={"model_reasoning_effort": effort},
         )
-        require_settings(started, isolated)
+        require_settings(started, isolated, model, effort)
         thread = started["thread"]["id"]
         write_json(
             directory / "trial.json",
@@ -283,7 +305,7 @@ def run(
             call(
                 "turn/start",
                 threadId=thread,
-                effort=EFFORT,
+                effort=effort,
                 input=[
                     {
                         "type": "text",
@@ -370,6 +392,7 @@ if __name__ == "__main__":
     parser.add_argument("--strategy", choices=INSTRUCTIONS, default="native")
     parser.add_argument("--validation", choices=["idle", "active"])
     parser.add_argument("--literal", action="store_true")
+    parser.add_argument("--persistent", action="store_true")
     args = parser.parse_args()
     run(
         args.directory,
@@ -377,4 +400,5 @@ if __name__ == "__main__":
         args.strategy,
         validation=args.validation,
         literal=args.literal,
+        persistent=args.persistent,
     )

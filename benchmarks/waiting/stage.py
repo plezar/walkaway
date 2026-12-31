@@ -36,12 +36,12 @@ class UsageLimitReached(RuntimeError):
         )
 
 
-def assignments(seed, durations=DURATIONS):
+def assignments(seed, durations=DURATIONS, *, strategies=STRATEGIES, blocks=BLOCKS):
     rng = random.Random(seed)
     rows = []
     for seconds in durations:
-        for block in range(1, BLOCKS + 1):
-            order = rng.sample(STRATEGIES, len(STRATEGIES))
+        for block in range(1, blocks + 1):
+            order = rng.sample(strategies, len(strategies))
             rows.extend(
                 {"seconds": seconds, "block": block, "strategy": strategy}
                 for strategy in order
@@ -152,9 +152,8 @@ def _record_drift(directory, index, trial, drift):
     )
 
 
-def _frozen_plan(directory, seed, seconds, observe, durations):
+def _frozen_plan(directory, seed, seconds, observe, durations, schedule):
     manifest = directory / "plan.json"
-    schedule = assignments(seed, durations)
     if manifest.exists():
         plan = json.loads(manifest.read_text())
         if plan["seed"] != seed or plan["assignments"] != schedule:
@@ -176,7 +175,9 @@ def _hold(directory):
     )
 
 
-def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
+def run_stage(
+    directory, seed, seconds, launch, observe, durations=DURATIONS, *, schedule=None
+):
     """Launch each unattempted trial of a stage once, in the frozen order.
 
     `observe` returns the current configuration, given the frozen one or None.
@@ -190,7 +191,9 @@ def run_stage(directory, seed, seconds, launch, observe, durations=DURATIONS):
         for stop in drift_stops(directory):
             if not (stop / "reconciled.json").exists():
                 raise ValueError(f"Reconcile {stop.name} before resuming")
-        plan = _frozen_plan(directory, seed, seconds, observe, durations)
+        if schedule is None:
+            schedule = assignments(seed, durations)
+        plan = _frozen_plan(directory, seed, seconds, observe, durations, schedule)
         frozen = plan["configuration"]
         for index, row in enumerate(plan["assignments"], 1):
             trial = trial_directory(directory, index, row["strategy"])
