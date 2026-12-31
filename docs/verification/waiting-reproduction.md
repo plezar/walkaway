@@ -75,7 +75,8 @@ uv run --locked python -m benchmarks.waiting.findings
 The README table and report of the Astra Persistent run (#100) have
 [their own check](../../benchmarks/waiting/README.md#the-readme-table-and-the-report).
 It recalculates both from sanitized records and leaves the cohorts above alone.
-Until the live run is published, it covers a controlled example only.
+It covers the [live report](../../benchmarks/waiting/results/astra-persistent.md) with
+all 30 attempts and a controlled example.
 
 ### What counts as a change
 

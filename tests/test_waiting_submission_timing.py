@@ -84,11 +84,12 @@ def test_command_may_follow_other_arguments(trial):
     [
         'text(await tools.exec_command({{cmd:"{0}"}}))\n',
         'text((await tools.exec_command({{cmd:"{0}",max_output_tokens:9}})).output)\n',
+        "text(await tools.exec_command({{cmd:'{0}'}}))\n",
     ],
-    ids=["whole-result", "output-only"],
+    ids=["whole-result", "output-only", "single-quotes"],
 )
 def test_command_may_be_printed_without_a_variable(trial, script):
-    """GPT-6.3 Astra Persistent writes its calls this way (#105)."""
+    """GPT-6.3 Astra Persistent writes its calls this way (#105, #106)."""
     submit(trial, 5.5, 7)
     transcribe(trial, 4, script=script.format(submission(trial)))
     row = exported(trial)
@@ -112,6 +113,8 @@ def test_transcript_of_another_conversation_is_ignored(trial):
         'text(await wait(1)); text(await tools.exec_command({{cmd:"{0}"}}));',
         'text(await tools.exec_command({{cmd:"{0}"}})); text(await tools.next());',
         "text(await tools.exec_command({{cmd:`{0}`}}));",
+        "text(await tools.exec_command({{cmd:'{0}'+more}}));",
+        "text(await tools.exec_command({{cmd:'{0}\\x20'}}));",
     ],
     ids=[
         "waits-first",
@@ -121,6 +124,8 @@ def test_transcript_of_another_conversation_is_ignored(trial):
         "prints-after-waiting",
         "prints-more",
         "template",
+        "joined",
+        "escaped",
     ],
 )
 def test_call_that_does_more_than_submit_is_no_evidence(trial, script):

@@ -37,7 +37,9 @@ under these conditions:
 
 A script may save the command's result in a variable or print it at once with
 `text(...)`. The second form was added for #105, because GPT-6.3 Astra Persistent
-writes its calls that way and its first six correct attempts were left unresolved.
+writes its calls that way and its first six correct attempts were left unresolved. The command may stand in
+double quotes or, without escapes, in single quotes. Single quotes were added for
+#106, because two of its 30-minute attempts used them.
 
 The 1 s limit is about ten times the usual lag. A longer gap contradicts the
 submission whatever the transcript says. Stamps are whole milliseconds rounded

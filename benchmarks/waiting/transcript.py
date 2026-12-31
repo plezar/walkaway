@@ -9,6 +9,8 @@ import re
 from datetime import datetime
 
 STRING = r'"(?:[^"\\]|\\.)*"'
+# Without escapes, single quotes hold exactly the text between them.
+PLAIN = r"'([^'\\\n]*)'"
 # A script whose first and only action is one command given as a literal string.
 # It saves the result in a variable or prints it at once. Any other spelling is
 # no evidence and leaves the timing to the stream alone.
@@ -16,7 +18,7 @@ SINGLE_COMMAND = re.compile(
     r"\s*(?:(?:const|let|var)\s+\w+\s*=\s*|text\(\s*\(?\s*)"
     r"await\s+tools\.exec_command\(\{\s*"
     rf'(?:"?\w+"?\s*:\s*(?:{STRING}|\w+)\s*,\s*)*?'
-    rf'"?cmd"?\s*:\s*({STRING})\s*[,}}]'
+    rf'"?cmd"?\s*:\s*(?:({STRING})|{PLAIN})\s*[,}}]'
 )
 
 # Empty input only looks at a command that is still running.
@@ -28,6 +30,8 @@ def _single_command(script):
     match = SINGLE_COMMAND.match(script)
     if not match or script.count("tools.") != 1 or script.count("await") != 1:
         return None
+    if match[2] is not None:
+        return match[2]
     try:
         return json.loads(match[1])
     except ValueError:

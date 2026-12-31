@@ -610,8 +610,9 @@ def report_passage(records, records_link):
             waiting_table(records),
             (
                 "Sleep calls and terminal polls count over the whole attempt. A poll looks"
-                " at a command that is still running. A script that polls in a loop counts"
-                " once. Shell commands include starting the"
+                " at a command that is still running. One script can poll in a loop and"
+                " takes one model request. Codex reports only some of its polls, so it"
+                " counts at least once. Shell commands include starting the"
                 " work, reading the result and submitting it. More of them can mean that"
                 " the agent waited with `sleep` or checked files in the shell."
             ),

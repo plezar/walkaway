@@ -179,8 +179,8 @@ and a report with every attempt
 ([#103](https://github.com/plezar/walkaway/issues/103)). It reads only the
 sanitized records. Both pages keep their calculated passage between
 `<!-- astra-comparison -->` and `<!-- /astra-comparison -->`, and the text
-around it is yours. The [live report](results/astra-persistent.md) holds the first
-12 attempts and says how to continue. The
+around it is yours. The [live report](results/astra-persistent.md) holds all
+30 attempts. The
 [controlled example](examples/astra-controlled/report.md) has made-up numbers
 with failures, partial usage, a usage limit and an attempt that was never made.
 Check it from a clone:
@@ -191,8 +191,9 @@ uv run --locked python -m benchmarks.waiting.astra_report --records $example/mea
 ```
 
 Without options the command checks `results/astra-persistent/measurements.json`,
-`results/astra-persistent.md` and the project README, which the live run will
-fill. Add `--write` to replace both passages. It creates a missing report, but
+`results/astra-persistent.md` and the project README, which
+[#107](https://github.com/plezar/walkaway/issues/107) will fill. Until then, name
+the live table with `--readme benchmarks/waiting/results/astra-persistent/table.md`. Add `--write` to replace both passages. It creates a missing report, but
 the README needs the two markers first.
 
 | Exit code | Meaning |
