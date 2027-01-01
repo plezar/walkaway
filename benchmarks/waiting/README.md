@@ -230,6 +230,17 @@ models does not spend the reserve twice. Both are kept in
 each with `--through 300` and check them before longer waits. Every turn is
 checked against the frozen model and effort, and a reroute stops the run.
 
+Trials look for `codex` on a fixed search path. If that copy cannot run, for
+example while macOS holds a quarantined download, put another copy of the same
+release in a directory of its own and hand off each runner with it first:
+
+```sh
+PATH="$dir:$PATH" WAITING_BENCHMARK_CODEX_DIR="$dir" walkaway run ...  # the printed runner_command
+```
+
+`PATH` covers the quota reading, which uses the runner's own `codex`. Record the
+substitution with the results.
+
 An offline pair with scripted daemons covers each model:
 
 ```sh

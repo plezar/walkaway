@@ -3,7 +3,9 @@
 import json
 import os
 import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 from waiting_cohort import USAGE_LIMIT, write, write_correct_trial
@@ -428,3 +430,24 @@ def test_uncommitted_harness_changes_have_no_revision(tmp_path):
     git("checkout", "-q", "--", ".")
     (tmp_path / "skills/walkaway/extra.md").write_text("untracked")
     assert source_revision(tmp_path) is None
+
+
+def test_a_host_can_name_the_directory_of_the_codex_to_run(tmp_path):
+    """For a host whose usual `codex` cannot run (#108)."""
+    codex = tmp_path / "codex"
+    codex.write_text('#!/bin/sh\necho "codex-cli 9.9.9"\n')
+    codex.chmod(0o700)
+    script = (
+        "from pathlib import Path\n"
+        "from benchmarks.waiting import environment\n"
+        "print(environment.installed_versions()['codex_version'])\n"
+        "print(environment.trial_environment(Path('/trial'))['PATH'])\n"
+    )
+    version, path = subprocess.check_output(
+        [sys.executable, "-c", script],
+        env={**os.environ, "WAITING_BENCHMARK_CODEX_DIR": str(tmp_path)},
+        cwd=Path(__file__).resolve().parents[1],
+        text=True,
+    ).splitlines()
+    assert version == "codex-cli 9.9.9"
+    assert path.startswith(f"/trial/tools:{tmp_path}:/usr/bin:")
