@@ -3,7 +3,8 @@
 The gate runs before every launch. It asks the host's Codex daemon for the
 account's limits, which takes no model turn, and sleeps in the runner's own
 process until they allow the next attempt. `quota.json` holds what a restarted
-runner needs to know.
+runner needs to know. The schedules of one account also share their ceilings, so
+that a second one cannot spend the reserve of the first.
 """
 
 import statistics
@@ -126,10 +127,14 @@ def _points(samples, minutes, row):
 class Quota:
     """Admit attempts one at a time, as the account's limits allow."""
 
-    def __init__(self, read=read_account, clock=time.time, sleep=time.sleep):
+    def __init__(
+        self, read=read_account, clock=time.time, sleep=time.sleep, shared=None
+    ):
         self.read = read
         self.clock = clock
         self.sleep = sleep
+        # The directory that the schedules of one account have in common.
+        self.shared = shared
 
     def admit(self, directory, name, rows, limited, checkpoint):
         """Return once the next attempt may start, however long that takes.
@@ -186,9 +191,13 @@ class Quota:
         except codex.ERRORS as error:
             return f"The account's limits are unknown: {error}", None
 
+        if self.shared:
+            self._take_over(state, self.shared / "ceilings.json", now)
         for minutes, window in found.items():
             self._set_ceiling(state, minutes, window, now)
         write_json(directory / "quota.json", state)
+        if self.shared:
+            write_json(self.shared / "ceilings.json", state["windows"])
         samples = _samples(directory, state["attempts"], rows[0]["seconds"])
         obstacles = [
             (reason, window["resets_at"])
@@ -205,6 +214,18 @@ class Quota:
         if reading.get("ordinaryUsageAllowed") is not True:
             return "The account does not confirm that it may be used", None
         return None, None
+
+    @staticmethod
+    def _take_over(state, path, now):
+        """Adopt a lower ceiling that another schedule set for an open window."""
+        for key, other in (read_json(path) or {}).items():
+            own = state["windows"].get(key)
+            if other["resets_at"] > now and (
+                own is None
+                or own["resets_at"] <= now
+                or other["ceiling"] < own["ceiling"]
+            ):
+                state["windows"][key] = other
 
     @staticmethod
     def _set_ceiling(state, minutes, window, now):

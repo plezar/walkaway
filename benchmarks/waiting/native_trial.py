@@ -26,6 +26,7 @@ MODEL = "gpt-6-luna"
 EFFORT = "low"
 ASTRA = "gpt-6.3-astra"
 PERSISTENT = "persistent"
+SCHEDULE_EFFORT = {ASTRA: PERSISTENT, MODEL: EFFORT, "gpt-6.2-sol": "low"}
 APPROVAL = "never"
 SANDBOX = "danger-full-access"
 RPC_TIMEOUT = 15
@@ -130,7 +131,7 @@ def require_support(call, model, effort):
                 return
         cursor = page.get("nextCursor")
         if not cursor:
-            raise RuntimeError("Account does not advertise Astra Persistent")
+            raise RuntimeError("Account does not advertise requested model and effort")
 
 
 def require_settings(started, isolated, model=MODEL, effort=EFFORT):
@@ -157,9 +158,10 @@ def run(
     literal=False,
     model=MODEL,
     effort=EFFORT,
+    verify_turns=False,
 ):
-    persistent = (model, effort) == (ASTRA, PERSISTENT)
-    if not persistent and (model, effort) != (MODEL, EFFORT):
+    verify_turns = verify_turns or model != MODEL
+    if model not in SCHEDULE_EFFORT or SCHEDULE_EFFORT[model] != effort:
         raise ValueError("Unsupported waiting benchmark model and effort")
     require_python = seconds == 3600 and validation is None and not literal
     directory = directory.resolve()
@@ -207,9 +209,9 @@ def run(
             item = params.get("item", {})
             if thread is not None and params.get("threadId") == thread:
                 method = message.get("method")
-                if persistent and method == "model/rerouted":
+                if verify_turns and method == "model/rerouted":
                     raise RuntimeError("Model rerouted during trial")
-                if persistent and method in ("turn/started", "turn/completed"):
+                if verify_turns and method in ("turn/started", "turn/completed"):
                     turn = params["turn"]["id"]
                     # The daemon can flush the context after sending turn/started.
                     # Require it by completion before waiting for any Wake-up.
@@ -265,7 +267,7 @@ def run(
         socket.send(json.dumps({"method": "initialized"}))
         if call("account/read").get("account", {}).get("type") != "chatgpt":
             raise RuntimeError("Subscription authentication required")
-        if persistent:
+        if verify_turns:
             require_support(call, model, effort)
         if literal:
             read_quota("quota-before.json")
@@ -409,8 +411,9 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float, default=30)
     parser.add_argument("--strategy", choices=INSTRUCTIONS, default="native")
     parser.add_argument("--validation", choices=["idle", "active"])
+    parser.add_argument("--verify-turns", action="store_true")
     parser.add_argument("--literal", action="store_true")
-    parser.add_argument("--model", default=MODEL, choices=[MODEL, ASTRA])
+    parser.add_argument("--model", default=MODEL, choices=list(SCHEDULE_EFFORT))
     parser.add_argument("--effort", default=EFFORT, choices=[EFFORT, PERSISTENT])
     args = parser.parse_args()
     run(
@@ -421,4 +424,5 @@ if __name__ == "__main__":
         literal=args.literal,
         model=args.model,
         effort=args.effort,
+        verify_turns=args.verify_turns,
     )

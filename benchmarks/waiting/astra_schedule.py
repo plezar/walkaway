@@ -1,4 +1,7 @@
-"""Run the 30 Astra Persistent trials in order, and resume them from saved state.
+"""Run the 30 paired waiting trials in order, and resume them from saved state.
+
+A schedule covers one model at its effort, named when it starts. The finished
+Astra Persistent run and the Sol and Luna replications (#108) are such schedules.
 
 Everything a coordinator needs is in the run directory. `status` reads it and
 changes nothing. `run` recovers an open trial if its evidence allows, and then
@@ -15,13 +18,19 @@ import shlex
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import astra
-from .environment import being_observed, retire, wait_for_observer
+from .environment import (
+    being_observed,
+    codex_installation,
+    retire,
+    wait_for_observer,
+)
 from .evidence import delegated_jobs, read_events
 from .measure import original_conversation
-from .native_trial import ASTRA, PERSISTENT
+from .native_trial import SCHEDULE_EFFORT
 from .outcomes import ACCEPTED_STATES, STATUSES
 from .quota import Quota, current_pause, local_time
 from .score import conversation_error, exhausted, invocations
@@ -108,7 +117,7 @@ def reached_usage_limit(trial):
 def _settings_changed(trial, events):
     """Whether the evidence that was saved contradicts the intended settings."""
     modes = observed_modes(trial, original_conversation(events))
-    return bool(modes - {(ASTRA, PERSISTENT)}) or any(
+    return bool(modes - {astra.expected_mode(trial)}) or any(
         event["message"].get("method") == "model/rerouted" for event in events
     )
 
@@ -240,13 +249,14 @@ def runner_jobs(directory):
     ]
 
 
-def runner_command(directory, through=None):
+def runner_command(directory, model, through=None):
     command = [sys.executable, "-m", MODULE, "run", str(directory.resolve())]
+    command += ["--model", model]
     if through is not None:
         command += ["--through", str(through)]
     return shlex.join(
         [
-            *("walkaway", "run", "--label", "Astra waiting comparison"),
+            *("walkaway", "run", "--label", "Paired waiting comparison"),
             *("--policy", str(POLICY), "--", *command),
         ]
     )
@@ -306,9 +316,16 @@ def _state(directory, trials, running):
     return ("complete" if all(map(is_finished, trials)) else "ready"), None
 
 
-def summary(directory, find_jobs=runner_jobs, running=None):
-    """Describe the run and its next safe action from saved state alone."""
+def summary(directory, find_jobs=runner_jobs, running=None, model=None):
+    """Describe the run and its next safe action from saved state alone.
+
+    `model` names the model of a schedule that no runner has started yet.
+    """
     plan = saved_plan(directory)
+    if plan:
+        model, _ = astra.planned_mode(plan)
+    else:
+        model = model or (_runners(directory) or [{}])[-1].get("model")
     trials = slots(directory, plan) if plan else []
     jobs = find_jobs(directory)
     if running is None:
@@ -351,6 +368,11 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         action = "Check the finished attempts before longer waits. " + action
     if last_stop and state in ("not started", "ready"):
         action = "Make sure that the cause in `last_stop` is resolved. " + action
+    if model is None:
+        action = (
+            "Ask for the status with `--model` to get the command that starts "
+            "a schedule."
+        )
     if jobs is None:
         action = (
             "`walkaway status` failed. Check that no runner job is active. " + action
@@ -368,7 +390,7 @@ def summary(directory, find_jobs=runner_jobs, running=None):
         "scheduled": len(trials) or len(DURATIONS) * PAIRS * 2,
         "deviations": deviations(directory, trials),
         "runner_jobs": jobs,
-        "runner_command": runner_command(directory, through),
+        "runner_command": runner_command(directory, model, through) if model else None,
     }
 
 
@@ -378,11 +400,23 @@ def _runner_lock(directory):
     )
 
 
+@contextmanager
+def _only_runner(shared):
+    """Refuse a runner while one of another schedule is active on this account."""
+    if shared is None:
+        yield
+        return
+    shared.mkdir(mode=0o700, parents=True, exist_ok=True)
+    message = "A runner of another schedule is active"
+    with exclusive(shared / "runner.lock", message):
+        yield
+
+
 def _runners(directory):
     return (read_json(directory / "runners.json") or {}).get("runners", [])
 
 
-def _record_runner(directory, find_jobs, through):
+def _record_runner(directory, find_jobs, through, model):
     """Append this runner and its Delegated job to the private history."""
     active = [j["id"] for j in find_jobs(directory) or () if j["state"] == "running"]
     runner = {
@@ -390,6 +424,7 @@ def _record_runner(directory, find_jobs, through):
         "job": active[-1] if active else None,
         "started_at_ns": time.time_ns(),
         "through": through,
+        "model": model,
     }
     write_json(directory / "runners.json", {"runners": [*_runners(directory), runner]})
 
@@ -404,21 +439,23 @@ def run(
     directory,
     seed=None,
     launch=astra.attempt,
-    observe=astra.settings,
+    observe=None,
     retire=retire,
     find_jobs=runner_jobs,
     quota=None,
     through=None,
+    model=None,
 ):
     """Attempt every remaining slot once, in the frozen order.
 
     The first call freezes the order. A later one needs only the directory.
     Each launch waits until the account's quota allows it. `through` ends the
     runner after the attempts of that duration, so that they can be checked.
+    `model` is required to start a schedule, and a later call cannot change it.
     """
     if through is not None and through not in DURATIONS:
         raise ValueError(f"No attempt has a duration of {through} seconds")
-    quota = quota or Quota()
+    quota = quota or Quota(shared=codex_installation() / "waiting-benchmark")
     directory = directory.resolve()
     require_private(directory)
 
@@ -430,7 +467,7 @@ def run(
         if frozen is not None:
             admit_next()
         save_progress(True)
-        return observe(frozen)
+        return observe(frozen) if observe else astra.settings(frozen, model=model)
 
     def admit_next():
         plan = saved_plan(directory)
@@ -466,8 +503,14 @@ def run(
                 # The attempt keeps its slot. The next one waits for the reset.
                 recover(directory, slots(directory, saved_plan(directory)), retire)
 
-    with _runner_lock(directory):
+    with _runner_lock(directory), _only_runner(quota.shared):
         plan = saved_plan(directory)
+        saved = astra.planned_mode(plan)[0] if plan else None
+        if plan and model not in (None, saved):
+            raise ValueError("The saved schedule has another model")
+        model = saved or model
+        if model is None:
+            raise ValueError("Name the model of a new schedule with --model")
         if plan and seed not in (None, plan["seed"]):
             raise ValueError("The saved schedule has another seed")
         if plan:
@@ -475,7 +518,7 @@ def run(
         elif seed is None:
             seed = secrets.randbelow(2**32)
         rows = schedule(seed)
-        _record_runner(directory, find_jobs, through)
+        _record_runner(directory, find_jobs, through, model)
         try:
             if plan:
                 recover(directory, slots(directory, plan), retire)
@@ -521,6 +564,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     runner = commands.add_parser("run", help="Attempt the remaining slots in order")
     runner.add_argument("directory", type=Path)
+    runner.add_argument("--model", choices=list(SCHEDULE_EFFORT))
     runner.add_argument("--seed", type=int, help="Freeze this order on the first run")
     runner.add_argument(
         "--through",
@@ -530,6 +574,11 @@ def main(argv=None):
     )
     status = commands.add_parser("status", help="Show the state and the next action")
     status.add_argument("directory", type=Path)
+    status.add_argument(
+        "--model",
+        choices=list(SCHEDULE_EFFORT),
+        help="The model of a schedule that has not started",
+    )
     closing = commands.add_parser("reconcile", help="Close what a review settled")
     closing.add_argument("directory", type=Path)
     closing.add_argument("note", help="What you found. It stays private.")
@@ -539,14 +588,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.command == "run":
         try:
-            run(args.directory, args.seed, through=args.through)
+            run(args.directory, args.seed, through=args.through, model=args.model)
         except (OSError, RuntimeError, ValueError) as error:
             print(f"Stopped: {error}", file=sys.stderr)
             print(json.dumps(summary(args.directory, running=False), indent=2))
             return 1
         print(json.dumps(summary(args.directory, running=False), indent=2))
     elif args.command == "status":
-        print(json.dumps(summary(args.directory), indent=2))
+        print(json.dumps(summary(args.directory, model=args.model), indent=2))
     elif args.command == "reconcile":
         for name in reconcile(args.directory, args.note):
             print(f"Closed {name}")

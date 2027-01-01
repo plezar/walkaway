@@ -1,4 +1,7 @@
-"""Rebuild the Astra comparison of the README and its report from public records.
+"""Rebuild a waiting comparison's table and report from its public records.
+
+The records of the Astra Persistent run are the default. Name other files for a
+Sol or Luna cohort (#108).
 
 Both pages hold a passage between two markers that this module calculates.
 Without `--write` it changes nothing and fails if either passage differs from
@@ -27,7 +30,7 @@ from .astra_schedule import (
 from .comparison import SETTING_PATTERNS, measurement, summary_median
 from .delegation import COUNTS
 from .findings import exact, minutes, number, signed, table
-from .native_trial import ASTRA, PERSISTENT
+from .native_trial import ASTRA, SCHEDULE_EFFORT
 from .outcomes import (
     JOB_STATES,
     STATUSES,
@@ -36,6 +39,7 @@ from .outcomes import (
     failure_reasons,
 )
 from .report import EFFORT_PATTERN, MODEL_PATTERN, STRATEGY_LABELS
+from .transcript import WAITED_BY
 
 ROOT = Path(__file__).resolve().parents[2]
 COHORT = ROOT / "benchmarks/waiting/results/astra-persistent"
@@ -79,6 +83,7 @@ PUBLIC_TEXT = {
     "cause": one_of(DRIFT, REVIEWED, UNSTARTED, INTERRUPTED, USAGE_LIMIT),
     "submission_timing": "consistent|ambiguous|contradicted",
     "conversation_error": "usage_limit|other",
+    "waited_by": one_of(*WAITED_BY),
 }
 
 
@@ -109,7 +114,7 @@ def unexpected_text(value, field="", path="records"):
     return [] if pattern and re.fullmatch(pattern, value) else [path]
 
 
-def _attempt_contradictions(row, slot):
+def _attempt_contradictions(row, slot, mode):
     """Say what in one attempt cannot be true, whatever happened in it."""
     usage = row["usage"]
     cached, uncached, total_input, output = (usage[key] for key in TOKENS)
@@ -164,10 +169,7 @@ def _attempt_contradictions(row, slot):
         (
             "a verified attempt had other settings",
             row["verified"] is True
-            and any(
-                (turn["model"], turn["effort"]) != (ASTRA, PERSISTENT)
-                for turn in row["turns"]
-            ),
+            and any((turn["model"], turn["effort"]) != mode for turn in row["turns"]),
         ),
         ("its failure reasons do not follow", row["failure_reasons"] not in allowed),
     )
@@ -179,6 +181,10 @@ def contradictions(records):
     if places := unexpected_text(records):
         # Name the place only. The text may be private.
         return [f"{place}: unexpected text" for place in places]
+    settings = records["configuration"]
+    mode = (settings.get("model"), settings.get("effort"))
+    if mode not in SCHEDULE_EFFORT.items():
+        return ["configuration: no model and effort of these comparisons"]
     slots = records["assignments"]
     expected = {
         (seconds, block, strategy)
@@ -194,7 +200,7 @@ def contradictions(records):
     problems = [
         problem
         for row in rows
-        for problem in _attempt_contradictions(row, by_number.get(row["trial"]))
+        for problem in _attempt_contradictions(row, by_number.get(row["trial"]), mode)
     ]
     if len({row["trial"] for row in rows}) != len(rows):
         problems.append("trials: an attempt is listed twice")
@@ -271,6 +277,23 @@ def configuration_text(records):
         f" with app server {or_unknown(settings.get('daemon_version'))},"
         f" {or_unknown(settings.get('walkaway_version'))}"
     )
+
+
+def cohort_label(settings):
+    return (
+        f"{or_unknown(settings.get('model'))} at {or_unknown(settings.get('effort'))}"
+    )
+
+
+def title(records):
+    settings = records["configuration"]
+    model = settings["model"]
+    name = (
+        "Astra Persistent"
+        if model == ASTRA
+        else f"{model} at effort {settings['effort']}"
+    )
+    return f"# Native Codex and Walkaway on {name}"
 
 
 def notice(records):
@@ -556,10 +579,19 @@ def how_to_check(records):
     """Give the command for the published pages. An example has its own."""
     if records.get("controlled") is True:
         return []
+    command = CHECK
+    settings = records["configuration"]
+    if settings["model"] != ASTRA:
+        cohort = f"benchmarks/waiting/results/{settings['model']}-{settings['effort']}"
+        command = command.replace(
+            "astra_report\n",
+            f"astra_report \\\n  --records {cohort}/measurements.json \\\n"
+            f"  --report {cohort}.md --readme {cohort}/table.md\n",
+        )
     return [
         "## Check these numbers",
         (
-            f"From the root of a clone, offline and without an account:\n\n{CHECK}\n\n"
+            f"From the root of a clone, offline and without an account:\n\n{command}\n\n"
             "It fails if this page or the README differs from the records. Name"
             " other files with `--records`, `--report` and `--readme`."
         ),
@@ -677,7 +709,7 @@ def main(argv=None):
         "--write",
         action="store_true",
         help="Replace the passage between the markers on both pages. A missing"
-        " report is created.",
+        " page is created.",
     )
     args = parser.parse_args(argv)
     try:
@@ -697,8 +729,8 @@ def main(argv=None):
         }
         pages = {}
         for page in passages:
-            if page == args.report and args.write and not page.exists():
-                text = f"# Native Codex and Walkaway on Astra Persistent\n\n{START}\n{END}\n"
+            if args.write and not page.exists():
+                text = f"{title(records)}\n\n{START}\n{END}\n"
             else:
                 text = page.read_text()
             try:

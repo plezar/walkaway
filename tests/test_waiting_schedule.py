@@ -27,17 +27,18 @@ from waiting_cohort import (
 from benchmarks.waiting import astra, astra_schedule, environment
 from benchmarks.waiting.quota import Quota
 
+ASTRA = {"model": "gpt-6.3-astra", "effort": "persistent"}
 FROZEN = {
+    **ASTRA,
     "codex_version": "codex-cli 0.179.0",
     "daemon_version": "0.179.0",
     "prompts": {
         strategy: astra.comparison_prompt(strategy) for strategy in astra.STRATEGIES
     },
 }
-ASTRA = {"model": "gpt-6.3-astra", "effort": "persistent"}
 
 
-def write_contexts(trial, turns, effort="persistent"):
+def write_contexts(trial, turns, effort="persistent", model=ASTRA["model"]):
     path = trial / "codex/sessions/rollout-simulated.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
@@ -45,7 +46,7 @@ def write_contexts(trial, turns, effort="persistent"):
         *(
             {
                 "type": "turn_context",
-                "payload": {"turn_id": turn, **ASTRA, "effort": effort},
+                "payload": {"turn_id": turn, "model": model, "effort": effort},
             }
             for turn in turns
         ),
@@ -53,8 +54,8 @@ def write_contexts(trial, turns, effort="persistent"):
     path.write_text("".join(json.dumps(line) + "\n" for line in lines))
 
 
-def write_astra_trial(trial, index, row):
-    """A correct attempt whose every turn ran on Astra Persistent."""
+def write_astra_trial(trial, index, row, settings=ASTRA):
+    """A correct attempt whose every turn ran on the given model and effort."""
     if trial.exists():
         trial.rmdir()
     write_correct_trial(trial, index, row)
@@ -62,11 +63,11 @@ def write_astra_trial(trial, index, row):
     rewrite(
         trial / "trial.json",
         lambda saved: saved.update(
-            model="gpt-6.3-astra", reasoning_effort="persistent"
+            model=settings["model"], reasoning_effort=settings["effort"]
         ),
     )
     turns = ["first", "woken"] if row["strategy"] == "walkaway" else ["first"]
-    write_contexts(trial, turns)
+    write_contexts(trial, turns, **settings)
     ending = iter(turns)
     events = []
     started = set()
@@ -164,7 +165,10 @@ class Run:
     def launch(self, trial, seconds, strategy, frozen):
         self.launched.append((trial.name, seconds))
         index = int(trial.name[:2])
-        write_astra_trial(trial, index, {"seconds": seconds, "strategy": strategy})
+        row = {"seconds": seconds, "strategy": strategy}
+        # Like a real launch, run whatever the schedule froze.
+        settings = {key: frozen.get(key, ASTRA[key]) for key in ASTRA}
+        write_astra_trial(trial, index, row, settings)
         self.outcomes.get(index, lambda trial: None)(trial)
 
     @property
@@ -178,10 +182,11 @@ class Run:
         return Quota(lambda: ample_quota(clock()), clock, sleep)
 
     def start(self, **options):
+        options.setdefault("model", ASTRA["model"])
+        options.setdefault("observe", lambda frozen: dict(self.environment))
         astra_schedule.run(
             self.directory,
             launch=self.launch,
-            observe=lambda frozen: dict(self.environment),
             retire=self.retired.append,
             find_jobs=lambda directory: self.jobs,
             quota=self.quota,
@@ -189,7 +194,9 @@ class Run:
         )
 
     def status(self):
-        return astra_schedule.summary(self.directory, lambda directory: self.jobs)
+        return astra_schedule.summary(
+            self.directory, lambda directory: self.jobs, model=ASTRA["model"]
+        )
 
     def reconcile(self, note):
         return astra_schedule.reconcile(self.directory, note, self.retired.append)
@@ -333,6 +340,7 @@ def test_restart_between_trials_continues_at_the_next_slot(run):
             run.retired.append,
             lambda directory: [],
             run.quota,
+            model=ASTRA["model"],
         )
     assert run.status()["state"] == "ready"
     run.start()
@@ -744,6 +752,8 @@ def test_fresh_coordinator_reads_the_status_from_the_command_line(run):
             "benchmarks.waiting.astra_schedule",
             "status",
             str(run.directory),
+            "--model",
+            "gpt-6.2-sol",
         ],
         capture_output=True,
         text=True,
@@ -753,6 +763,7 @@ def test_fresh_coordinator_reads_the_status_from_the_command_line(run):
     assert status["state"] == "not started"
     assert "walkaway run" in status["runner_command"]
     assert str(run.directory.resolve()) in status["runner_command"]
+    assert "--model gpt-6.2-sol" in status["runner_command"]
     assert not list(run.directory.iterdir())  # Looking changes nothing.
 
 
@@ -764,3 +775,96 @@ def test_prompts_never_reveal_the_duration(run):
         prompt = astra.comparison_prompt(row["strategy"])
         assert str(row["seconds"]) not in prompt
         assert "minute" not in prompt
+
+
+@pytest.mark.parametrize("model", ["gpt-6.2-sol", "gpt-6-luna"])
+def test_replication_checks_both_turns_against_the_frozen_model(tmp_path, model):
+    trial = tmp_path / "01-walkaway"
+    write_astra_trial(trial, 1, {"seconds": 120, "strategy": "walkaway"})
+    config = {"model": model, "effort": "low"}
+    write(tmp_path / "plan.json", {"configuration": config})
+    assert not astra.turn_evidence(trial)[0]
+    rewrite(
+        trial / "trial.json",
+        lambda saved: saved.update(model=model, reasoning_effort="low"),
+    )
+    path = trial / "codex/sessions/rollout-simulated.jsonl"
+    write_contexts(trial, ["first", "woken"], effort="low")
+    path.write_text(path.read_text().replace(ASTRA["model"], model, 1))
+    assert not astra.turn_evidence(trial)[0]
+    path.write_text(path.read_text().replace(ASTRA["model"], model))
+    assert astra.turn_evidence(trial)[0]
+
+
+LOW_EFFORT = ["gpt-6.2-sol", "gpt-6-luna"]
+
+
+@pytest.fixture
+def real_settings(monkeypatch):
+    """Let the schedule observe its own settings, on a pretend installation."""
+    monkeypatch.setattr(astra, "configuration", lambda frozen=None: dict(FROZEN))
+    return {"observe": None}
+
+
+@pytest.mark.parametrize("model", LOW_EFFORT)
+def test_low_effort_schedule_pins_its_model_and_resumes_without_a_repeat(
+    run, real_settings, model
+):
+    def during_wait(trial):
+        kill_observer(trial)
+        interrupt(trial)
+
+    run.outcomes = {2: during_wait}
+    with pytest.raises(KeyboardInterrupt):
+        run.start(seed=11, model=model, **real_settings)
+    assert f"--model {model}" in run.status()["runner_command"]
+    run.start(model=None, **real_settings)  # The saved plan names the model.
+    assert run.launched == run.slots()
+    saved = json.loads((run.directory / "plan.json").read_text())["configuration"]
+    assert (saved["model"], saved["effort"]) == (model, "low")
+    report = astra_schedule.export(run.directory, run.directory / "public.json")
+    assert {
+        (turn["model"], turn["effort"])
+        for row in report["trials"]
+        for turn in row["turns"]
+    } == {(model, "low")}
+    assert report["reconciliation"]["correct"] == 29
+
+
+def test_a_resumed_schedule_refuses_another_model(run, real_settings):
+    run.start(seed=7, through=120, model="gpt-6.2-sol", **real_settings)
+    with pytest.raises(ValueError, match="another model"):
+        run.start(model="gpt-6-luna", **real_settings)
+    assert len(run.launched) == 6
+
+
+def test_a_new_schedule_has_to_name_its_model(run):
+    """Without one, a forgotten option would repeat the finished Astra run."""
+    with pytest.raises(ValueError, match="--model"):
+        run.start(seed=7, model=None)
+    assert not run.launched
+    assert not (run.directory / "plan.json").exists()
+    status = astra_schedule.summary(run.directory, lambda directory: [])
+    assert status["runner_command"] is None
+    assert "--model" in status["next_action"]
+
+
+@pytest.mark.parametrize("model", LOW_EFFORT)
+@pytest.mark.parametrize("change", ["effort", "reroute"])
+def test_changed_low_effort_settings_hold_the_run(run, real_settings, model, change):
+    def stop(trial):
+        kill_observer(trial)
+        if change == "effort":
+            write_contexts(trial, ["first"], "medium", model)
+        else:
+            events = read_events(trial)
+            rerouted = {"method": "model/rerouted", "params": {"threadId": THREAD}}
+            write_events(trial, [*events, {"at_ns": 0, "message": rerouted}])
+        raise ValueError("The attempt could not be verified")
+
+    run.outcomes = {1: stop}
+    with pytest.raises(ValueError, match="verified"):
+        run.start(seed=7, model=model, **real_settings)
+    with pytest.raises(astra_schedule.Held, match="settings"):
+        run.start(model=None, **real_settings)
+    assert len(run.launched) == 1

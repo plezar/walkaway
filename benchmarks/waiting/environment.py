@@ -228,7 +228,14 @@ def wait_for_observer(directory):
 
 
 def launch(
-    directory, seconds, strategy, *, validation=None, literal=False, frozen=None
+    directory,
+    seconds,
+    strategy,
+    *,
+    validation=None,
+    literal=False,
+    frozen=None,
+    verify_turns=False,
 ):
     """Run one trial, after checking its running daemon against a frozen plan."""
     directory = directory.resolve()
@@ -247,6 +254,8 @@ def launch(
         ]
         if frozen and "model" in frozen and "effort" in frozen:
             args.extend(["--model", frozen["model"], "--effort", frozen["effort"]])
+        if verify_turns:
+            args.append("--verify-turns")
         if literal:
             args.append("--literal")
         if validation:

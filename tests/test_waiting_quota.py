@@ -2,7 +2,9 @@
 
 import json
 import shlex
+import tempfile
 from itertools import pairwise
+from pathlib import Path
 
 import pytest
 from test_waiting_schedule import Run, kill_observer, reach_usage_limit
@@ -71,6 +73,7 @@ class QuotaRun(Run):
         self.usual = {FIVE_HOURS: 1, WEEK: 0}
         self.launch_times = []
         self.pauses = []
+        self.shared = None
 
     @property
     def quota(self):
@@ -79,6 +82,7 @@ class QuotaRun(Run):
             read=self.account.read,
             clock=lambda: self.account.now,
             sleep=self.account.sleep,
+            shared=self.shared,
         )
 
     def launch(self, trial, seconds, strategy, frozen):
@@ -400,3 +404,45 @@ def test_policy_wakes_the_coordinator_when_the_runner_ends(run, tmp_path_factory
     for exit_code in (0, 1, -9, None):  # Complete, stopped, killed, not started.
         lifecycle.save(home, {**job, "state": "failed", "exit_code": exit_code})
         assert check()
+
+
+def two_schedules(tmp_path):
+    """The schedules of two models, on one account of one host."""
+    first, second = (QuotaRun(Path(tempfile.mkdtemp(dir=tmp_path))) for _ in range(2))
+    first.shared = second.shared = tmp_path / "shared"
+    second.account = first.account
+    return first, second
+
+
+def ceiling(run):
+    saved = json.loads((run.directory / "quota.json").read_text())
+    return saved["windows"][str(FIVE_HOURS)]["ceiling"]
+
+
+def test_another_schedule_cannot_raise_the_ceiling_of_a_window(tmp_path):
+    first, second = two_schedules(tmp_path)
+    account = first.account
+    account.used[FIVE_HOURS] = 20  # The ceiling of this window is 60%.
+    first.start(seed=7, through=120)
+    account.used[FIVE_HOURS] = 40
+    second.start(seed=7, through=120)
+    assert ceiling(second) == 60
+    # The other way around, in a window that the second schedule saw first.
+    account.pass_time(5 * HOUR)
+    second.start(through=300)  # Unused so far, so the ceiling is 50%.
+    account.used[FIVE_HOURS] = 30
+    first.start(through=300)
+    assert ceiling(first) == 50
+
+
+def test_only_one_schedule_runs_at_a_time(tmp_path):
+    first, second = two_schedules(tmp_path)
+
+    def start_the_other(trial):
+        with pytest.raises(RuntimeError, match="another schedule"):
+            second.start(seed=7)
+
+    first.outcomes = {1: start_the_other}
+    first.start(seed=7, through=120)
+    assert len(first.launched) == 6
+    assert not second.launched

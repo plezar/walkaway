@@ -77,15 +77,16 @@ so use the home folder for a run that spans days.
 
 ```sh
 schedule=$(mktemp -d "$HOME/astra-run.XXXXXX")
-uv run --locked python -m benchmarks.waiting.astra_schedule status "$schedule"
+uv run --locked python -m benchmarks.waiting.astra_schedule status "$schedule" --model gpt-6.3-astra
 ```
 
-The status gives the state, the counts of finished attempts, the open attempt,
+A schedule covers one model at its effort, and `--model` names it until the
+first runner has started. The status gives the state, the counts of finished attempts, the open attempt,
 the next slot, the Delegated jobs of this run with their exit codes, why the
 last runner stopped, and the `next_action`. It changes nothing. When it says to hand off the runner, run
 the printed `runner_command` from the repository root, in the coordinator's own
-Conversation. The first handoff freezes a random order in `plan.json`. Add
-`--seed` to choose it.
+Conversation. The first handoff freezes the model, effort and a random order in
+`plan.json`. Add `--seed` to choose the order.
 
 One runner can be active in a directory. If the reply to a handoff was lost,
 check the status, which finds the job by its command. A second runner exits
@@ -204,6 +205,69 @@ the README needs the two markers first.
 
 The check cannot find a scoring mistake, because it starts from the exported
 outcomes. It also does not read the text outside the markers.
+
+### Sol and Luna at Low effort
+
+[#108](https://github.com/plezar/walkaway/issues/108) repeats the Astra study
+with `gpt-6.2-sol` and `gpt-6-luna`, both at effort low. Task, prompts, hidden
+durations, isolation, randomization and scoring are those of the Astra run. Each
+model is its own 30-trial schedule in its own directory, made and resumed as
+above:
+
+```sh
+sol=$(mktemp -d "$HOME/sol-run.XXXXXX")
+luna=$(mktemp -d "$HOME/luna-run.XXXXXX")
+uv run --locked python -m benchmarks.waiting.astra_schedule status "$sol" --model gpt-6.2-sol
+uv run --locked python -m benchmarks.waiting.astra_schedule status "$luna" --model gpt-6-luna
+```
+
+Both launch from one worktree at one commit. Only one runner of either schedule
+can be active, and they share the ceilings of each quota window, so switching
+models does not spend the reserve twice. Both are kept in
+`waiting-benchmark/` under the Codex home. Run the 2 and 5 minute attempts of
+each with `--through 300` and check them before longer waits. Every turn is
+checked against the frozen model and effort, and a reroute stops the run.
+
+An offline pair with scripted daemons covers each model:
+
+```sh
+uv run --locked pytest -q tests/test_waiting_astra.py -k low_effort
+```
+
+Export each schedule to `results/<model>-low/measurements.json`, then write its
+report and table, and the page that sets all three cohorts side by side:
+
+```sh
+cohort=benchmarks/waiting/results/gpt-6.2-sol-low  # or gpt-6-luna-low
+uv run --locked python -m benchmarks.waiting.astra_schedule export "$sol" $cohort/measurements.json
+uv run --locked python -m benchmarks.waiting.astra_report --write \
+  --records $cohort/measurements.json --report $cohort.md --readme $cohort/table.md
+uv run --locked python -m benchmarks.waiting.model_comparison --write
+```
+
+Without `--write` the last two commands change nothing and fail if a page
+differs from the records. The comparison covers
+`results/low-effort-replication.md`.
+
+#### How an agent waited
+
+Each native record has a `waiting` entry, read from the Conversation's private
+transcript. `calls` counts the tool calls after the launch that belong to the
+wait. Each is a separate model request. `polling_calls` counts the invocations
+that polled, including the launch. One script that polls in a loop counts once.
+
+| `waited_by` | Meaning |
+| --- | --- |
+| `single_poll` | One invocation polled until the result, and nothing else. Astra Persistent did this |
+| `poll_and_other_calls` | One invocation polled, and the model made other calls too |
+| `repeated_polls` | The model was asked again to go on polling |
+| `blocking_call` | The launching call returned only with the result, without polling |
+| `no_poll` | Other calls only, such as sleeps or looks at the file |
+| `no_wait` | The turn ended while the command was running |
+| `unknown` | No usable transcript |
+
+The labels come from patterns in the tool calls. Read the transcripts as well
+before reporting a strategy.
 
 ## Native Codex waiting probes
 

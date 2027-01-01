@@ -316,6 +316,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 12.22678653
     },
     {
@@ -432,6 +433,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 3.907924453
     },
     {
@@ -570,6 +577,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 35.158647137
     },
     {
@@ -686,6 +694,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 5.413293106
     },
     {
@@ -802,6 +816,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "poll_and_other_calls",
+        "calls": 2,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 4.455214448
     },
     {
@@ -936,6 +956,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 33.275340657
     },
     {
@@ -1074,6 +1095,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 8.245716197
     },
     {
@@ -1190,6 +1212,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 5.804134506
     },
     {
@@ -1328,6 +1356,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 8.209455093
     },
     {
@@ -1444,6 +1473,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 4.412825829
     },
     {
@@ -1582,6 +1617,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 7.857034269
     },
     {
@@ -1698,6 +1734,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 4.563124512
     },
     {
@@ -1814,6 +1856,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 4.146205177
     },
     {
@@ -1952,6 +2000,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 26.60515112
     },
     {
@@ -2090,6 +2139,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 9.524387047
     },
     {
@@ -2206,6 +2256,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 3.619450175
     },
     {
@@ -2344,6 +2400,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 30.073872995
     },
     {
@@ -2460,6 +2517,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 3.930174157
     },
     {
@@ -2576,6 +2639,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 5.412206522
     },
     {
@@ -2714,6 +2783,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 9.044415226
     },
     {
@@ -2852,6 +2922,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 26.343974606
     },
     {
@@ -2968,6 +3039,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 7.344388396
     },
     {
@@ -3106,6 +3183,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 27.049129163
     },
     {
@@ -3222,6 +3300,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 6.040157311
     },
     {
@@ -3360,6 +3444,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 10.95783216
     },
     {
@@ -3476,6 +3561,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 5.816236327
     },
     {
@@ -3614,6 +3705,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 15.704331402
     },
     {
@@ -3730,6 +3822,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 4.771826955
     },
     {
@@ -3868,6 +3966,7 @@
       ],
       "verified": true,
       "wake_up_observed": true,
+      "waiting": null,
       "response_seconds": 23.57627621
     },
     {
@@ -3984,6 +4083,12 @@
       ],
       "verified": true,
       "wake_up_observed": false,
+      "waiting": {
+        "waited_by": "single_poll",
+        "calls": 1,
+        "polling_calls": 1,
+        "looped": true
+      },
       "response_seconds": 5.211863031
     }
   ],

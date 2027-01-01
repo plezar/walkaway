@@ -1,29 +1,51 @@
-"""Run one isolated GPT-6.3 Astra Persistent pair, or export a pair or schedule."""
+"""Run one isolated native and Walkaway pair, or export a pair or schedule.
+
+The model is GPT-6.3 Astra Persistent unless `--model` names another one that
+the study covers.
+"""
 
 import argparse
 import json
 import subprocess
+from functools import partial
 from pathlib import Path
 
 from .comparison import environment_stops, public_configuration, record
 from .environment import EnvironmentDrift, launch
 from .evidence import read_check, read_events
 from .measure import original_conversation
-from .native_trial import ASTRA, PERSISTENT, comparison_prompt
+from .native_trial import ASTRA, SCHEDULE_EFFORT, comparison_prompt
 from .outcomes import UNVERIFIED_CONFIGURATION, count_outcomes, handoffs
 from .report import EFFORT_PATTERN, MODEL_PATTERN, safe_setting
 from .stage import assignments, configuration, run_stage, save_failure, trial_directory
 from .storage import read_json, write_json
-from .transcript import contexts_for, scripted_polls
+from .transcript import contexts_for, scripted_polls, waiting
 
 STRATEGIES = ("native", "walkaway")
 
 
-def settings(frozen=None):
+def planned_mode(plan):
+    """Return the model and effort of a plan. Astra's, unless it names others."""
+    config = (plan or {}).get("configuration", {})
+    model = config.get("model", ASTRA)
+    if (
+        model not in SCHEDULE_EFFORT
+        or config.get("effort", SCHEDULE_EFFORT[model]) != SCHEDULE_EFFORT[model]
+    ):
+        raise ValueError("Unsupported frozen model or effort")
+    return model, SCHEDULE_EFFORT[model]
+
+
+def expected_mode(trial):
+    return planned_mode(read_json(trial.parent / "plan.json"))
+
+
+def settings(frozen=None, *, model=None):
+    model = model or (frozen or {}).get("model", ASTRA)
     return {
         **configuration(frozen),
-        "model": ASTRA,
-        "effort": PERSISTENT,
+        "model": model,
+        "effort": SCHEDULE_EFFORT[model],
         "prompts": {strategy: comparison_prompt(strategy) for strategy in STRATEGIES},
     }
 
@@ -70,9 +92,10 @@ def turn_evidence(trial):
         turns = [contexts.get(turn, (None, None)) for turn in started]
         observed = read_json(trial / "observation.json") or {}
         launched = read_json(trial / "trial.json") or {}
+        model, effort = expected_mode(trial)
         required = {
-            "model": ASTRA,
-            "reasoning_effort": PERSISTENT,
+            "model": model,
+            "reasoning_effort": effort,
             "subscription": True,
         }
 
@@ -84,7 +107,7 @@ def turn_evidence(trial):
             and all(started)
             and referenced.issubset(started)
             and started == ended == list(contexts)
-            and all(mode == (ASTRA, PERSISTENT) for mode in turns)
+            and all(mode == (model, effort) for mode in turns)
             and not any(m.get("method") == "model/rerouted" for m in history)
         )
         return verified, turns, history
@@ -94,7 +117,7 @@ def turn_evidence(trial):
 
 def attempt(trial, seconds, strategy, frozen):
     try:
-        launch(trial, seconds, strategy, literal=True, frozen=frozen)
+        launch(trial, seconds, strategy, literal=True, frozen=frozen, verify_turns=True)
     except EnvironmentDrift:
         raise
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -105,16 +128,16 @@ def attempt(trial, seconds, strategy, frozen):
         ) from error
     verified, _, _ = turn_evidence(trial)
     if not verified:
-        raise ValueError(f"{trial.name}: unverifiable Astra Persistent turn")
+        raise ValueError(f"{trial.name}: unverifiable model or effort")
 
 
-def run(directory, seed, seconds):
+def run(directory, seed, seconds, model=None):
     run_stage(
         directory,
         seed,
         seconds,
         attempt,
-        settings,
+        partial(settings, model=model),
         (seconds,),
         schedule=schedule(seed, seconds),
     )
@@ -166,13 +189,13 @@ def measurement(trial, index, assignment):
     row["verified"] = verified
     observed = row["observed_choices"]["wake_up"]
     row["wake_up_observed"] = bool(observed) if observed is not None else None
+    events, _ = read_events(trial / "events.jsonl")
+    conversation = original_conversation(events)
     waits = row["observed_waits"]
     if waits["terminal_polls"] is not None:
         # The stream can miss polls that a script made.
-        events, _ = read_events(trial / "events.jsonl")
         waits["terminal_polls"] = max(
-            waits["terminal_polls"],
-            scripted_polls(trial, original_conversation(events)),
+            waits["terminal_polls"], scripted_polls(trial, conversation)
         )
     usage = row["usage"]
     # Luna’s reference rates do not apply to the new cohort.
@@ -185,6 +208,11 @@ def measurement(trial, index, assignment):
         cached + uncached if None not in (cached, uncached) else None
     )
     checked = read_check(trial, literal=True)
+    row["waiting"] = (
+        waiting(trial, conversation, checked.get("available_at_ns"))
+        if row["strategy"] == "native"
+        else None
+    )
     row["response_seconds"] = (
         (checked["attempts"][0]["written_at_ns"] - checked["available_at_ns"]) / 1e9
         if row["status"] == "correct"
@@ -220,8 +248,9 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--seconds", type=int, default=120)
     parser.add_argument("--export", type=Path)
+    parser.add_argument("--model", choices=list(SCHEDULE_EFFORT))
     args = parser.parse_args()
     if args.export:
         export(args.directory, args.export)
     else:
-        run(args.directory, args.seed, args.seconds)
+        run(args.directory, args.seed, args.seconds, args.model)

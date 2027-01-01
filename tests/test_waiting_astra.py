@@ -25,23 +25,25 @@ from benchmarks.waiting import astra, environment
 
 
 class PersistentDaemon(Daemon):
-    resumed_effort = "persistent"
+    model = "gpt-6.3-astra"
+    effort = "persistent"
+    # What the Wake-up turn runs on, if not the same.
+    resumed_effort = ...
+    rerouted = False
 
     def reply(self, method):
         if method == "model/list":
             return {
                 "data": [
                     {
-                        "model": "gpt-6.3-astra",
-                        "supportedReasoningEfforts": [
-                            {"reasoningEffort": "persistent"}
-                        ],
+                        "model": self.model,
+                        "supportedReasoningEfforts": [{"reasoningEffort": self.effort}],
                     }
                 ]
             }
         result = super().reply(method)
         if method == "thread/start":
-            result.update(model="gpt-6.3-astra", reasoningEffort="persistent")
+            result.update(model=self.model, reasoningEffort=self.effort)
         return result
 
     def notify(self, method, **params):
@@ -50,7 +52,7 @@ class PersistentDaemon(Daemon):
         params.setdefault("turnId", getattr(self, "current", "first"))
         super().notify(method, **params)
 
-    def step(self, turn, *actions, effort="persistent"):
+    def step(self, turn, *actions, effort=...):
         self.current = turn
         self.items += 1
         path = self.trial / "codex/sessions/rollout-test.jsonl"
@@ -69,8 +71,8 @@ class PersistentDaemon(Daemon):
                         "type": "turn_context",
                         "payload": {
                             "turn_id": turn,
-                            "model": "gpt-6.3-astra",
-                            "effort": effort,
+                            "model": self.model,
+                            "effort": self.effort if effort is ... else effort,
                         },
                     }
                 ),
@@ -119,9 +121,15 @@ def agent(daemon):
     daemon.step("first", delegate)
     daemon.await_result()
     write(daemon.trial / f"walkaway-state/{JOB}.json", delegated(thread=daemon.thread))
+
+    def wake():
+        daemon.says(WAKE_MESSAGE, "woken")
+        if daemon.rerouted:
+            daemon.notify("model/rerouted", fromModel=daemon.model, toModel="other")
+
     daemon.step(
         "woken",
-        lambda: daemon.says(WAKE_MESSAGE, "woken"),
+        wake,
         daemon.follow_up,
         effort=daemon.resumed_effort,
     )
@@ -152,8 +160,8 @@ def serve_pair(root, monkeypatch, script=agent):
             tempfile.TemporaryDirectory(dir="/tmp") as sockets,
         ):
             config = tomllib.loads((trial / "codex/config.toml").read_text())
-            assert config["model"] == "gpt-6.3-astra"
-            assert config["model_reasoning_effort"] == "persistent"
+            assert config["model"] == PersistentDaemon.model
+            assert config["model_reasoning_effort"] == PersistentDaemon.effort
             assert (
                 not {
                     "CODEX_THREAD_ID",
@@ -394,3 +402,46 @@ def test_unverified_wake_up_stops_before_native(machine, monkeypatch, effort):
     assert report["trials"][0]["turns"][1]["effort"] == effort
     events = read_events(directory / "01-walkaway")
     assert all("task.py submit " not in str(e) for e in events)
+
+
+LOW_EFFORT = ["gpt-6.2-sol", "gpt-6-luna"]
+
+
+def serve_as(monkeypatch, model):
+    monkeypatch.setattr(PersistentDaemon, "model", model)
+    monkeypatch.setattr(PersistentDaemon, "effort", "low")
+
+
+@pytest.mark.parametrize("model", LOW_EFFORT)
+def test_low_effort_pair_pins_and_verifies_every_turn(machine, monkeypatch, model):
+    directory = serve_pair(machine, monkeypatch)
+    serve_as(monkeypatch, model)
+    astra.run(directory, 7, 1, model=model)
+    report = astra.export(directory, machine / "public.json")
+    native, walkaway = sorted(report["trials"], key=lambda row: row["strategy"])
+    assert native["status"] == walkaway["status"] == "correct"
+    assert native["verified"] and walkaway["verified"]
+    assert walkaway["turns"] == [{"model": model, "effort": "low"}] * 2
+    assert report["configuration"]["model"] == model
+    assert report["configuration"]["effort"] == "low"
+    assert report["configuration"]["prompts"] == {
+        strategy: astra.comparison_prompt(strategy)
+        for strategy in ("native", "walkaway")
+    }
+
+
+@pytest.mark.parametrize(
+    "change", [{"resumed_effort": "medium"}, {"rerouted": True}], ids=str
+)
+@pytest.mark.parametrize("model", LOW_EFFORT)
+def test_drifted_wake_up_stops_the_low_effort_pair(machine, monkeypatch, model, change):
+    directory = serve_pair(machine, monkeypatch)
+    serve_as(monkeypatch, model)
+    for name, value in change.items():
+        monkeypatch.setattr(PersistentDaemon, name, value)
+    with pytest.raises(ValueError, match="01-walkaway"):
+        astra.run(directory, 7, 1, model=model)
+    assert not (directory / "02-native").exists()
+    report = astra.export(directory, machine / "public.json")
+    assert report["trials"][0]["verified"] is False
+    assert report["trials"][0]["status"] == "unresolved"
