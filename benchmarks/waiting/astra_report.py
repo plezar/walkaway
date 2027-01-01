@@ -45,7 +45,8 @@ ROOT = Path(__file__).resolve().parents[2]
 COHORT = ROOT / "benchmarks/waiting/results/astra-persistent"
 START = "<!-- astra-comparison -->"
 END = "<!-- /astra-comparison -->"
-CHECK = "```sh\nuv run --locked python -m benchmarks.waiting.astra_report\n```"
+CHECK_LINE = "uv run --locked python -m benchmarks.waiting.astra_report"
+CHECK = f"```sh\n{CHECK_LINE}\n```"
 NOTHING = "—"
 UNKNOWN = "Unknown"
 TOKENS = (
@@ -579,20 +580,21 @@ def how_to_check(records):
     """Give the command for the published pages. An example has its own."""
     if records.get("controlled") is True:
         return []
-    command = CHECK
+    command, other = CHECK, "the README"
     settings = records["configuration"]
     if settings["model"] != ASTRA:
         cohort = f"benchmarks/waiting/results/{settings['model']}-{settings['effort']}"
-        command = command.replace(
-            "astra_report\n",
-            f"astra_report \\\n  --records {cohort}/measurements.json \\\n"
-            f"  --report {cohort}.md --readme {cohort}/table.md\n",
+        options = (
+            f" \\\n  --records {cohort}/measurements.json \\\n"
+            f"  --report {cohort}.md --readme {cohort}/table.md"
         )
+        command = f"```sh\n{CHECK_LINE}{options}\n```"
+        other = "its table"
     return [
         "## Check these numbers",
         (
             f"From the root of a clone, offline and without an account:\n\n{command}\n\n"
-            "It fails if this page or the README differs from the records. Name"
+            f"It fails if this page or {other} differs from the records. Name"
             " other files with `--records`, `--report` and `--readme`."
         ),
     ]
@@ -688,6 +690,18 @@ def defaults():
     return COHORT / "measurements.json", COHORT.with_suffix(".md"), ROOT / "README.md"
 
 
+def show_difference(published, calculated):
+    lines = difflib.unified_diff(
+        published.splitlines(),
+        calculated.splitlines(),
+        "published",
+        "calculated from the records",
+        lineterm="",
+        n=0,
+    )
+    print("\n".join(lines))
+
+
 def split(text):
     """Return the text before, between and after the markers."""
     if text.count(START) != 1 or text.count(END) != 1:
@@ -751,18 +765,7 @@ def main(argv=None):
         failed = failed or changed
         print(f"{'FAILED' if changed else 'ok':6}  {page}")
         if changed:
-            print(
-                "\n".join(
-                    difflib.unified_diff(
-                        published.splitlines(),
-                        passage.splitlines(),
-                        "published",
-                        "calculated from the records",
-                        lineterm="",
-                        n=0,
-                    )
-                )
-            )
+            show_difference(published, passage)
     return int(failed)
 
 

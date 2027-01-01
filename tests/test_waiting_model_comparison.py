@@ -3,6 +3,7 @@
 The records come from the real exporter over simulated private evidence.
 """
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -93,7 +94,7 @@ def test_a_turn_on_another_effort_contradicts_its_cohort(cohorts, tmp_path):
         path, lambda records: records["trials"][0]["turns"][0].update(effort="medium")
     )
     assert "a verified attempt had other settings" in str(
-        astra_report.contradictions(astra_report.json.loads(path.read_text()))
+        astra_report.contradictions(json.loads(path.read_text()))
     )
 
 
@@ -128,3 +129,30 @@ def test_cohorts_with_other_prompts_are_not_compared(cohorts, tmp_path, capsys):
     assert compare([*records[:2], changed], page, "--write") == 1
     assert "prompts differ" in capsys.readouterr().out
     assert not page.exists()
+
+
+def test_page_names_unusual_request_counts_and_missing_usage(cohorts, tmp_path):
+    records = [tmp_path / path.name for path in cohorts[0]]
+    for source, path in zip(cohorts[0], records):
+        path.write_text(source.read_text())
+
+    def change(saved):
+        first, second = [r for r in saved["trials"] if r["strategy"] == "native"][:2]
+        first["usage"]["model_requests"] += 3
+        second["usage"].update(usage_missing=True, model_requests=None)
+
+    rewrite(records[1], change)
+    page = tmp_path / "comparison.md"
+    assert compare(records, page, "--write") == 0
+    text = page.read_text()
+    assert "4 model requests, against a median of 1" in text
+    assert "incomplete usage record" in text
+
+
+def test_a_cohort_report_says_which_pages_its_check_covers(cohorts, tmp_path):
+    report, table = tmp_path / "report.md", tmp_path / "table.md"
+    options = ["--records", str(cohorts[0][1]), "--report", str(report)]
+    assert astra_report.main([*options, "--readme", str(table), "--write"]) == 0
+    text = report.read_text()
+    assert "--records benchmarks/waiting/results/gpt-6.2-sol-low/measurements" in text
+    assert "It fails if this page or its table differs" in text

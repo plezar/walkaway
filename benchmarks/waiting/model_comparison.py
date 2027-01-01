@@ -6,8 +6,8 @@ fails if the page differs. It needs no private file, account or network.
 """
 
 import argparse
-import difflib
 import json
+import statistics
 import sys
 from pathlib import Path
 
@@ -27,6 +27,7 @@ from .astra_report import (
     or_unknown,
     requests,
     seconds_text,
+    show_difference,
     slots_and_rows,
     split,
     tokens_used,
@@ -45,6 +46,7 @@ WAITED_LABELS = {
     "single_poll": "one poll only",
     "poll_and_other_calls": "one poll and other calls",
     "repeated_polls": "repeated polls",
+    "partial_poll": "a poll that ended early",
     "blocking_call": "blocking launch",
     "no_poll": "no poll",
     "no_wait": "stopped waiting",
@@ -91,7 +93,7 @@ def cohort_table(cohorts):
     return table(header, lines, 4)
 
 
-def strategy_table(cohorts):
+def waited_by_table(cohorts):
     lines = []
     for records in cohorts:
         rows = native(records)
@@ -106,7 +108,7 @@ def calls(row):
     return (row.get("waiting") or {}).get("calls")
 
 
-def strategy_by_wait(cohorts):
+def one_poll_by_wait(cohorts):
     lines = []
     for records in cohorts:
         for seconds in DURATIONS:
@@ -124,9 +126,14 @@ def strategy_by_wait(cohorts):
 
 
 def exceptions(cohorts):
-    """Name every native wait that differed, and every attempt that failed."""
+    """Name what differed from the rest, in any attempt of any cohort.
+
+    That is another native wait or request count, a failure or missing usage.
+    """
     lines = []
     for records in cohorts:
+        counts = [found for row in native(records) if (found := requests(row))]
+        usual = statistics.median(counts) if counts else None
         for lead, row in slots_and_rows(records):
             attempt, wait, _, assigned = lead
             name = f"- {label(records)}, attempt {attempt} ({wait})"
@@ -142,6 +149,13 @@ def exceptions(cohorts):
                     else ""
                 )
                 lines.append(f"{name}: {WAITED_LABELS[waited_by(row)]}{counts}.")
+            if row["strategy"] == "native" and requests(row) not in (None, usual):
+                lines.append(
+                    f"{name}: {requests(row)} model requests, against a median of "
+                    f"{exact(usual)}."
+                )
+            if row["usage"]["usage_missing"] is not False:
+                lines.append(f"{name}, {assigned}: incomplete usage record.")
             if row["status"] != "correct":
                 reasons = ", ".join(row["failure_reasons"]).replace("_", " ")
                 lines.append(
@@ -244,8 +258,8 @@ def passage(cohorts):
                 " Persistent waited that way. A blocking launch is one invocation too,"
                 " but does not poll."
             ),
-            strategy_table(cohorts),
-            strategy_by_wait(cohorts),
+            waited_by_table(cohorts),
+            one_poll_by_wait(cohorts),
             "## Exceptions",
             exceptions(cohorts),
             "## Usage by wait",
@@ -313,18 +327,7 @@ def main(argv=None):
     changed = published != calculated
     print(f"{'FAILED' if changed else 'ok':6}  {args.page}")
     if changed:
-        print(
-            "\n".join(
-                difflib.unified_diff(
-                    published.splitlines(),
-                    calculated.splitlines(),
-                    "published",
-                    "calculated from the records",
-                    lineterm="",
-                    n=0,
-                )
-            )
-        )
+        show_difference(published, calculated)
     return int(changed)
 
 

@@ -21,14 +21,17 @@ SINGLE_COMMAND = re.compile(
     rf'"?cmd"?\s*:\s*({STRING}|{SINGLE_QUOTED})\s*[,}}]'
 )
 
-# Empty input only looks at a command that is still running.
-POLL = re.compile(r"""tools\.write_stdin\(\{[^}]*\bchars"?\s*:\s*(?:""|'')""")
+# Empty or absent input only looks at a command that is still running.
+POLL = re.compile(
+    r"""tools\.write_stdin\(\{(?![^}]*\bchars\b(?!"?\s*:\s*(?:""|'')))[^}]*\}"""
+)
 LOOP = re.compile(r"\b(?:for|while)\b")
 # How a native agent waited, judged by its tool calls while the command ran.
 WAITED_BY = (
     "single_poll",  # One invocation polled until the result, and nothing else.
     "poll_and_other_calls",  # One polled, and the model made other calls too.
     "repeated_polls",  # The model was asked again to go on polling.
+    "partial_poll",  # One polled but ended early, and the model waited on.
     "blocking_call",  # The launching call returned only with the result.
     "no_poll",  # Other calls only, such as sleeps or looks at the file.
     "no_wait",  # The turn ended while the command was running.
@@ -97,6 +100,14 @@ def transcripts(trial):
     return sorted((trial / "codex/sessions").glob("**/rollout-*.jsonl"))
 
 
+def _rollouts(trial, conversation):
+    """The readable records of each transcript of this Conversation."""
+    for path in transcripts(trial):
+        entries = list(_lines(path))
+        if entries and entries[0]["payload"].get("id") == conversation:
+            yield entries
+
+
 def contexts_for(trial, conversation):
     """A rollout can repeat context, but must agree each time it does."""
     contexts = {}
@@ -119,16 +130,12 @@ def contexts_for(trial, conversation):
 
 def observed_modes(trial, conversation):
     """Every model and effort that a transcript still shows, even a damaged one."""
-    modes = set()
-    for path in transcripts(trial):
-        entries = list(_lines(path))
-        if entries and entries[0]["payload"].get("id") == conversation:
-            modes.update(
-                (entry["payload"].get("model"), entry["payload"].get("effort"))
-                for entry in entries
-                if entry.get("type") == "turn_context"
-            )
-    return modes
+    return {
+        (entry["payload"].get("model"), entry["payload"].get("effort"))
+        for entries in _rollouts(trial, conversation)
+        for entry in entries
+        if entry.get("type") == "turn_context"
+    }
 
 
 def scripted_polls(trial, conversation):
@@ -138,16 +145,12 @@ def scripted_polls(trial, conversation):
     none in the short waits. One script can poll in a loop, so this is the number
     of calls and not of single looks.
     """
-    count = 0
-    for path in transcripts(trial):
-        entries = list(_lines(path))
-        if entries and entries[0]["payload"].get("id") == conversation:
-            count += sum(
-                entry["payload"].get("type") == "custom_tool_call"
-                and bool(POLL.search(str(entry["payload"].get("input"))))
-                for entry in entries
-            )
-    return count
+    return sum(
+        entry["payload"].get("type") == "custom_tool_call"
+        and bool(POLL.search(str(entry["payload"].get("input"))))
+        for entries in _rollouts(trial, conversation)
+        for entry in entries
+    )
 
 
 def _script_of(payload):
@@ -173,15 +176,7 @@ def _resumes(payload):
 
 def _timeline(trial, conversation):
     """The tool calls, their returns and the first turn's end, with their times."""
-    entries = next(
-        (
-            entries
-            for path in transcripts(trial)
-            if (entries := list(_lines(path)))
-            and entries[0]["payload"].get("id") == conversation
-        ),
-        [],
-    )
+    entries = next(_rollouts(trial, conversation), [])
     calls = []
     returned = {}
     ended_at = None
@@ -201,9 +196,9 @@ def waiting(trial, conversation, published_ns):
     """Say how the agent waited for a result published at this time.
 
     `calls` counts the tool calls after the launch that belong to the wait. Each
-    is a separate model request. `polling_calls` counts those that polled,
-    including the launch. A script that polls in a loop counts once, however
-    often it looks.
+    is a separate model request. `polling_calls` counts the invocations that
+    polled, including the launch. A script that polls in a loop counts once,
+    however often it looks.
     """
     try:
         calls, returned, ended_at = _timeline(trial, conversation)
@@ -227,23 +222,26 @@ def waiting(trial, conversation, published_ns):
         for issued, payload in calls[launch + 1 :]
         if issued < published_ns or _polls(payload) or _resumes(payload)
     ]
-    polling = [p for p in (first, *later) if _polls(p) or _resumes(p)]
-    # Whether the launch alone held on until the result, if no call followed.
-    held = returned.get(first.get("call_id"), published_ns) >= published_ns
+    polling = [p for p in (first, *later) if _polls(p)]
+
+    def lasted(payload):
+        """Whether a call was still open when the result appeared."""
+        return returned.get(payload.get("call_id"), published_ns) >= published_ns
+
     if ended_at is not None and ended_at < published_ns:
         waited_by = "no_wait"
-    elif len(polling) > 1:
+    elif len(polling) > 1 or (polling and any(map(_resumes, later))):
         waited_by = "repeated_polls"
+    elif polling and not lasted(polling[0]):
+        waited_by = "partial_poll"
     elif polling:
-        alone = all(_polls(p) or _resumes(p) for p in later)
+        alone = all(map(_polls, later))
         waited_by = "single_poll" if alone else "poll_and_other_calls"
     elif later:
         waited_by = "no_poll"
     else:
-        waited_by = "blocking_call" if held else "no_wait"
-    looped = any(
-        _polls(p) and bool(LOOP.search(_script_of(p))) for p in (first, *later)
-    )
+        waited_by = "blocking_call" if lasted(first) else "no_wait"
+    looped = any(bool(LOOP.search(_script_of(p))) for p in polling)
     return {
         "waited_by": waited_by,
         "calls": len(later),

@@ -160,6 +160,7 @@ def run(
     effort=EFFORT,
     verify_turns=False,
 ):
+    # The published Luna cohorts did not check each turn. Every schedule does.
     verify_turns = verify_turns or model != MODEL
     if model not in SCHEDULE_EFFORT or SCHEDULE_EFFORT[model] != effort:
         raise ValueError("Unsupported waiting benchmark model and effort")

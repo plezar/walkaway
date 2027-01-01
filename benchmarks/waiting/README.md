@@ -221,7 +221,9 @@ uv run --locked python -m benchmarks.waiting.astra_schedule status "$sol" --mode
 uv run --locked python -m benchmarks.waiting.astra_schedule status "$luna" --model gpt-6-luna
 ```
 
-Both launch from one worktree at one commit. Only one runner of either schedule
+Both launch from one worktree at one commit. Before each handoff, check the
+status of both: a trial can outlive a killed runner, and the other schedule does
+not see it, nor that the first one is held. Only one runner of either schedule
 can be active, and they share the ceilings of each quota window, so switching
 models does not spend the reserve twice. Both are kept in
 `waiting-benchmark/` under the Codex home. Run the 2 and 5 minute attempts of
@@ -254,20 +256,22 @@ differs from the records. The comparison covers
 Each native record has a `waiting` entry, read from the Conversation's private
 transcript. `calls` counts the tool calls after the launch that belong to the
 wait. Each is a separate model request. `polling_calls` counts the invocations
-that polled, including the launch. One script that polls in a loop counts once.
+that polled, including the launch. One script that polls in a loop counts once,
+and `looped` says that one did.
 
 | `waited_by` | Meaning |
 | --- | --- |
 | `single_poll` | One invocation polled until the result, and nothing else. Astra Persistent did this |
 | `poll_and_other_calls` | One invocation polled, and the model made other calls too |
 | `repeated_polls` | The model was asked again to go on polling |
+| `partial_poll` | One invocation polled but ended early, and the model waited some other way |
 | `blocking_call` | The launching call returned only with the result, without polling |
 | `no_poll` | Other calls only, such as sleeps or looks at the file |
 | `no_wait` | The turn ended while the command was running |
 | `unknown` | No usable transcript |
 
 The labels come from patterns in the tool calls. Read the transcripts as well
-before reporting a strategy.
+before reporting how a model waited.
 
 ## Native Codex waiting probes
 

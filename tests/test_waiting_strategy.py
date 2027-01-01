@@ -17,6 +17,12 @@ LOOP = (
     "yield_time_ms:300000})}while(r.session_id)"
 )
 POLL = 'text(await tools.write_stdin({session_id:7,chars:""}))'
+# Without `chars` the call sends nothing, so it polls as well.
+BARE_LOOP = (
+    "let r;do{r=await tools.write_stdin({session_id:7,yield_time_ms:300000})}"
+    "while(r.session_id)"
+)
+TYPE = 'text(await tools.write_stdin({session_id:7,chars:"y"}))'
 LAUNCH_AND_LOOP = (
     f"let s=await tools.exec_command({{cmd:'python3 task.py start'}});{LOOP}"
 )
@@ -139,7 +145,22 @@ LATE = PUBLISHED + 1
                 asked("wait", START + 11, EARLY, cell_id="1"),
                 asked("wait", EARLY + 1, LATE, cell_id="1"),
             ],
-            ("repeated_polls", 2, 3, True),
+            ("repeated_polls", 2, 1, True),
+        ),
+        ([LAUNCHED, ran(BARE_LOOP, START + 2, LATE)], ("single_poll", 1, 1, True)),
+        ([LAUNCHED, ran(TYPE, START + 2, LATE)], ("no_poll", 1, 0, False)),
+        # A poll that ended early is not the strategy of waiting in one script.
+        (
+            [LAUNCHED, ran(POLL, START + 2, START + 9), ran(SLEEP, START + 10, LATE)],
+            ("partial_poll", 2, 1, False),
+        ),
+        # The launch did not poll, and the model had to go back to it.
+        (
+            [
+                ran(LAUNCH, START - 1, START + 10),
+                asked("wait", START + 11, LATE, cell_id="1"),
+            ],
+            ("no_poll", 1, 0, False),
         ),
         ([LAUNCHED, ran(SLEEP, START + 2, LATE)], ("no_poll", 1, 0, False)),
         # The turn ended while the command was still running.
