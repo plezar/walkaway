@@ -156,3 +156,32 @@ def test_a_cohort_report_says_which_pages_its_check_covers(cohorts, tmp_path):
     text = report.read_text()
     assert "--records benchmarks/waiting/results/gpt-6.2-sol-low/measurements" in text
     assert "It fails if this page or its table differs" in text
+
+
+def test_exceptions_are_departures_from_how_a_cohort_usually_waited(cohorts, tmp_path):
+    records = [tmp_path / path.name for path in cohorts[0]]
+    for source, path in zip(cohorts[0], records):
+        path.write_text(source.read_text())
+
+    def change(saved):
+        native = [r for r in saved["trials"] if r["strategy"] == "native"]
+        for count, row in enumerate(native, 10):
+            row["waiting"]["waited_by"] = "repeated_polls"
+            row["usage"]["model_requests"] = count
+        native[0]["waiting"]["waited_by"] = "no_wait"
+
+    rewrite(records[1], change)
+    page = tmp_path / "comparison.md"
+    assert compare(records, page, "--write") == 0
+    text = page.read_text()
+    listed = text.split("## Exceptions")[1].split("## Usage by wait")[0]
+    # The simulated attempts also have gaps in usage, which are always listed.
+    sol = [
+        line
+        for line in listed.splitlines()
+        if line.startswith("- gpt-6.2-sol") and "usage record" not in line
+    ]
+    assert len(sol) == 1
+    assert "stopped waiting" in sol[0]
+    # Where one script usually waits, the count should not move with the wait.
+    assert "model requests, against" not in listed

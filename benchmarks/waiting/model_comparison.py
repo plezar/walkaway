@@ -126,21 +126,28 @@ def one_poll_by_wait(cohorts):
 
 
 def exceptions(cohorts):
-    """Name what differed from the rest, in any attempt of any cohort.
+    """Name what differed from the rest of its cohort.
 
-    That is another native wait or request count, a failure or missing usage.
+    That is a failure, missing usage, or a native wait unlike the usual one.
+    Where one script usually does the polling, the number of requests should not
+    move with the wait, so an unusual count is named too.
     """
     lines = []
     for records in cohorts:
-        counts = [found for row in native(records) if (found := requests(row))]
-        usual = statistics.median(counts) if counts else None
+        rows = native(records)
+        waits = [waited_by(row) for row in rows]
+        usual_wait = max(WAITED_BY, key=waits.count)
+        counts = [found for row in rows if (found := requests(row))]
+        usual = None
+        if counts and usual_wait == "single_poll":
+            usual = statistics.median(counts)
         for lead, row in slots_and_rows(records):
             attempt, wait, _, assigned = lead
             name = f"- {label(records)}, attempt {attempt} ({wait})"
             if row is None:
                 lines.append(f"{name}: not attempted.")
                 continue
-            if row["strategy"] == "native" and waited_by(row) != "single_poll":
+            if row["strategy"] == "native" and waited_by(row) != usual_wait:
                 seen = row.get("waiting") or {}
                 counts = (
                     f", {seen['calls']} calls while waiting, "
@@ -149,7 +156,11 @@ def exceptions(cohorts):
                     else ""
                 )
                 lines.append(f"{name}: {WAITED_LABELS[waited_by(row)]}{counts}.")
-            if row["strategy"] == "native" and requests(row) not in (None, usual):
+            if (
+                row["strategy"] == "native"
+                and usual is not None
+                and requests(row) not in (None, usual)
+            ):
                 lines.append(
                     f"{name}: {requests(row)} model requests, against a median of "
                     f"{exact(usual)}."
@@ -261,6 +272,11 @@ def passage(cohorts):
             waited_by_table(cohorts),
             one_poll_by_wait(cohorts),
             "## Exceptions",
+            (
+                "Failed or unresolved attempts, incomplete usage, slots not made and"
+                " native waits unlike the cohort's most common one. Where that is one"
+                " poll only, a request count away from the median is listed too."
+            ),
             exceptions(cohorts),
             "## Usage by wait",
             (

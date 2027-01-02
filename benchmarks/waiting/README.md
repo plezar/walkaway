@@ -262,6 +262,9 @@ Without `--write` the last two commands change nothing and fail if a page
 differs from the records. The comparison covers
 `results/low-effort-replication.md`.
 
+The finished cohorts are in
+[`results/low-effort-replication.md`](results/low-effort-replication.md).
+
 #### How an agent waited
 
 Each native record has a `waiting` entry, read from the Conversation's private
