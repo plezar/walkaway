@@ -432,7 +432,7 @@ def test_uncommitted_harness_changes_have_no_revision(tmp_path):
     assert source_revision(tmp_path) is None
 
 
-def test_a_host_can_name_the_directory_of_the_codex_to_run(tmp_path):
+def test_a_machine_can_name_the_directory_of_the_codex_to_run(tmp_path):
     """For a host whose usual `codex` cannot run (#108)."""
     codex = tmp_path / "codex"
     codex.write_text('#!/bin/sh\necho "codex-cli 9.9.9"\n')

@@ -19,7 +19,7 @@ else:
     from storage import is_held, waiting
 
 BASE_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
-# Searched first, for a host whose usual `codex` cannot run. See the README.
+# Searched first, for a machine whose usual `codex` cannot run. See the README.
 if directory := os.environ.get("WAITING_BENCHMARK_CODEX_DIR"):
     BASE_PATH = f"{directory}:{BASE_PATH}"
 

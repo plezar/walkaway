@@ -3,7 +3,11 @@
 All 60 attempts ran on 2027-01-01 and 2027-01-02
 ([#108](https://github.com/plezar/walkaway/issues/108)). Every slot was made.
 Sol had 29 correct attempts and 1 failed. Luna had 25 correct, 3 failed and
-2 unresolved. Usage is complete for all of them. Check this page offline:
+2 unresolved. Usage is complete for all of them. The 2 and 5 minute attempts of
+both models ran first and were checked before the longer waits.
+
+This command checks the passage between the markers offline. The call lengths,
+failure times and pauses in the prose come from private evidence.
 
 ```sh
 uv run --locked python -m benchmarks.waiting.model_comparison
@@ -68,19 +72,38 @@ Native Codex answered sooner in every pair where both attempts were correct.
   published string once, after publication. The scorer does not accept how they
   read it. Attempt 16 printed the job status, the saved output and `result.json`
   in one command. Attempt 27 waited in a shell loop that ended with
-  `cat result.json`. Scoring was not changed, so both stay unresolved.
+  `cat result.json`. Scoring was not changed, so both stay unresolved. The run
+  tool does not stop for such an attempt, so both were reviewed after the
+  schedule had finished. Astra's records were scored again after fixes of this
+  kind. No such fix was made here.
+
+## Quota pauses
+
+The runner paused five times, always between attempts, and resumed by itself.
+No attempt was interrupted. Times are EST on 2027-01-01 and 2027-01-02.
+
+| Model | Before attempt | From | To | Cause |
+| --- | --- | --- | --- | --- |
+| Sol | 19 | 01-01 05:17 | 06:09 | The five-hour reading was out of date |
+| Sol | 25 | 01-01 09:11 | 11:09 | The next pair did not fit before the five-hour reset |
+| Sol | 29 | 01-01 15:11 | 16:10 | The next pair did not fit before the five-hour reset |
+| Luna | 21 | 01-01 20:44 | 21:10 | The next pair did not fit before the five-hour reset |
+| Luna | 27 | 01-02 01:11 | 02:10 | The next pair did not fit before the five-hour reset |
 
 ## Versions and deviations
 
 Codex CLI and app server 0.180.0 and Walkaway 0.4.3, as for Astra. Sol and Luna
 ran the harness at revision `9d9dec2`, Astra at `469fbf4`. Between them the
-harness gained the model and effort pins, quota ceilings shared by the two
-schedules, the wait labels and a way to name another copy of `codex`. The task,
-prompts, durations, isolation, randomization and scoring are the same. The
-2 and 5 minute attempts of both models ran first, then the rest of Sol, then the
-rest of Luna, one runner at a time.
+harness gained the model and effort pins with a check of every turn, quota
+ceilings shared by the two schedules, the wait labels and a way to name another
+copy of `codex`. It also has the three scorer fixes that
+[Astra's published records](astra-persistent.md) were made with. The task,
+prompts, durations, isolation, randomization and scoring are the same. The 2 and
+5 minute attempts of both models ran first, then the rest of Sol, then the rest
+of Luna, one runner at a time.
 
-The run tool records no deviation. Review found two:
+The Deviations column below and the cohort pages count only what the run tool
+records, which is none. Review found two:
 
 - **Another copy of `codex`.** macOS held the quarantined Homebrew copy, so the
   trials and the quota readings ran the copy from the daemon package of the same
@@ -96,7 +119,7 @@ The run tool records no deviation. Review found two:
 
 <!-- astra-comparison -->
 
-Sol and Luna ran at effort low and the historical Astra run at effort persistent, so model and reasoning effort both differ from Astra. A difference below cannot be put down to either alone. Every cohort had the same prompts, durations and pairs, each in its own random order, on its own date and harness revision.
+Sol and Luna ran at effort low and the historical Astra run at effort persistent, so model and reasoning effort both differ from Astra. A difference below cannot be put down to either alone. Every cohort had the same prompts, durations and pairs, each in its own random order. Astra ran earlier, on another harness revision.
 
 ## Cohorts
 

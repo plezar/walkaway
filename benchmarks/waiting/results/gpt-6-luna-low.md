@@ -5,7 +5,9 @@ All 30 attempts ran on 2027-01-01 and 2027-01-02
 failed by ending their turns before publication. Attempts 16 and 27 submitted
 the right string but stay unresolved. The
 [comparison page](low-effort-replication.md) sets this cohort beside Sol and
-Astra, and records the observations and deviations.
+Astra, and records the observations, quota pauses and deviations, among them
+the copy of `codex` that ran. The run tool records none of these, so this page
+lists no interruption below.
 
 <!-- astra-comparison -->
 

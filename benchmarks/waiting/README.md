@@ -259,10 +259,7 @@ uv run --locked python -m benchmarks.waiting.model_comparison --write
 ```
 
 Without `--write` the last two commands change nothing and fail if a page
-differs from the records. The comparison covers
-`results/low-effort-replication.md`.
-
-The finished cohorts are in
+differs from the records. The finished cohorts are compared in
 [`results/low-effort-replication.md`](results/low-effort-replication.md).
 
 #### How an agent waited

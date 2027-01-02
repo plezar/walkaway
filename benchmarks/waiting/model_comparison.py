@@ -129,7 +129,7 @@ def exceptions(cohorts):
     """Name what differed from the rest of its cohort.
 
     That is a failure, missing usage, or a native wait unlike the usual one.
-    Where one script usually does the polling, the number of requests should not
+    Where one poll is usually the only call, the number of requests should not
     move with the wait, so an unusual count is named too.
     """
     lines = []
@@ -137,30 +137,27 @@ def exceptions(cohorts):
         rows = native(records)
         waits = [waited_by(row) for row in rows]
         usual_wait = max(WAITED_BY, key=waits.count)
-        counts = [found for row in rows if (found := requests(row))]
+        request_counts = [found for row in rows if (found := requests(row))]
         usual = None
-        if counts and usual_wait == "single_poll":
-            usual = statistics.median(counts)
+        if request_counts and usual_wait == "single_poll":
+            usual = statistics.median(request_counts)
         for lead, row in slots_and_rows(records):
             attempt, wait, _, assigned = lead
             name = f"- {label(records)}, attempt {attempt} ({wait})"
             if row is None:
                 lines.append(f"{name}: not attempted.")
                 continue
-            if row["strategy"] == "native" and waited_by(row) != usual_wait:
+            compared = row["strategy"] == "native"
+            if compared and waited_by(row) != usual_wait:
                 seen = row.get("waiting") or {}
-                counts = (
+                detail = (
                     f", {seen['calls']} calls while waiting, "
                     f"{seen['polling_calls']} of them or the launch polling"
                     if seen.get("calls") is not None
                     else ""
                 )
-                lines.append(f"{name}: {WAITED_LABELS[waited_by(row)]}{counts}.")
-            if (
-                row["strategy"] == "native"
-                and usual is not None
-                and requests(row) not in (None, usual)
-            ):
+                lines.append(f"{name}: {WAITED_LABELS[waited_by(row)]}{detail}.")
+            if compared and usual is not None and requests(row) not in (None, usual):
                 lines.append(
                     f"{name}: {requests(row)} model requests, against a median of "
                     f"{exact(usual)}."
@@ -257,8 +254,8 @@ def passage(cohorts):
                 "Sol and Luna ran at effort low and the historical Astra run at effort"
                 " persistent, so model and reasoning effort both differ from Astra. A"
                 " difference below cannot be put down to either alone. Every cohort had"
-                " the same prompts, durations and pairs, each in its own random order, on"
-                " its own date and harness revision."
+                " the same prompts, durations and pairs, each in its own random order."
+                " Astra ran earlier, on another harness revision."
             ),
             "## Cohorts",
             cohort_table(cohorts),

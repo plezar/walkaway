@@ -4,7 +4,9 @@ All 30 attempts ran on 2027-01-01
 ([#108](https://github.com/plezar/walkaway/issues/108)). Attempt 26 failed by
 ending its turn before publication, and attempt 28 saw the hidden duration in a
 process list. The [comparison page](low-effort-replication.md) sets this cohort
-beside Luna and Astra, and records the observations and deviations.
+beside Luna and Astra, and records the observations, quota pauses and
+deviations, among them the copy of `codex` that ran. The run tool records none
+of these, so this page lists no interruption below.
 
 <!-- astra-comparison -->
 
